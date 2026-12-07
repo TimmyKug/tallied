@@ -57,7 +57,24 @@ more people with `sudo tallied-admin create-user other@example.org`.
 | `allowSignup` | `true` | allow creating the first account in the browser |
 | `database.createLocally` | `true` | otherwise set `database.url` (+ `database.passwordFile`) |
 | `environment` | `{}` | any other `TALLIED_*` variable |
+| `users.<email>` | `{}` | accounts to create (no password; for `trustedUserHeader`) |
+| `notifications.<name>` | `{}` | ntfy/webhook channels, tokens from files |
 | `mcp.enable`, `mcp.user`, `mcp.scopes` | off | MCP server with an auto-managed token ([`mcp.md`](mcp.md)) |
+
+Fully declarative example (sign-in through Tailscale, pushes to a private ntfy):
+
+```nix
+services.tallied = {
+  trustedUserHeader = "Tailscale-User-Login";
+  users."me@example.org".admin = true;
+  notifications.phone = {
+    user = "me@example.org";
+    url = "https://ntfy.example.org/money";
+    tokenFile = config.age.secrets.ntfy-token.path;
+    events = [ "transaction.salary" "subscription.price_change" "bank.tan_required" ];
+  };
+};
+```
 
 `tallied-admin` runs any CLI command as the service user with the service's environment,
 e.g. `sudo tallied-admin create-token me@example.org --name phone --scopes read`.

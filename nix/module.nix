@@ -192,6 +192,87 @@ in
       description = "Extra environment variables for all Tallied services.";
     };
 
+    users = mkOption {
+      type = types.attrsOf (
+        types.submodule {
+          options = {
+            admin = mkOption {
+              type = types.bool;
+              default = false;
+              description = "Whether the user may manage tokens, bank connections and other users.";
+            };
+            name = mkOption {
+              type = types.str;
+              default = "";
+              description = "Display name.";
+            };
+          };
+        }
+      );
+      default = { };
+      example = {
+        "me@example.org".admin = true;
+      };
+      description = ''
+        Accounts to create if missing, keyed by email. They get no password: use them with
+        `trustedUserHeader` (or set a password later with `tallied-admin`). Existing accounts
+        are left alone.
+      '';
+    };
+
+    notifications = mkOption {
+      type = types.attrsOf (
+        types.submodule {
+          options = {
+            user = mkOption {
+              type = types.str;
+              description = "Email of the account the channel belongs to.";
+            };
+            kind = mkOption {
+              type = types.enum [
+                "ntfy"
+                "webhook"
+              ];
+              default = "ntfy";
+            };
+            url = mkOption {
+              type = types.str;
+              example = "https://ntfy.example.org/money";
+              description = "ntfy: server URL with the topic; webhook: the endpoint.";
+            };
+            tokenFile = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              description = "File with an ntfy access token (read at service start).";
+            };
+            secretFile = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              description = "File with a webhook signing secret.";
+            };
+            priority = mkOption {
+              type = types.nullOr (types.ints.between 1 5);
+              default = null;
+            };
+            events = mkOption {
+              type = types.listOf types.str;
+              default = [ ];
+              example = [
+                "transaction.salary"
+                "bank.tan_required"
+              ];
+              description = "Event types to send; empty: all. See /api/meta for the list.";
+            };
+          };
+        }
+      );
+      default = { };
+      description = ''
+        Notification channels, keyed by name, created or updated on every start. Channels
+        added in the web app are not touched; a declared channel's settings are overwritten.
+      '';
+    };
+
     mcp = {
       enable = mkEnableOption "the MCP server (streamable HTTP) for AI assistants";
       host = mkOption {
@@ -300,6 +381,55 @@ in
       };
     };
 
+    systemd.services.tallied-setup = mkIf (cfg.users != { } || cfg.notifications != { }) {
+      description = "Tallied declared users and notification channels";
+      after = [ "tallied-migrate.service" ];
+      requires = [ "tallied-migrate.service" ];
+      before = [
+        "tallied.service"
+        "tallied-worker.service"
+        "tallied-mcp.service"
+      ];
+      wantedBy = [ "multi-user.target" ];
+      inherit environment;
+      serviceConfig = hardening // {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        # Token and secret files are read as root (they usually are root-only secrets) and
+        # handed over as credentials.
+        LoadCredential =
+          credentials
+          ++ lib.flatten (
+            lib.mapAttrsToList (
+              name: ch:
+              lib.optional (ch.tokenFile != null) "ntfy-${name}:${ch.tokenFile}"
+              ++ lib.optional (ch.secretFile != null) "webhook-${name}:${ch.secretFile}"
+            ) cfg.notifications
+          );
+        ExecStart = pkgs.writeShellScript "tallied-setup" (
+          ''
+            set -eu
+          ''
+          + lib.concatStrings (
+            lib.mapAttrsToList (email: u: ''
+              ${tallied} create-user ${lib.escapeShellArg email} --no-password --exist-ok \
+                ${lib.optionalString u.admin "--admin"} --name ${lib.escapeShellArg u.name}
+            '') cfg.users
+          )
+          + lib.concatStrings (
+            lib.mapAttrsToList (name: ch: ''
+              ${tallied} set-channel ${lib.escapeShellArg ch.user} --name ${lib.escapeShellArg name} \
+                --kind ${ch.kind} --url ${lib.escapeShellArg ch.url} \
+                ${lib.optionalString (ch.tokenFile != null) "--token-file \"$CREDENTIALS_DIRECTORY/ntfy-${name}\""} \
+                ${lib.optionalString (ch.secretFile != null) "--secret-file \"$CREDENTIALS_DIRECTORY/webhook-${name}\""} \
+                ${lib.optionalString (ch.priority != null) "--priority ${toString ch.priority}"} \
+                --events ${lib.escapeShellArg (lib.concatStringsSep "," ch.events)}
+            '') cfg.notifications
+          )
+        );
+      };
+    };
+
     systemd.services.tallied = {
       description = "Tallied web app";
       after = [
@@ -335,7 +465,10 @@ in
 
     systemd.services.tallied-mcp = mkIf cfg.mcp.enable {
       description = "Tallied MCP server for AI assistants";
-      after = [ "tallied.service" ];
+      after = [
+        "tallied.service"
+        "tallied-setup.service"
+      ];
       requires = [ "tallied-migrate.service" ];
       wantedBy = [ "multi-user.target" ];
       environment = environment // {

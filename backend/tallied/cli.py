@@ -89,6 +89,9 @@ def cmd_create_user(args: argparse.Namespace) -> None:
         sys.exit("password too short")
     with get_sessionmaker()() as db:
         if db.scalar(select(User).where(User.email == args.email.lower())):
+            if args.exist_ok:
+                print(f"user {args.email} exists")
+                return
             sys.exit(f"user {args.email} exists")
         user = User(
             email=args.email.lower(),
@@ -102,6 +105,43 @@ def cmd_create_user(args: argparse.Namespace) -> None:
         seed_user(db, user)
         db.commit()
         print(f"created user {user.email} (id {user.id})")
+
+
+def cmd_set_channel(args: argparse.Namespace) -> None:
+    """Upsert a notification channel, so deployments can declare them."""
+    from sqlalchemy import select
+
+    from tallied.db import get_sessionmaker
+    from tallied.db.models import NotificationChannel
+    from tallied.notify.events import EVENT_TYPES
+
+    events = [e for e in args.events.split(",") if e]
+    unknown = [e for e in events if e not in EVENT_TYPES]
+    if unknown:
+        sys.exit(f"unknown event types: {', '.join(unknown)} (known: {', '.join(EVENT_TYPES)})")
+    config: dict[str, object] = {"url": args.url}
+    if args.token_file:
+        config["token"] = Path(args.token_file).read_text().strip()
+    if args.secret_file:
+        config["secret"] = Path(args.secret_file).read_text().strip()
+    if args.priority:
+        config["priority"] = args.priority
+    with get_sessionmaker()() as db:
+        user = _user(db, args.email)
+        ch = db.scalar(
+            select(NotificationChannel).where(
+                NotificationChannel.user_id == user.id, NotificationChannel.name == args.name
+            )
+        )
+        if ch is None:
+            ch = NotificationChannel(user_id=user.id, name=args.name)
+            db.add(ch)
+        ch.kind = args.kind
+        ch.config = config
+        ch.events = events
+        ch.enabled = not args.disabled
+        db.commit()
+        print(f"channel {args.name!r} ({args.kind}) set for {user.email}")
 
 
 def cmd_create_token(args: argparse.Namespace) -> None:
@@ -207,7 +247,20 @@ def main(argv: list[str] | None = None) -> None:
         help="no password: log in via the trusted proxy header only",
     )
     s.add_argument("--admin", action="store_true")
+    s.add_argument("--exist-ok", action="store_true", help="succeed if the user exists")
     s.set_defaults(func=cmd_create_user)
+
+    s = sub.add_parser("set-channel", help="create or update a notification channel (for IaC)")
+    s.add_argument("email")
+    s.add_argument("--name", required=True, help="the channel is matched by user and name")
+    s.add_argument("--kind", choices=["ntfy", "webhook"], required=True)
+    s.add_argument("--url", required=True, help="ntfy: server/topic; webhook: endpoint")
+    s.add_argument("--token-file", help="ntfy access token (read from this file)")
+    s.add_argument("--secret-file", help="webhook signing secret (read from this file)")
+    s.add_argument("--priority", type=int, choices=range(1, 6), help="ntfy priority 1-5")
+    s.add_argument("--events", default="", help="comma-separated event types; empty: all")
+    s.add_argument("--disabled", action="store_true")
+    s.set_defaults(func=cmd_set_channel)
 
     s = sub.add_parser("create-token", help="create an API token for a user")
     s.add_argument("email")

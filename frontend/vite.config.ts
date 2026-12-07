@@ -36,5 +36,13 @@ export default defineConfig({
   ],
   server: { proxy: { "/api": api } },
   resolve: { alias: { "@": new URL("./src", import.meta.url).pathname } },
-  build: { chunkSizeWarningLimit: 900 },
+  build: {
+    rollupOptions: {
+      output: {
+        // Charts are big and change rarely: their own chunk caches across app updates.
+        manualChunks: (id: string) =>
+          /node_modules\/(recharts|d3-|victory-vendor|@reduxjs|react-redux|immer)/.test(id) ? "charts" : undefined,
+      },
+    },
+  },
 });
