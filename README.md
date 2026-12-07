@@ -7,8 +7,8 @@ automatically, sorts them into categories, spots subscriptions and contracts (an
 get more expensive), forecasts your balance, keeps budgets, and tells you what matters
 with push notifications. Everything runs on your own server; no bank data leaves it.
 
-> **Status: early design.** Nothing is usable yet. Decisions and plans live in
-> [`docs/NOTES.md`](docs/NOTES.md).
+> **Status: early design.** Nothing is usable yet. Decisions live in [`docs/NOTES.md`](docs/NOTES.md),
+> the roadmap in [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Planned features
 

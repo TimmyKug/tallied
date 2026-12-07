@@ -33,15 +33,21 @@ UI that is pleasant to use. Records *and* budgeting.
   data comes from statement PDFs/CSV exports, including exports from other apps
   (categories carried over).
 
+- **Feature scope modelled on Firefly III** (2026-12-07): double-entry accounts, splits,
+  rules, subscriptions, budgets, piggy banks, reports, webhooks, REST API; plus FinTS sync,
+  subscription detection, forecast, learned categorisation and an assistant API.
+- **Stack** (2026-12-07, no owner preference; chosen for fit): Python 3.13 + FastAPI +
+  SQLAlchemy/Alembic, PostgreSQL, Procrastinate (Postgres job queue, no Redis),
+  python-fints; React 19 + TypeScript + Vite, TanStack, Tailwind v4 + shadcn/ui, Recharts +
+  visx, Lingui (en/de). PWA first; ntfy for push (works without Google services).
+  Docker image and Nix flake. Reasons per item in [`PLAN.md`](PLAN.md) §2.
+- **Money is never a float**: `Decimal` / `NUMERIC(20,4)` / strings in JSON.
+
 ## Open
 
-- Stack: backend language, storage (SQLite vs Postgres), UI framework, mobile (PWA vs
-  native Android app).
-- Data model: accounts, transactions, raw records, categories, tags, rules, contracts,
-  budgets.
-- Contract detection algorithm and forecast model.
-- Packaging: NixOS module, container image.
+- Details are decided per milestone; see [`PLAN.md`](PLAN.md) §16 for the order.
 
 ## Status
 
 - 2026-12-07: repository created; README, license (MIT), these notes.
+- 2026-12-07: implementation plan written ([`PLAN.md`](PLAN.md)); next: M0 foundations.
