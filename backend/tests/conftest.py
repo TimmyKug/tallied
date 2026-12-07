@@ -44,6 +44,9 @@ def _schema():
 
 @pytest.fixture(autouse=True)
 def _clean():
+    from tallied.api import routes_auth
+
+    routes_auth._limiter._fails.clear()
     yield
     tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
     with get_engine().begin() as conn:

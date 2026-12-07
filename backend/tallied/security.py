@@ -1,6 +1,7 @@
 """Passwords, session/API tokens and encryption of bank credentials."""
 
 import base64
+import contextlib
 import hashlib
 import secrets
 
@@ -27,8 +28,17 @@ def hash_password(password: str) -> str:
     return _hasher.hash(password)
 
 
+_DUMMY_HASH: str | None = None
+
+
 def verify_password(password: str, password_hash: str | None) -> bool:
+    """Constant work whether or not the account (or its password) exists."""
+    global _DUMMY_HASH
     if not password_hash:
+        if _DUMMY_HASH is None:
+            _DUMMY_HASH = _hasher.hash("tallied-dummy-password")
+        with contextlib.suppress(VerifyMismatchError):
+            _hasher.verify(_DUMMY_HASH, password)
         return False
     try:
         return _hasher.verify(password_hash, password)

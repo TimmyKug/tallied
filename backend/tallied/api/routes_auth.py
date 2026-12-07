@@ -53,6 +53,37 @@ def _start_session(
     )
 
 
+class _FailureLimiter:
+    """Failed logins per key (IP, email) in a sliding window, in memory (one API process)."""
+
+    def __init__(self, limit: int = 10, window: timedelta = timedelta(minutes=15)):
+        self.limit, self.window = limit, window
+        self._fails: dict[str, list[datetime]] = {}
+
+    def _recent(self, key: str) -> list[datetime]:
+        cutoff = datetime.now(UTC) - self.window
+        recent = [t for t in self._fails.get(key, []) if t > cutoff]
+        if recent:
+            self._fails[key] = recent
+        else:
+            self._fails.pop(key, None)
+        return recent
+
+    def blocked(self, key: str) -> bool:
+        return len(self._recent(key)) >= self.limit
+
+    def fail(self, key: str) -> None:
+        self._fails.setdefault(key, []).append(datetime.now(UTC))
+        if len(self._fails) > 10_000:  # don't grow without bound under a spray
+            self._fails.pop(next(iter(self._fails)))
+
+    def reset(self, key: str) -> None:
+        self._fails.pop(key, None)
+
+
+_limiter = _FailureLimiter()
+
+
 @router.get("/status")
 def auth_status(db: Session = Depends(get_db), settings: Settings = Depends(get_settings)):
     """Public: whether onboarding (first user) is still possible."""
@@ -93,9 +124,18 @@ def login(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
+    ip = request.client.host if request.client else "?"
+    keys = (f"ip:{ip}", f"email:{body.email.lower()}")
+    if any(_limiter.blocked(k) for k in keys):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "too many failed attempts; try again in 15 minutes"
+        )
     user = db.scalar(select(User).where(User.email == body.email.lower()))
-    if not user or not verify_password(body.password, user.password_hash):
+    if not verify_password(body.password, user.password_hash if user else None) or not user:
+        for k in keys:
+            _limiter.fail(k)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "wrong email or password")
+    _limiter.reset(f"email:{body.email.lower()}")
     _start_session(db, user, request, response, settings)
     return user
 

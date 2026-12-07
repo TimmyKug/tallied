@@ -70,3 +70,18 @@ def test_meta_is_public(anon):
     m = anon.get("/api/meta").json()
     assert m["fints_enabled"] is False
     assert "read" in m["scopes"]
+
+
+def test_login_attempts_are_limited(client):
+    from tallied.api import routes_auth
+
+    routes_auth._limiter._fails.clear()
+    client.post("/api/auth/logout")
+    bad = {"email": "owner@example.org", "password": "not the password"}
+    codes = [client.post("/api/auth/login", json=bad).status_code for _ in range(11)]
+    assert codes[:10] == [401] * 10 and codes[10] == 429
+    # Blocked even with the right password until the window passes.
+    good = {"email": "owner@example.org", "password": PASSWORD}
+    assert client.post("/api/auth/login", json=good).status_code == 429
+    routes_auth._limiter._fails.clear()
+    assert client.post("/api/auth/login", json=good).status_code == 200
