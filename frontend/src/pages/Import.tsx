@@ -1,0 +1,306 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowLeft, CheckCircle2, FileSpreadsheet, FileUp, History, Undo2, Upload } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router";
+import { useToast } from "@/components/toast";
+import { Badge, Button, Card, CardHeader, ErrorNote, Field, Input, Money, PageHeader, Select, Spinner } from "@/components/ui";
+import { api, del, get } from "@/lib/api";
+import { cx, date, isOwn, timeAgo } from "@/lib/format";
+import { useAccounts, useLedgerRefresh } from "@/lib/queries";
+import { AccountDialog } from "./Accounts";
+
+type Preview = { date: string; amount: string; currency: string; counterparty: string | null; description: string; pending: boolean };
+type CsvConfig = { delimiter: string; encoding: string; skip_rows: number; decimal: string; date_format: string; columns: Record<string, number>; description_columns: number[]; invert_amount: boolean };
+type Detect = {
+  format: "csv" | "camt" | "mt940";
+  filename: string;
+  count: number;
+  errors: string[];
+  preview: Preview[];
+  account_id: number | null;
+  iban_last4: string | null;
+  first_date: string | null;
+  last_date: string | null;
+  config?: CsvConfig;
+  header?: string[];
+  rows?: string[][];
+  header_key?: string;
+  profile_id?: number;
+};
+type Result = { batch_id: number; total: number; created: number; duplicates: number; transfers_matched: number; pending_replaced: number; errors: string[] };
+type Batch = { id: number; importer: string; filename: string | null; started_at: string; status: string; stats: Partial<Result> };
+
+const MAPPABLE: [string, string][] = [
+  ["date", "Date"],
+  ["value_date", "Value date"],
+  ["amount", "Amount"],
+  ["debit", "Debit (out)"],
+  ["credit", "Credit (in)"],
+  ["counterparty", "Payee / payer"],
+  ["iban", "Counterparty IBAN"],
+  ["description", "Description"],
+  ["booking_text", "Booking text"],
+  ["currency", "Currency"],
+  ["category", "Category"],
+  ["direction", "Debit/credit marker"],
+];
+const FORMAT_LABEL = { csv: "CSV", camt: "camt (ISO 20022)", mt940: "MT940" };
+
+export default function Import() {
+  const [file, setFile] = useState<File | null>(null);
+  const [detect, setDetect] = useState<Detect | null>(null);
+  const [config, setConfig] = useState<CsvConfig | null>(null);
+  const [preview, setPreview] = useState<{ count: number; errors: string[]; preview: Preview[] } | null>(null);
+  const [accountId, setAccountId] = useState<string>("");
+  const [profile, setProfile] = useState("");
+  const [result, setResult] = useState<Result | null>(null);
+  const [newAccount, setNewAccount] = useState(false);
+  const [drag, setDrag] = useState(false);
+  const { data: accounts } = useAccounts();
+  const own = (accounts ?? []).filter((a) => isOwn(a.type));
+  const refresh = useLedgerRefresh();
+  const toast = useToast();
+
+  const detectM = useMutation({
+    mutationFn: (f: File) => {
+      const form = new FormData();
+      form.append("file", f);
+      return api<Detect>("POST", "/imports/detect", { form });
+    },
+    onSuccess: (d) => {
+      setDetect(d);
+      setConfig(d.config ?? null);
+      setPreview(null);
+      if (d.account_id) setAccountId(String(d.account_id));
+    },
+  });
+
+  const pick = useCallback(
+    (f: File | undefined) => {
+      if (!f) return;
+      setFile(f);
+      setResult(null);
+      detectM.mutate(f);
+    },
+    [detectM],
+  );
+
+  // Re-preview when the CSV mapping changes.
+  useEffect(() => {
+    if (!file || !config || detect?.format !== "csv") return;
+    const t = setTimeout(() => {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("format", "csv");
+      form.append("config", JSON.stringify(config));
+      api<{ count: number; errors: string[]; preview: Preview[] }>("POST", "/imports/preview", { form })
+        .then(setPreview)
+        .catch((e) => setPreview({ count: 0, errors: [e.message], preview: [] }));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [config, file, detect?.format]);
+
+  const run = useMutation({
+    mutationFn: () => {
+      const form = new FormData();
+      form.append("file", file!);
+      form.append("account_id", accountId || String(own[0]?.id ?? ""));
+      form.append("format", detect!.format);
+      if (config) form.append("config", JSON.stringify({ ...config, header_key: detect?.header_key }));
+      if (profile) form.append("save_profile", profile);
+      return api<Result>("POST", "/imports", { form });
+    },
+    onSuccess: (r) => {
+      setResult(r);
+      refresh();
+    },
+  });
+
+  const reset = () => {
+    setFile(null);
+    setDetect(null);
+    setConfig(null);
+    setResult(null);
+    setPreview(null);
+  };
+
+  const shown = preview ?? detect;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Import" subtitle="Bring in statements from any bank: CSV, camt.052/053 or MT940. Re-importing overlapping files is safe." />
+
+      {result ? (
+        <Card className="animate-in p-8 text-center">
+          <CheckCircle2 className="mx-auto size-12 text-accent" />
+          <h2 className="font-display mt-4 text-4xl">{result.created} new transaction{result.created === 1 ? "" : "s"}</h2>
+          <p className="mt-2 text-sm text-muted">
+            {result.duplicates > 0 && <>{result.duplicates} already known · </>}
+            {result.transfers_matched > 0 && <>{result.transfers_matched} matched as transfers · </>}
+            {result.pending_replaced > 0 && <>{result.pending_replaced} pending bookings settled · </>}
+            categorised automatically where possible.
+          </p>
+          {result.errors.length > 0 && <ErrorNote error={`${result.errors.length} rows skipped: ${result.errors.slice(0, 3).join("; ")}`} />}
+          <div className="mt-6 flex justify-center gap-2">
+            <Button onClick={reset} icon={FileUp}>Import another</Button>
+            <Link to="/transactions?q=is:uncategorized"><Button variant="primary">Review transactions</Button></Link>
+          </div>
+        </Card>
+      ) : !detect ? (
+        <label
+          onDragOver={(e) => (e.preventDefault(), setDrag(true))}
+          onDragLeave={() => setDrag(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDrag(false);
+            pick(e.dataTransfer.files[0]);
+          }}
+          className={cx(
+            "flex cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed px-6 py-20 text-center transition",
+            drag ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-accent/60",
+          )}
+        >
+          <input type="file" className="sr-only" accept=".csv,.txt,.xml,.zip,.sta,.mt940,.940" onChange={(e) => pick(e.target.files?.[0])} />
+          {detectM.isPending ? <Spinner className="size-8" /> : <Upload className="size-10 text-accent" />}
+          <span className="font-display mt-4 text-3xl">Drop a statement here</span>
+          <span className="mt-2 text-sm text-muted">or click to choose a file · up to 25 MB</span>
+          <ErrorNote error={detectM.error} />
+        </label>
+      ) : (
+        <div className="animate-in grid gap-6 lg:grid-cols-[1fr_340px]">
+          <div className="min-w-0 space-y-6">
+            <Card className="flex flex-wrap items-center gap-3 p-4">
+              <FileSpreadsheet className="size-8 text-accent" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">{detect.filename}</div>
+                <div className="text-xs text-muted">
+                  {FORMAT_LABEL[detect.format]} · {shown?.count ?? 0} transactions
+                  {detect.first_date && <> · {date(detect.first_date, "long")} – {date(detect.last_date, "long")}</>}
+                </div>
+              </div>
+              {detect.profile_id && <Badge tone="accent">saved mapping applied</Badge>}
+              <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={reset}>Other file</Button>
+            </Card>
+
+            {detect.format === "csv" && config && detect.header && (
+              <Card>
+                <CardHeader title="Columns" subtitle="We guessed these. Fix anything that looks off; the preview updates live." />
+                <div className="grid gap-3 px-5 pb-5 sm:grid-cols-2">
+                  {MAPPABLE.map(([key, label]) => (
+                    <Field key={key} label={label}>
+                      <Select
+                        value={config.columns[key] ?? ""}
+                        onChange={(e) => {
+                          const cols = { ...config.columns };
+                          if (e.target.value === "") delete cols[key];
+                          else cols[key] = Number(e.target.value);
+                          setConfig({ ...config, columns: cols });
+                        }}
+                      >
+                        <option value="">—</option>
+                        {detect.header!.map((h, i) => <option key={i} value={i}>{h || `Column ${i + 1}`}</option>)}
+                      </Select>
+                    </Field>
+                  ))}
+                  <Field label="Decimal separator">
+                    <Select value={config.decimal} onChange={(e) => setConfig({ ...config, decimal: e.target.value })}>
+                      <option value=",">1.234,56</option>
+                      <option value=".">1,234.56</option>
+                    </Select>
+                  </Field>
+                  <Field label="Date format">
+                    <Select value={config.date_format} onChange={(e) => setConfig({ ...config, date_format: e.target.value })}>
+                      {["%d.%m.%Y", "%d.%m.%y", "%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y", "%Y-%m-%d %H:%M:%S"].map((f) => <option key={f} value={f}>{f.replaceAll("%", "")}</option>)}
+                    </Select>
+                  </Field>
+                  <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                    <input type="checkbox" className="accent-[var(--accent)]" checked={config.invert_amount} onChange={(e) => setConfig({ ...config, invert_amount: e.target.checked })} />
+                    Amounts have the wrong sign (spending shows as positive)
+                  </label>
+                </div>
+              </Card>
+            )}
+
+            <Card>
+              <CardHeader title="Preview" subtitle={shown?.errors?.length ? `${shown.errors.length} rows can't be read` : "First rows as Tallied will see them"} />
+              <div className="overflow-x-auto pb-2">
+                <table className="w-full text-sm">
+                  <tbody className="divide-y divide-line/60">
+                    {shown?.preview.map((p, i) => (
+                      <tr key={i}>
+                        <td className="py-2 pr-3 pl-5 whitespace-nowrap text-muted">{date(p.date)}</td>
+                        <td className="max-w-[16rem] truncate py-2 pr-3 font-medium">{p.counterparty ?? "–"}</td>
+                        <td className="max-w-[18rem] truncate py-2 pr-3 text-muted">{p.description}</td>
+                        <td className="py-2 pr-5 text-right whitespace-nowrap">
+                          <Money value={p.amount} currency={p.currency} signed className={cx(Number(p.amount) > 0 && "text-pos")} />
+                          {p.pending && <span className="ml-1 text-xs text-warn">pending</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {shown?.errors?.length ? <p className="px-5 pt-2 text-xs text-neg">{shown.errors.slice(0, 3).join(" · ")}</p> : null}
+              </div>
+            </Card>
+          </div>
+
+          <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
+            <Card className="space-y-4 p-5">
+              <Field label="Into account" hint={detect.iban_last4 ? `Statement is for an account ending ${detect.iban_last4}.` : undefined}>
+                <Select value={accountId} onChange={(e) => (e.target.value === "new" ? setNewAccount(true) : setAccountId(e.target.value))}>
+                  <option value="">Choose…</option>
+                  {own.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  <option value="new">+ New account…</option>
+                </Select>
+              </Field>
+              {detect.format === "csv" && (
+                <Field label="Remember this mapping as" hint="Next time a file with these columns is detected automatically.">
+                  <Input value={profile} onChange={(e) => setProfile(e.target.value)} placeholder="e.g. My bank CSV" />
+                </Field>
+              )}
+              <ErrorNote error={run.error} />
+              <Button variant="primary" className="w-full" disabled={!accountId || !shown?.count} loading={run.isPending} onClick={() => run.mutate()}>
+                Import {shown?.count ?? 0} transactions
+              </Button>
+              <p className="text-xs text-faint">Duplicates are skipped, transfers between your accounts are matched, and your rules run on everything new.</p>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      <ImportHistory onUndo={() => toast.ok("Import undone")} />
+      <AccountDialog open={newAccount} onClose={() => setNewAccount(false)} />
+    </div>
+  );
+}
+
+function ImportHistory({ onUndo }: { onUndo: () => void }) {
+  const batches = useQuery({ queryKey: ["transactions", "imports"], queryFn: () => get<Batch[]>("/imports", { limit: 20 }) });
+  const refresh = useLedgerRefresh();
+  const undo = useMutation({ mutationFn: (id: number) => del(`/imports/${id}`), onSuccess: () => (refresh(), onUndo()) });
+  if (!batches.data?.length) return null;
+  return (
+    <Card>
+      <CardHeader title={<span className="flex items-center gap-2"><History className="size-4 text-muted" /> Recent imports</span>} />
+      <ul className="divide-y divide-line/60 pb-2">
+        {batches.data.map((b) => (
+          <li key={b.id} className={cx("flex items-center gap-3 px-5 py-2.5 text-sm", b.status === "undone" && "opacity-50")}>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{b.filename ?? b.importer}</span>
+              <span className="text-xs text-muted">
+                {timeAgo(b.started_at)} · {b.importer} · {b.stats.created ?? 0} new, {b.stats.duplicates ?? 0} known
+              </span>
+            </span>
+            {b.status === "undone" ? (
+              <Badge>undone</Badge>
+            ) : (
+              <Button size="sm" variant="ghost" icon={Undo2} loading={undo.isPending && undo.variables === b.id} onClick={() => confirm("Delete the transactions from this import?") && undo.mutate(b.id)}>
+                Undo
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}

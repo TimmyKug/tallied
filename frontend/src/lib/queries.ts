@@ -1,0 +1,75 @@
+// TanStack Query hooks for the shared data most screens need.
+
+import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { del, get, patch, post } from "./api";
+import type {
+  Account,
+  BudgetStatus,
+  Category,
+  Dashboard,
+  EventItem,
+  Group,
+  Meta,
+  Subscription,
+  Tag,
+  User,
+} from "./types";
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { staleTime: 30_000, retry: (n, e) => n < 2 && (e as { status?: number }).status !== 401, refetchOnWindowFocus: true },
+  },
+});
+
+export const useMeta = () => useQuery({ queryKey: ["meta"], queryFn: () => get<Meta>("/meta"), staleTime: Infinity });
+export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => get<User>("/auth/me"), retry: false });
+export const useAccounts = () => useQuery({ queryKey: ["accounts"], queryFn: () => get<Account[]>("/accounts") });
+export const useCategories = () => useQuery({ queryKey: ["categories"], queryFn: () => get<Category[]>("/categories"), staleTime: 300_000 });
+export const useTags = () => useQuery({ queryKey: ["tags"], queryFn: () => get<Tag[]>("/tags") });
+export const useDashboard = () => useQuery({ queryKey: ["dashboard"], queryFn: () => get<Dashboard>("/insights/dashboard") });
+export const useBudgets = () => useQuery({ queryKey: ["budgets"], queryFn: () => get<BudgetStatus[]>("/budgets") });
+export const useSubscriptions = () => useQuery({ queryKey: ["subscriptions"], queryFn: () => get<Subscription[]>("/subscriptions") });
+export const useEvents = () =>
+  useQuery({ queryKey: ["events"], queryFn: () => get<EventItem[]>("/events", { limit: 30 }), refetchInterval: 60_000 });
+
+/** Invalidate everything that depends on transactions after a change. */
+export function useLedgerRefresh() {
+  const qc = useQueryClient();
+  return () => {
+    for (const k of ["transactions", "dashboard", "accounts", "budgets", "insights", "subscriptions", "events", "tags"])
+      qc.invalidateQueries({ queryKey: [k] });
+  };
+}
+
+export function useUpdateSplit() {
+  const refresh = useLedgerRefresh();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: number } & Record<string, unknown>) => patch<Group>(`/transactions/${id}`, body),
+    onSuccess: refresh,
+  });
+}
+
+export function useDeleteSplit() {
+  const refresh = useLedgerRefresh();
+  return useMutation({ mutationFn: (id: number) => del(`/transactions/${id}`), onSuccess: refresh });
+}
+
+export function useMarkEventsRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ids?: number[]) => post("/events/read", ids ?? null),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["events"] }),
+  });
+}
+
+/** Category helpers: full names ("Parent / Child") and lookups. */
+export function categoryIndex(cats: Category[] | undefined) {
+  const byId = new Map((cats ?? []).map((c) => [c.id, c]));
+  const fullName = (c: Category) => {
+    const p = c.parent_id ? byId.get(c.parent_id) : undefined;
+    return p ? `${p.name} / ${c.name}` : c.name;
+  };
+  const top = (c: Category | undefined): Category | undefined => (c?.parent_id ? top(byId.get(c.parent_id)) : c);
+  const sorted = [...(cats ?? [])].sort((a, b) => fullName(a).localeCompare(fullName(b)));
+  return { byId, fullName, top, sorted };
+}

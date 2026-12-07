@@ -210,6 +210,8 @@ def _condition(term: Term, user_id: int) -> ColumnElement[bool]:
             return false()  # attachments arrive in a later milestone
         raise SearchError(f"unknown has:{v}")
     if key == "subscription":
+        if v.isdigit():
+            return Transaction.subscription_id == int(v)
         ids = select(Subscription.id).where(
             Subscription.user_id == user_id, Subscription.name.ilike(_like(v))
         )

@@ -1,0 +1,133 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowLeft, Archive, Pencil } from "lucide-react";
+import { useState } from "react";
+import { Link, useParams } from "react-router";
+import { BalanceArea } from "@/components/charts";
+import { useToast } from "@/components/toast";
+import { TxRow } from "@/components/TxRow";
+import { TxSheet } from "@/components/TxSheet";
+import { Button, Card, CardHeader, Dialog, ErrorNote, Field, Input, Money, Skeleton } from "@/components/ui";
+import { get, patch } from "@/lib/api";
+import { cx, toNum } from "@/lib/format";
+import { useLedgerRefresh } from "@/lib/queries";
+import type { Account, TxPage } from "@/lib/types";
+import { maskIban } from "./Accounts";
+
+const RANGES = [
+  { label: "3M", days: 90 },
+  { label: "1Y", days: 365 },
+  { label: "All", days: 3650 },
+];
+
+export default function AccountDetail() {
+  const id = Number(useParams().id);
+  const [range, setRange] = useState(365);
+  const [open, setOpen] = useState<number | null>(null);
+  const [editing, setEditing] = useState(false);
+  const account = useQuery({ queryKey: ["accounts", id], queryFn: () => get<Account>(`/accounts/${id}`) });
+  const start = new Date(Date.now() - range * 86400000).toLocaleDateString("sv-SE");
+  const history = useQuery({
+    queryKey: ["accounts", id, "history", range],
+    queryFn: () => get<{ date: string; balance: string }[]>(`/accounts/${id}/history`, { start }),
+  });
+  const txs = useQuery({
+    queryKey: ["transactions", "account", id],
+    queryFn: () => get<TxPage>("/transactions", { account_id: id, limit: 40 }),
+  });
+  const a = account.data;
+
+  return (
+    <div className="space-y-6">
+      <Link to="/accounts" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
+        <ArrowLeft className="size-4" /> Accounts
+      </Link>
+      {!a ? (
+        <Skeleton className="h-24 w-72" />
+      ) : (
+        <header className="animate-in flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-sm text-muted">
+              <span className="size-2.5 rounded-full" style={{ background: a.color ?? "var(--faint)" }} />
+              {a.name}
+              {maskIban(a.iban) && <span className="font-mono text-xs text-faint">{maskIban(a.iban)}</span>}
+            </div>
+            <Money value={a.balance} currency={a.currency} className={cx("font-display mt-2 block text-6xl leading-none", toNum(a.balance) < 0 && "text-neg")} />
+          </div>
+          <Button icon={Pencil} onClick={() => setEditing(true)}>
+            Edit
+          </Button>
+        </header>
+      )}
+      <Card>
+        <CardHeader
+          title="Balance"
+          action={
+            <div className="flex gap-1 rounded-xl bg-surface-2 p-1">
+              {RANGES.map((r) => (
+                <button
+                  key={r.label}
+                  onClick={() => setRange(r.days)}
+                  className={cx("h-7 rounded-lg px-2.5 text-xs font-medium", range === r.days ? "bg-surface text-ink shadow" : "text-muted")}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+          }
+        />
+        <div className="px-3 pb-4">
+          {history.data ? (
+            <BalanceArea id={`acct-${id}`} color={a?.color ?? undefined} data={history.data.map((p) => ({ date: p.date, value: toNum(p.balance) }))} />
+          ) : (
+            <Skeleton className="mx-2 h-[220px]" />
+          )}
+        </div>
+      </Card>
+      <Card>
+        <CardHeader title="Recent activity" action={<Link to={`/transactions?q=account:${id}`} className="text-xs text-accent hover:underline">All</Link>} />
+        <div className="divide-y divide-line/60 pb-2">
+          {txs.data?.items.map((s) => <TxRow key={s.id} s={s} showAccount={false} onClick={() => setOpen(s.id)} />)}
+          {txs.data && !txs.data.items.length && <p className="px-5 pb-4 text-sm text-muted">No transactions yet.</p>}
+        </div>
+      </Card>
+      <TxSheet id={open} onClose={() => setOpen(null)} />
+      {a && <EditAccount account={a} open={editing} onClose={() => setEditing(false)} />}
+    </div>
+  );
+}
+
+function EditAccount({ account, open, onClose }: { account: Account; open: boolean; onClose: () => void }) {
+  const [f, setF] = useState({ name: account.name, iban: account.iban ?? "", opening_balance: account.opening_balance, opening_date: account.opening_date ?? "" });
+  const refresh = useLedgerRefresh();
+  const toast = useToast();
+  const save = useMutation({
+    mutationFn: (body: Record<string, unknown>) => patch(`/accounts/${account.id}`, body),
+    onSuccess: () => (refresh(), toast.ok("Saved"), onClose()),
+  });
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  return (
+    <Dialog open={open} onClose={onClose} title="Edit account">
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate({ name: f.name, iban: f.iban || null, opening_balance: String(f.opening_balance).replace(",", "."), opening_date: f.opening_date || null });
+        }}
+      >
+        <Field label="Name"><Input required value={f.name} onChange={set("name")} /></Field>
+        <Field label="IBAN"><Input value={f.iban} onChange={set("iban")} className="font-mono" /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Opening balance"><Input inputMode="decimal" value={f.opening_balance} onChange={set("opening_balance")} /></Field>
+          <Field label="As of"><Input type="date" value={f.opening_date} onChange={set("opening_date")} /></Field>
+        </div>
+        <ErrorNote error={save.error} />
+        <div className="flex gap-2">
+          <Button type="button" variant="danger" icon={Archive} onClick={() => save.mutate({ active: !account.active })}>
+            {account.active ? "Close account" : "Reopen"}
+          </Button>
+          <Button variant="primary" className="flex-1" type="submit" loading={save.isPending}>Save</Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

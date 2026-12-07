@@ -32,3 +32,4 @@ result-*
 .idea/
 .vscode/
 .DS_Store
+*.tsbuildinfo

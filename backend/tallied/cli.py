@@ -145,6 +145,15 @@ def cmd_create_token(args: argparse.Namespace) -> None:
         print(token)
 
 
+def cmd_demo(args: argparse.Namespace) -> None:
+    from tallied.db import get_sessionmaker
+    from tallied.demo import DEMO_EMAIL, DEMO_PASSWORD, create_demo
+
+    with get_sessionmaker()() as db:
+        create_demo(db, months=args.months)
+    print(f"demo data created: log in as {DEMO_EMAIL} / {DEMO_PASSWORD}")
+
+
 def cmd_mcp(args: argparse.Namespace) -> None:
     from tallied.mcp.server import main as mcp_main
 
@@ -196,6 +205,10 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--output", help="write the token to this file instead of printing it")
     s.add_argument("--replace", action="store_true", help="replace an existing token")
     s.set_defaults(func=cmd_create_token)
+
+    s = sub.add_parser("demo", help="create a demo user with a year of synthetic data")
+    s.add_argument("--months", type=int, default=14)
+    s.set_defaults(func=cmd_demo)
 
     s = sub.add_parser("mcp", help="run the MCP server (stdio, or --http)")
     s.add_argument("--url", default=os.environ.get("TALLIED_URL", "http://127.0.0.1:8000"))

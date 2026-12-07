@@ -1,0 +1,557 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Bell,
+  Bot,
+  Building2,
+  Copy,
+  History,
+  KeyRound,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Smartphone,
+  Trash2,
+  User as UserIcon,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { NavLink, useParams } from "react-router";
+import { useToast } from "@/components/toast";
+import { Badge, Button, Card, CardHeader, Dialog, Empty, ErrorNote, Field, Input, PageHeader, Select, Spinner, Toggle } from "@/components/ui";
+import { ApiError, del, get, patch, post, put } from "@/lib/api";
+import { cx, date, relDays, timeAgo } from "@/lib/format";
+import { useLedgerRefresh, useMe, useMeta } from "@/lib/queries";
+
+const SECTIONS = [
+  { id: "", label: "Profile", icon: UserIcon },
+  { id: "banks", label: "Bank connections", icon: Building2 },
+  { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "tokens", label: "API & assistants", icon: KeyRound },
+  { id: "audit", label: "Activity log", icon: History },
+];
+
+export default function Settings() {
+  const section = useParams().section ?? "";
+  return (
+    <div>
+      <PageHeader title="Settings" />
+      <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
+        <nav className="-mx-1 flex gap-1 overflow-x-auto lg:mx-0 lg:flex-col">
+          {SECTIONS.map((s) => (
+            <NavLink
+              key={s.id}
+              to={`/settings${s.id ? `/${s.id}` : ""}`}
+              end
+              className={({ isActive }) =>
+                cx("flex h-10 shrink-0 items-center gap-2.5 rounded-xl px-3 text-sm font-medium", isActive ? "bg-surface-2 text-ink" : "text-muted hover:text-ink")
+              }
+            >
+              <s.icon className="size-4" /> {s.label}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="min-w-0 space-y-6">
+          {section === "" && <Profile />}
+          {section === "banks" && <Banks />}
+          {section === "notifications" && <Notifications />}
+          {section === "tokens" && <Tokens />}
+          {section === "audit" && <Audit />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// --- profile -----------------------------------------------------------------------------------
+
+function Profile() {
+  const { data: me } = useMe();
+  const { data: meta } = useMeta();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [name, setName] = useState("");
+  const [currency, setCurrency] = useState("EUR");
+  useEffect(() => {
+    if (me) {
+      setName(me.name);
+      setCurrency(me.currency);
+    }
+  }, [me]);
+  const save = useMutation({ mutationFn: () => patch("/auth/me", { name, currency }), onSuccess: () => (qc.invalidateQueries({ queryKey: ["me"] }), toast.ok("Saved")) });
+  const [pw, setPw] = useState({ current_password: "", new_password: "" });
+  const changePw = useMutation({ mutationFn: () => post("/auth/password", pw), onSuccess: () => (setPw({ current_password: "", new_password: "" }), toast.ok("Password changed")) });
+  return (
+    <>
+      <Card>
+        <CardHeader title="You" subtitle={me?.email} />
+        <form className="grid gap-4 px-5 pb-5 sm:grid-cols-2" onSubmit={(e) => (e.preventDefault(), save.mutate())}>
+          <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="Main currency"><Input value={currency} maxLength={3} onChange={(e) => setCurrency(e.target.value.toUpperCase())} /></Field>
+          <div className="sm:col-span-2"><Button variant="primary" type="submit" loading={save.isPending}>Save</Button></div>
+        </form>
+      </Card>
+      <Card>
+        <CardHeader title="Password" />
+        <form className="grid gap-4 px-5 pb-5 sm:grid-cols-2" onSubmit={(e) => (e.preventDefault(), changePw.mutate())}>
+          <Field label="Current password"><Input type="password" autoComplete="current-password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} /></Field>
+          <Field label="New password"><Input type="password" autoComplete="new-password" minLength={10} value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} /></Field>
+          <div className="sm:col-span-2"><ErrorNote error={changePw.error} /><Button type="submit" loading={changePw.isPending}>Change password</Button></div>
+        </form>
+      </Card>
+      <p className="text-center text-xs text-faint">Tallied {meta?.version} · <a className="hover:underline" href="/api/docs" target="_blank" rel="noreferrer">API docs</a></p>
+    </>
+  );
+}
+
+// --- banks (FinTS) -----------------------------------------------------------------------------
+
+type Conn = {
+  id: number;
+  name: string;
+  blz: string;
+  server_url: string;
+  login: string;
+  has_pin: boolean;
+  tan_mechanism: string | null;
+  tan_medium: string | null;
+  status: string;
+  status_message: string | null;
+  sca_valid_until: string | null;
+  last_sync_at: string | null;
+  last_success_at: string | null;
+  account_map: Record<string, number | null>;
+  enabled: boolean;
+};
+type Challenge = { status: "tan_required"; token: string; challenge: string; decoupled: boolean; image: string | null };
+type SyncOk = { status: "ok"; accounts: { name: string; imported: number; created: boolean; in_sync: boolean; bank_balance: string | null }[]; stats: { created: number } };
+
+function Banks() {
+  const { data: meta } = useMeta();
+  const conns = useQuery({ queryKey: ["bank-connections"], queryFn: () => get<Conn[]>("/bank-connections") });
+  const [adding, setAdding] = useState(false);
+  const [syncing, setSyncing] = useState<Conn | null>(null);
+  if (meta && !meta.fints_enabled) {
+    return (
+      <Card>
+        <Empty icon={Building2} title="Bank sync isn't set up on this server">
+          Automatic sync with German banks uses FinTS. The server admin needs a free FinTS product registration and a secret key; see the FinTS guide in the docs.
+          Until then, import statements by file.
+        </Empty>
+      </Card>
+    );
+  }
+  return (
+    <>
+      <Card>
+        <CardHeader
+          title="Bank connections"
+          subtitle="Read-only access over FinTS. Tallied can never move money."
+          action={<Button size="sm" variant="primary" icon={Plus} onClick={() => setAdding(true)}>Connect a bank</Button>}
+        />
+        {conns.data?.length === 0 && <p className="px-5 pb-5 text-sm text-muted">No banks connected yet.</p>}
+        <ul className="divide-y divide-line/60 pb-2">
+          {conns.data?.map((c) => {
+            const scaDays = c.sca_valid_until ? Math.round((new Date(c.sca_valid_until).getTime() - Date.now()) / 86400000) : null;
+            return (
+              <li key={c.id} className="flex flex-wrap items-center gap-3 px-5 py-4">
+                <span className="inline-flex size-10 items-center justify-center rounded-xl bg-surface-2"><Building2 className="size-5 text-muted" /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2 font-medium">
+                    {c.name}
+                    {c.status === "ok" && <Badge tone="pos">connected</Badge>}
+                    {c.status === "tan_required" && <Badge tone="warn">approval needed</Badge>}
+                    {c.status === "error" && <Badge tone="neg">error</Badge>}
+                    {c.status === "new" && <Badge>not synced yet</Badge>}
+                  </span>
+                  <span className="block text-xs text-muted">
+                    {c.last_success_at ? <>Last sync {timeAgo(c.last_success_at)}</> : "Never synced"}
+                    {scaDays !== null && <> · approval valid {scaDays > 0 ? `for ${scaDays} more days` : "— renew now"}</>}
+                  </span>
+                  {c.status_message && <span className="mt-1 block text-xs text-neg">{c.status_message}</span>}
+                </span>
+                <Button size="sm" icon={RefreshCw} onClick={() => setSyncing(c)}>Sync now</Button>
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
+      <Card className="flex gap-4 p-5 text-sm text-muted">
+        <ShieldCheck className="size-6 shrink-0 text-accent" />
+        <p>
+          Your PIN is encrypted on this server. Tallied only sends read requests (accounts, balances, statements); payment orders are blocked in code.
+          Banks ask you to approve access in your banking app every 90 days or so; Tallied reminds you when that's due.
+        </p>
+      </Card>
+      <AddBank open={adding} onClose={() => setAdding(false)} onCreated={(c) => (setAdding(false), setSyncing(c))} />
+      <SyncDialog conn={syncing} onClose={() => (setSyncing(null), conns.refetch())} />
+    </>
+  );
+}
+
+function AddBank({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (c: Conn) => void }) {
+  const [step, setStep] = useState<"login" | "mechanism">("login");
+  const [f, setF] = useState({ name: "", blz: "", server_url: "", login: "", customer_id: "", pin: "" });
+  const [conn, setConn] = useState<Conn | null>(null);
+  const [mechs, setMechs] = useState<{ id: string; name: string; decoupled: boolean }[]>([]);
+  const [mech, setMech] = useState("");
+  const [media, setMedia] = useState<string[]>([]);
+  const [medium, setMedium] = useState("");
+  useEffect(() => {
+    if (open) {
+      setStep("login");
+      setConn(null);
+    }
+  }, [open]);
+  const create = useMutation({
+    mutationFn: async () => {
+      const c = await post<Conn>("/bank-connections", { ...f, customer_id: f.customer_id || null });
+      setConn(c);
+      const m = await get<{ id: string; name: string; decoupled: boolean }[]>(`/bank-connections/${c.id}/tan-mechanisms`);
+      setMechs(m);
+      setMech(m.find((x) => x.decoupled)?.id ?? m[0]?.id ?? "");
+      setStep("mechanism");
+    },
+  });
+  const choose = useMutation({
+    mutationFn: async () => {
+      let c = await patch<Conn>(`/bank-connections/${conn!.id}`, { tan_mechanism: mech, ...(medium ? { tan_medium: medium } : {}) });
+      if (!medium) {
+        const m = await get<string[]>(`/bank-connections/${conn!.id}/tan-media`);
+        if (m.length > 1) {
+          setMedia(m);
+          setMedium(m[0]);
+          return;
+        }
+        if (m.length === 1) c = await patch<Conn>(`/bank-connections/${conn!.id}`, { tan_medium: m[0] });
+      }
+      onCreated(c);
+    },
+  });
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  return (
+    <Dialog open={open} onClose={onClose} title="Connect a bank">
+      {step === "login" ? (
+        <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), create.mutate())}>
+          <Field label="Name"><Input required value={f.name} onChange={set("name")} placeholder="My bank" /></Field>
+          <div className="grid grid-cols-[1fr_2fr] gap-3">
+            <Field label="Bank code (BLZ)"><Input required inputMode="numeric" pattern="\d{8}" value={f.blz} onChange={set("blz")} /></Field>
+            <Field label="FinTS server URL"><Input required type="url" value={f.server_url} onChange={set("server_url")} placeholder="https://…" /></Field>
+          </div>
+          <p className="-mt-2 text-xs text-faint">Your bank publishes its FinTS URL, usually under “HBCI/FinTS” in online-banking help. The FinTS guide in the docs lists where to look.</p>
+          <Field label="Login name / VR-NetKey / user ID"><Input required autoComplete="username" value={f.login} onChange={set("login")} /></Field>
+          <Field label="Customer ID" hint="Only if your bank uses a separate one."><Input value={f.customer_id} onChange={set("customer_id")} /></Field>
+          <Field label="Online-banking PIN"><Input required type="password" autoComplete="current-password" value={f.pin} onChange={set("pin")} /></Field>
+          <ErrorNote error={create.error} />
+          <Button variant="primary" className="w-full" type="submit" loading={create.isPending}>Continue</Button>
+        </form>
+      ) : (
+        <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), choose.mutate())}>
+          <p className="text-sm text-muted">How do you approve banking requests?</p>
+          <div className="space-y-2">
+            {mechs.map((m) => (
+              <label key={m.id} className={cx("flex cursor-pointer items-center gap-3 rounded-2xl border p-3", mech === m.id ? "border-accent bg-accent-soft" : "border-line")}>
+                <input type="radio" name="mech" className="accent-[var(--accent)]" checked={mech === m.id} onChange={() => setMech(m.id)} />
+                <Smartphone className="size-4 text-muted" />
+                <span className="flex-1 text-sm">{m.name}</span>
+                {m.decoupled && <Badge tone="accent">in app</Badge>}
+              </label>
+            ))}
+          </div>
+          {media.length > 1 && (
+            <Field label="Device"><Select value={medium} onChange={(e) => setMedium(e.target.value)}>{media.map((m) => <option key={m}>{m}</option>)}</Select></Field>
+          )}
+          <ErrorNote error={choose.error} />
+          <Button variant="primary" className="w-full" type="submit" loading={choose.isPending}>Continue to first sync</Button>
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
+function SyncDialog({ conn, onClose }: { conn: Conn | null; onClose: () => void }) {
+  const [state, setState] = useState<{ phase: "idle" | "running" | "tan" | "done" | "error"; challenge?: Challenge; result?: SyncOk; error?: unknown }>({ phase: "idle" });
+  const [tan, setTan] = useState("");
+  const [history, setHistory] = useState("");
+  const poll = useRef<number | null>(null);
+  const refresh = useLedgerRefresh();
+  const stop = () => {
+    if (poll.current) window.clearTimeout(poll.current);
+    poll.current = null;
+  };
+  useEffect(() => {
+    if (conn) setState({ phase: "idle" });
+    return stop;
+  }, [conn]);
+
+  const handle = (r: Challenge | SyncOk) => {
+    if (r.status === "ok") {
+      stop();
+      refresh();
+      setState({ phase: "done", result: r });
+    } else {
+      setState({ phase: "tan", challenge: r });
+      if (r.decoupled) poll.current = window.setTimeout(() => send(r.token, ""), 3000);
+    }
+  };
+  const fail = (e: unknown) => {
+    stop();
+    setState({ phase: "error", error: e });
+  };
+  const start = () => {
+    setState({ phase: "running" });
+    post<Challenge | SyncOk>(`/bank-connections/${conn!.id}/sync`, history ? { history_days: Number(history) } : {}).then(handle, fail);
+  };
+  const send = (token: string, value: string) => post<Challenge | SyncOk>(`/bank-connections/${conn!.id}/tan`, { token, tan: value }).then(handle, fail);
+  const close = () => {
+    stop();
+    if (state.phase === "tan" && conn) del(`/bank-connections/${conn.id}/tan`).catch(() => {});
+    onClose();
+  };
+
+  return (
+    <Dialog open={!!conn} onClose={close} title={conn ? `Sync ${conn.name}` : "Sync"}>
+      {state.phase === "idle" && (
+        <div className="space-y-4">
+          <p className="text-sm text-muted">Tallied fetches new transactions since the last sync{conn?.last_success_at ? "" : " (the first time: as much history as your bank provides)"}.</p>
+          <Field label="Fetch history" hint="Older history may need an extra approval.">
+            <Select value={history} onChange={(e) => setHistory(e.target.value)}>
+              <option value="">Since last sync</option>
+              <option value="90">Last 90 days</option>
+              <option value="365">Last year</option>
+              <option value="3650">Everything available</option>
+            </Select>
+          </Field>
+          <Button variant="primary" className="w-full" onClick={start}>Start sync</Button>
+        </div>
+      )}
+      {state.phase === "running" && (
+        <div className="flex flex-col items-center gap-3 py-8 text-sm text-muted"><Spinner className="size-8" /> Talking to your bank…</div>
+      )}
+      {state.phase === "tan" && state.challenge && (
+        <div className="space-y-4 text-center">
+          <Smartphone className="mx-auto size-10 text-accent" />
+          <p className="text-sm">{state.challenge.challenge}</p>
+          {state.challenge.image && <img src={state.challenge.image} alt="TAN challenge" className="mx-auto max-w-[220px] rounded-xl bg-white p-2" />}
+          {state.challenge.decoupled ? (
+            <p className="flex items-center justify-center gap-2 text-xs text-muted"><Spinner className="size-4" /> Waiting for your approval…</p>
+          ) : (
+            <form className="flex gap-2" onSubmit={(e) => (e.preventDefault(), setState((s) => ({ ...s, phase: "running" })), send(state.challenge!.token, tan))}>
+              <Input autoFocus inputMode="numeric" autoComplete="one-time-code" value={tan} onChange={(e) => setTan(e.target.value)} placeholder="TAN" />
+              <Button variant="primary" type="submit">Send</Button>
+            </form>
+          )}
+        </div>
+      )}
+      {state.phase === "done" && state.result && (
+        <div className="space-y-4">
+          <p className="font-display text-3xl">{state.result.stats.created} new transactions</p>
+          <ul className="divide-y divide-line rounded-2xl border border-line">
+            {state.result.accounts.map((a) => (
+              <li key={a.name} className="flex items-center justify-between px-4 py-2.5 text-sm">
+                <span>{a.name} {a.created && <Badge tone="accent">new</Badge>}</span>
+                <span className="text-muted">{a.imported} new {a.in_sync ? "· balance matches" : "· balance differs"}</span>
+              </li>
+            ))}
+          </ul>
+          <Button className="w-full" onClick={close}>Done</Button>
+        </div>
+      )}
+      {state.phase === "error" && (
+        <div className="space-y-4">
+          <ErrorNote error={state.error instanceof ApiError ? state.error.message : state.error} />
+          <Button className="w-full" onClick={() => setState({ phase: "idle" })}>Try again</Button>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+// --- notifications -----------------------------------------------------------------------------
+
+type Channel = { id: number; kind: "ntfy" | "webhook"; name: string; config: Record<string, string>; events: string[]; enabled: boolean };
+
+function Notifications() {
+  const { data: meta } = useMeta();
+  const channels = useQuery({ queryKey: ["channels"], queryFn: () => get<Channel[]>("/channels") });
+  const [editing, setEditing] = useState<Partial<Channel> | null>(null);
+  const qc = useQueryClient();
+  const toast = useToast();
+  const test = useMutation({ mutationFn: (id: number) => post(`/channels/${id}/test`), onSuccess: () => toast.ok("Test sent"), onError: toast.error });
+  const save = useMutation({
+    mutationFn: (c: Partial<Channel>) => (c.id ? put(`/channels/${c.id}`, c) : post("/channels", c)),
+    onSuccess: () => (qc.invalidateQueries({ queryKey: ["channels"] }), setEditing(null), toast.ok("Saved")),
+  });
+  const remove = useMutation({ mutationFn: (id: number) => del(`/channels/${id}`), onSuccess: () => (qc.invalidateQueries({ queryKey: ["channels"] }), setEditing(null)) });
+  return (
+    <>
+      <Card>
+        <CardHeader
+          title="Push notifications"
+          subtitle="Send alerts to your phone with ntfy, or to any webhook."
+          action={<Button size="sm" variant="primary" icon={Plus} onClick={() => setEditing({ kind: "ntfy", name: "Phone", config: { url: "" }, events: [], enabled: true })}>Add channel</Button>}
+        />
+        {!channels.data?.length && <p className="px-5 pb-5 text-sm text-muted">No channels yet. You'll still see everything under the bell.</p>}
+        <ul className="divide-y divide-line/60 pb-2">
+          {channels.data?.map((c) => (
+            <li key={c.id} className="flex items-center gap-3 px-5 py-3">
+              <Bell className="size-4 text-muted" />
+              <button className="min-w-0 flex-1 text-left" onClick={() => setEditing(c)}>
+                <span className="block text-sm font-medium">{c.name}</span>
+                <span className="block truncate text-xs text-muted">{c.kind} · {c.events.length ? `${c.events.length} event types` : "all events"}</span>
+              </button>
+              <Button size="sm" onClick={() => test.mutate(c.id)} loading={test.isPending && test.variables === c.id}>Test</Button>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <Dialog open={!!editing} onClose={() => setEditing(null)} title={editing?.id ? "Edit channel" : "New channel"}>
+        {editing && (
+          <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), save.mutate(editing))}>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Type">
+                <Select value={editing.kind} onChange={(e) => setEditing({ ...editing, kind: e.target.value as Channel["kind"] })}>
+                  <option value="ntfy">ntfy</option>
+                  <option value="webhook">Webhook</option>
+                </Select>
+              </Field>
+              <Field label="Name"><Input required value={editing.name ?? ""} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></Field>
+            </div>
+            <Field label={editing.kind === "ntfy" ? "Topic URL" : "Webhook URL"} hint={editing.kind === "ntfy" ? "e.g. https://ntfy.example.org/my-money-topic" : "Receives JSON; signed with X-Tallied-Signature if a secret is set."}>
+              <Input required type="url" value={editing.config?.url ?? ""} onChange={(e) => setEditing({ ...editing, config: { ...editing.config, url: e.target.value } })} />
+            </Field>
+            {editing.kind === "ntfy" ? (
+              <Field label="Access token" hint="Optional, for protected topics."><Input type="password" value={editing.config?.token ?? ""} onChange={(e) => setEditing({ ...editing, config: { ...editing.config, token: e.target.value } })} /></Field>
+            ) : (
+              <Field label="Signing secret"><Input type="password" value={editing.config?.secret ?? ""} onChange={(e) => setEditing({ ...editing, config: { ...editing.config, secret: e.target.value } })} /></Field>
+            )}
+            <div>
+              <span className="mb-1.5 block text-[13px] font-medium text-muted">Send</span>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(meta?.event_types ?? {}).map(([k, label]) => {
+                  const on = editing.events?.includes(k);
+                  return (
+                    <button type="button" key={k} onClick={() => setEditing({ ...editing, events: on ? editing.events!.filter((x) => x !== k) : [...(editing.events ?? []), k] })} className={cx("rounded-full border px-2.5 py-1 text-xs", on ? "border-accent bg-accent-soft text-accent" : "border-line text-muted")}>
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1 text-xs text-faint">None selected means everything.</p>
+            </div>
+            <label className="flex items-center gap-2 text-sm"><Toggle checked={!!editing.enabled} onChange={(v) => setEditing({ ...editing, enabled: v })} /> Enabled</label>
+            <ErrorNote error={save.error} />
+            <div className="flex gap-2">
+              {editing.id && <Button type="button" variant="danger" icon={Trash2} onClick={() => remove.mutate(editing.id!)}>Delete</Button>}
+              <Button variant="primary" className="flex-1" type="submit" loading={save.isPending}>Save</Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
+    </>
+  );
+}
+
+// --- tokens ------------------------------------------------------------------------------------
+
+type Token = { id: number; name: string; prefix: string; scopes: string[]; created_at: string; last_used_at: string | null };
+
+function Tokens() {
+  const { data: meta } = useMeta();
+  const tokens = useQuery({ queryKey: ["tokens"], queryFn: () => get<Token[]>("/auth/tokens") });
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [scopes, setScopes] = useState<string[]>(["read"]);
+  const [created, setCreated] = useState<string | null>(null);
+  const create = useMutation({
+    mutationFn: () => post<{ token: string }>("/auth/tokens", { name, scopes }),
+    onSuccess: (r) => (setCreated(r.token), qc.invalidateQueries({ queryKey: ["tokens"] })),
+  });
+  const revoke = useMutation({ mutationFn: (id: number) => del(`/auth/tokens/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ["tokens"] }) });
+  return (
+    <>
+      <Card>
+        <CardHeader
+          title="API tokens"
+          subtitle="For scripts and AI assistants (MCP). Each token only gets the permissions you tick."
+          action={<Button size="sm" variant="primary" icon={Plus} onClick={() => (setCreating(true), setCreated(null), setName(""), setScopes(["read"]))}>New token</Button>}
+        />
+        {!tokens.data?.length && <p className="px-5 pb-5 text-sm text-muted">No tokens.</p>}
+        <ul className="divide-y divide-line/60 pb-2">
+          {tokens.data?.map((t) => (
+            <li key={t.id} className="flex items-center gap-3 px-5 py-3">
+              <KeyRound className="size-4 text-muted" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium">{t.name} <span className="font-mono text-xs text-faint">{t.prefix}…</span></span>
+                <span className="block text-xs text-muted">{t.scopes.join(", ")} · {t.last_used_at ? `used ${timeAgo(t.last_used_at)}` : "never used"}</span>
+              </span>
+              <Button size="sm" variant="danger" onClick={() => confirm(`Revoke ${t.name}?`) && revoke.mutate(t.id)}>Revoke</Button>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <Card className="flex gap-4 p-5 text-sm text-muted">
+        <Bot className="size-6 shrink-0 text-accent" />
+        <div>
+          <p>Connect an AI assistant with the built-in MCP server:</p>
+          <pre className="mt-2 overflow-x-auto rounded-xl bg-surface-2 p-3 font-mono text-xs text-ink">tallied mcp --url {location.origin} --token-file token.txt</pre>
+          <p className="mt-2">Give it <code>read</code> to answer questions, plus <code>write:annotations</code> to let it categorise and tag. It never overrides what you set by hand.</p>
+        </div>
+      </Card>
+      <Dialog open={creating} onClose={() => setCreating(false)} title={created ? "Your token" : "New token"}>
+        {created ? (
+          <div className="space-y-4">
+            <p className="text-sm text-muted">Copy it now; it won't be shown again.</p>
+            <div className="flex gap-2">
+              <Input readOnly value={created} className="font-mono text-xs" onFocus={(e) => e.target.select()} />
+              <Button icon={Copy} onClick={() => navigator.clipboard.writeText(created).then(() => toast.ok("Copied"))}>Copy</Button>
+            </div>
+            <Button className="w-full" onClick={() => setCreating(false)}>Done</Button>
+          </div>
+        ) : (
+          <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), create.mutate())}>
+            <Field label="Name"><Input required autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="My assistant" /></Field>
+            <div className="space-y-2">
+              {Object.entries(meta?.scopes ?? {}).map(([k, label]) => (
+                <label key={k} className="flex items-start gap-3 rounded-xl border border-line p-3 text-sm">
+                  <input type="checkbox" className="mt-0.5 accent-[var(--accent)]" checked={scopes.includes(k)} onChange={(e) => setScopes(e.target.checked ? [...scopes, k] : scopes.filter((s) => s !== k))} />
+                  <span><span className="font-mono text-xs">{k}</span><span className="block text-muted">{label}</span></span>
+                </label>
+              ))}
+            </div>
+            <ErrorNote error={create.error} />
+            <Button variant="primary" className="w-full" type="submit" loading={create.isPending}>Create token</Button>
+          </form>
+        )}
+      </Dialog>
+    </>
+  );
+}
+
+// --- audit -------------------------------------------------------------------------------------
+
+const VERB: Record<string, string> = { create: "created", update: "updated", delete: "deleted", import: "imported", undo_import: "undid import", merge: "merged" };
+
+type AuditItem = { id: number; actor: string; action: string; object_type: string; object_id: number | null; after: Record<string, unknown> | null; created_at: string };
+
+function Audit() {
+  const log = useQuery({ queryKey: ["audit"], queryFn: () => get<AuditItem[]>("/audit", { limit: 200 }) });
+  return (
+    <Card>
+      <CardHeader title="Activity log" subtitle="Every change, by you, your rules, and your tokens." />
+      <ul className="divide-y divide-line/60 pb-2">
+        {log.data?.map((e) => (
+          <li key={e.id} className="flex items-start gap-3 px-5 py-2.5 text-sm">
+            <span className="w-28 shrink-0 text-xs text-faint" title={e.created_at}>{relDays(e.created_at.slice(0, 10))}</span>
+            <span className="min-w-0 flex-1">
+              <span className="font-medium">{e.actor === "user" ? "You" : e.actor.replace("token:", "")}</span>{" "}
+              <span className="text-muted">{VERB[e.action] ?? e.action} {e.object_type.replace("_", " ")}{e.object_id ? ` #${e.object_id}` : ""}</span>
+              {e.after && <span className="block truncate font-mono text-[11px] text-faint">{JSON.stringify(e.after)}</span>}
+            </span>
+            <span className="shrink-0 text-xs text-faint">{date(e.created_at)}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}

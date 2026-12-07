@@ -211,16 +211,26 @@ def merge_account(
 @router.get("/accounts/{account_id}/history")
 def account_history(
     account_id: int,
-    start: date,
-    end: date,
+    start: date | None = None,
+    end: date | None = None,
     caller: Caller = Depends(require("read")),
     db: Session = Depends(get_db),
 ):
-    """Daily balance of an own account between start and end (for charts)."""
+    """Daily balance of an own account between start and end (for charts).
+
+    Defaults to the last year; never starts before the account's first transaction."""
+    from datetime import timedelta
+
     acct = _get_account(db, caller, account_id)
     if acct.type not in OWN_ACCOUNT_TYPES:
         raise HTTPException(422, "history is only available for your own accounts")
-    from datetime import timedelta
+    end = end or date.today()
+    start = start or end - timedelta(days=365)
+    first = db.scalar(select(func.min(Transaction.date)).where(ledger.touching(acct.id)))
+    if first and start < first - timedelta(days=1):
+        start = first - timedelta(days=1)
+    if (end - start).days > 3660:
+        raise HTTPException(422, "at most 10 years at a time")
 
     opening = ledger.balances(db, caller.user.id, [acct.id], at=start - timedelta(days=1))[acct.id]
     rows = db.execute(
