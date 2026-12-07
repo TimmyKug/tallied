@@ -76,7 +76,7 @@ your app; unattended syncs resume.
 ## Older history
 
 FinTS returns only what the bank still has online. Import older years from statement files
-(**Import**: CSV, camt.052/053, MT940). Re-imports are deduplicated, and transactions that
+(**Import**: CSV, Excel, camt.052/053, MT940; exports from other finance apps keep their categories when you map the category column). Re-imports are deduplicated, and transactions that
 appear in both a file and the FinTS sync are recognised as the same booking.
 
 ## Troubleshooting

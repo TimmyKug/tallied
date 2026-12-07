@@ -74,6 +74,7 @@ python3Packages.buildPythonApplication {
       python-multipart
       httpx
       lxml
+      openpyxl
       mt-940
       fints
       pynacl

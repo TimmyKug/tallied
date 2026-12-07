@@ -25,7 +25,7 @@ from tallied.db.models import (
 from tallied.domain import ledger
 from tallied.importers.base import Entry, ImportErrorMessage
 from tallied.importers.camt import parse_camt
-from tallied.importers.csv_import import parse_csv, sniff
+from tallied.importers.csv_import import is_xlsx, parse_csv, sniff, xlsx_to_csv
 from tallied.importers.mt940_import import parse_mt940
 from tallied.importers.pipeline import import_entries
 
@@ -40,6 +40,11 @@ async def _read(file: UploadFile) -> bytes:
         raise HTTPException(413, "file too large (max 25 MB)")
     if not data:
         raise HTTPException(400, "the file is empty")
+    if is_xlsx(data):
+        try:
+            return xlsx_to_csv(data)
+        except ImportErrorMessage as e:
+            raise HTTPException(400, str(e)) from e
     return data
 
 

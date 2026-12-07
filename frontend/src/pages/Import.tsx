@@ -128,7 +128,7 @@ export default function Import() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Import" subtitle="Bring in statements from any bank: CSV, camt.052/053 or MT940. Re-importing overlapping files is safe." />
+      <PageHeader title="Import" subtitle="Bring in statements from any bank or app: CSV, Excel, camt.052/053 or MT940. Category columns carry over, and re-importing overlapping files is safe." />
 
       {result ? (
         <Card className="animate-in p-8 text-center">
@@ -160,7 +160,7 @@ export default function Import() {
             drag ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-accent/60",
           )}
         >
-          <input type="file" className="sr-only" accept=".csv,.txt,.xml,.zip,.sta,.mt940,.940" onChange={(e) => pick(e.target.files?.[0])} />
+          <input type="file" className="sr-only" accept=".csv,.txt,.xlsx,.xml,.zip,.sta,.mt940,.940" onChange={(e) => pick(e.target.files?.[0])} />
           {detectM.isPending ? <Spinner className="size-8" /> : <Upload className="size-10 text-accent" />}
           <span className="font-display mt-4 text-3xl">Drop a statement here</span>
           <span className="mt-2 text-sm text-muted">or click to choose a file · up to 25 MB</span>

@@ -68,5 +68,7 @@ UI that is pleasant to use. Records *and* budgeting.
   server) and frontend (all main pages) built; 50 backend tests.
 - 2026-12-08: packaging: Nix package + NixOS module (+ VM test), Docker image + compose,
   CI. Operator docs in `docs/`.
-- Next: OFX and Firefly III import, holdings (depot), piggy banks, passkeys, i18n (de),
+- 2026-12-08: Excel (.xlsx) import through the CSV wizard (exports of other finance apps,
+  categories carried over); smarter decimal-separator detection.
+- Next: OFX import, holdings (depot), piggy banks, passkeys, i18n (de),
   Android wrapper (see [`android.md`](android.md)).

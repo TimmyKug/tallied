@@ -250,8 +250,13 @@ def sniff(data: bytes) -> dict[str, Any]:
     decimal_sep, date_fmt = ",", "%d.%m.%Y"
     amount_col = columns.get("amount", columns.get("debit", columns.get("credit")))
     if amount_col is not None:
-        vals = [r[amount_col] for r in body[:30] if r[amount_col].strip()]
-        if vals and all(re.search(r"\.\d{2}$", v.strip().rstrip("-")) for v in vals):
+        vals = [r[amount_col].strip().rstrip("-") for r in body[:50] if r[amount_col].strip()]
+        # "1.234,56" / "-12,99": comma. "-12.99" / "3100.0" with no comma anywhere: point.
+        # "1,234.56": point. "1.234" alone stays ambiguous and keeps the German default.
+        no_comma = not any("," in v for v in vals)
+        if (no_comma and any(re.search(r"\.\d{1,2}$", v) for v in vals)) or any(
+            re.search(r",\d{3}\.\d{1,2}$", v) for v in vals
+        ):
             decimal_sep = "."
     if "date" in columns:
         vals = [r[columns["date"]].strip() for r in body[:30] if r[columns["date"]].strip()]
@@ -340,3 +345,51 @@ def parse_csv(data: bytes, config: dict[str, Any]) -> tuple[list[Entry], list[st
         except ValueError as e:
             errors.append(f"row {n}: {e}")
     return entries, errors
+
+
+def is_xlsx(data: bytes) -> bool:
+    """An Excel workbook (a zip with xl/workbook.xml), as opposed to zipped camt files."""
+    if data[:2] != b"PK":
+        return False
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            return "xl/workbook.xml" in z.namelist()
+    except zipfile.BadZipFile:
+        return False
+
+
+def xlsx_to_csv(data: bytes) -> bytes:
+    """The first sheet of an Excel export as semicolon CSV, so the CSV wizard handles it.
+
+    Dates become YYYY-MM-DD and numbers use a decimal point, which the sniffer recognises.
+    """
+    from openpyxl import load_workbook
+
+    try:
+        wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except Exception as e:
+        raise ImportErrorMessage(f"could not read this Excel file: {e}") from e
+    ws = wb.worksheets[0]
+    out = io.StringIO()
+    w = csv.writer(out, delimiter=";", lineterminator="\n")
+    for row in ws.iter_rows(values_only=True):
+        cells: list[str] = []
+        for v in row:
+            if v is None:
+                cells.append("")
+            elif isinstance(v, datetime):
+                cells.append(
+                    v.date().isoformat() if v.time() == datetime.min.time() else v.isoformat(" ")
+                )
+            elif isinstance(v, date):
+                cells.append(v.isoformat())
+            elif isinstance(v, float):
+                cells.append(format(Decimal(repr(v)), "f"))
+            else:
+                cells.append(str(v))
+        if any(c.strip() for c in cells):
+            w.writerow(cells)
+    wb.close()
+    return out.getvalue().encode("utf-8")

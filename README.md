@@ -24,8 +24,9 @@ code path in Tallied can move money.
 - **Automatic bank sync** with German banks via FinTS, read-only. Approval in your banking
   app (decoupled TAN), photoTAN and chipTAN work. Syncs about four times a day unattended
   and reminds you when the bank wants a fresh approval. [Set-up guide](docs/fints.md).
-- **Imports** for everything else: CSV (with a column-mapping wizard that remembers each
-  bank's format), camt.052/053 and MT940. Re-imports never create duplicates, and every
+- **Imports** for everything else: CSV and Excel (with a column-mapping wizard that
+  remembers each bank's format and carries over categories from other apps), camt.052/053
+  and MT940. Re-imports never create duplicates, and every
   import can be undone.
 - **A real ledger**: double-entry accounts (checking, savings, cards, cash, loans), split
   transactions, transfers between your own accounts, categories with subcategories, tags,

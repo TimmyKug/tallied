@@ -105,3 +105,40 @@ def test_pending_replaced_by_booked(client, checking):
     assert r.json()["pending_replaced"] == 1
     assert client.get("/api/transactions", params={"q": "is:pending"}).json()["total"] == 0
     assert client.get("/api/transactions").json()["total"] == 4
+
+
+def _workbook() -> bytes:
+    """An export as finance apps write it: Excel, real dates and numbers, a category column."""
+    import io
+    from datetime import date as d
+
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.append(["Buchungstag", "Empfänger", "Verwendungszweck", "Betrag", "Kategorie"])
+    ws.append([d(2026, 3, 2), "FreshMarkt", "Einkauf", -42.17, "Groceries"])
+    ws.append([d(2026, 3, 1), "Example GmbH", "Gehalt März", 3100.0, "Salary"])
+    ws.append([None, None, None, None, None])
+    ws.append([d(2026, 3, 5), "Streamflix", "Abo", -12.99, "Streaming"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_xlsx_import_keeps_categories(client, checking):
+    data = _workbook()
+    detect = client.post("/api/imports/detect", files={"file": ("export.xlsx", data)}).json()
+    assert detect["format"] == "csv" and detect["count"] == 3
+    r = client.post(
+        "/api/imports",
+        files={"file": ("export.xlsx", data)},
+        data={"account_id": str(checking["id"])},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["created"] == 3
+    groceries = client.get("/api/transactions", params={"q": "category:groceries"}).json()
+    assert groceries["total"] == 1
+    assert groceries["items"][0]["amount"] == "42.1700"
+    assert client.get("/api/transactions", params={"q": "category:streaming"}).json()["total"] == 1

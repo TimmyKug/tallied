@@ -19,6 +19,7 @@ dependencies = [
   "mt-940>=4.30",
   "fints>=4.2",
   "pynacl>=1.5",
+  "openpyxl>=3.1",
 ]
 
 [project.optional-dependencies]
