@@ -35,4 +35,4 @@ Kreditwirtschaft. A how-to will follow here; the ID is never part of this reposi
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[MIT](LICENSE)

@@ -13,7 +13,8 @@ UI that is pleasant to use. Records *and* budgeting.
 - **Build our own** (2026-12). Evaluated Firefly III, Actual Budget, Ghostfolio,
   Beancount/Fava, hledger and Maybe/Sure. Firefly III came closest on features (rules,
   subscriptions, REST API, webhooks), but none had the look and feel we want.
-- **License: Apache 2.0** (2026-12): permissive, with an explicit patent grant.
+- **License: MIT** (2026-12): maximum freedom, short and simple. Apache 2.0 was considered
+  (adds a patent grant); MIT chosen for simplicity.
 - **Read-only bank access.** Balances, transactions and holdings only; no payments, ever.
   Even a compromised server cannot move money.
 - **FinTS first** (Germany), via `python-fints`, including decoupled TAN (app approval).
@@ -43,4 +44,4 @@ UI that is pleasant to use. Records *and* budgeting.
 
 ## Status
 
-- 2026-12-07: repository created; README, license, these notes.
+- 2026-12-07: repository created; README, license (MIT), these notes.
