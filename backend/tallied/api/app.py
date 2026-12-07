@@ -11,6 +11,9 @@ from tallied import __version__
 from tallied.config import get_settings
 from tallied.db import get_engine
 
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+CSRF_HEADER = "x-tallied-client"
+
 
 def create_app() -> FastAPI:
     settings = get_settings()
@@ -47,6 +50,25 @@ def create_app() -> FastAPI:
         with get_engine().connect() as conn:
             conn.execute(text("select 1"))
         return {"status": "ok", "version": __version__}
+
+    @app.middleware("http")
+    async def csrf_guard(request: Request, call_next):
+        """Refuse writes that a browser sent on behalf of another site.
+
+        Browsers attach the session cookie, and `tailscale serve` attaches its identity header,
+        to requests that any page makes, including multipart form posts that need no CORS
+        preflight. SameSite doesn't help: other services on the same host are the same site.
+        So writes without an API token must carry our custom header (another origin can only
+        send it after a CORS preflight, which this app never grants), and where the browser
+        says where the request came from (Sec-Fetch-Site), it must be our own origin.
+        """
+        if request.method not in SAFE_METHODS and not request.headers.get(
+            "authorization", ""
+        ).lower().startswith("bearer "):
+            site = request.headers.get("sec-fetch-site")
+            if not request.headers.get(CSRF_HEADER) or site not in (None, "same-origin", "none"):
+                return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
+        return await call_next(request)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

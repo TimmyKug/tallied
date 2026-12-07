@@ -50,6 +50,10 @@ UI that is pleasant to use. Records *and* budgeting.
     in instead.
   - The MCP server is a thin client of the REST API with a scoped token, so it can never
     do more than that token allows.
+- **CSRF** (2026-12-08): writes without an API token need the `X-Tallied-Client` header and,
+  where the browser sends it, `Sec-Fetch-Site: same-origin`. Needed because proxy-header
+  sign-in (Tailscale) is attached to every request from the user's device, and SameSite
+  cookies don't separate services on different ports of one host.
 - **Supply chain**: pnpm installs only versions published at least a day ago
   (`minimumReleaseAge`); the Nix build uses nixpkgs' Python packages, and CI runs the test
   suite against both those and `uv.lock`.

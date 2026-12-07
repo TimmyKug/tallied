@@ -42,7 +42,9 @@ export async function api<T = unknown>(
   path: string,
   opts: { params?: Params; json?: unknown; form?: FormData } = {},
 ): Promise<T> {
-  const init: RequestInit = { method, credentials: "same-origin", headers: {} };
+  // X-Tallied-Client: a custom header no other site can send without our (absent) CORS
+  // consent; the server requires it on writes (CSRF protection, see backend api/app.py).
+  const init: RequestInit = { method, credentials: "same-origin", headers: { "X-Tallied-Client": "web" } };
   if (opts.json !== undefined) {
     (init.headers as Record<string, string>)["Content-Type"] = "application/json";
     init.body = JSON.stringify(opts.json);

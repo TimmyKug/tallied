@@ -60,7 +60,7 @@ def db():
 def anon():
     from tallied.api.app import create_app
 
-    with TestClient(create_app()) as c:
+    with TestClient(create_app(), headers={"X-Tallied-Client": "test"}) as c:
         yield c
 
 
