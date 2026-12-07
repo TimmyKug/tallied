@@ -180,7 +180,7 @@ export interface EventItem {
 export interface Dashboard {
   net_worth: Money;
   accounts: { id: number; name: string; type: AccountType; role: string | null; balance: Money; color: string | null; currency: string }[];
-  month: { income: Money; expense: Money; prev_income: Money; prev_expense: Money; uncategorised: number };
+  month: { income: Money; expense: Money; prev_income: Money; prev_expense: Money; prev_income_full: Money; prev_expense_full: Money; uncategorised: number };
   budgets: { id: number; name: string; color: string | null; available: Money; spent: Money; remaining: Money; percent: number; per_day_left: Money | null; period_end: string }[];
   upcoming: Upcoming[];
   forecast: { lowest: { date: string; balance: Money }; end: ForecastPoint; points: ForecastPoint[] };

@@ -1,0 +1,148 @@
+# Running Tallied
+
+Tallied is one program with three roles:
+
+- `tallied serve`: the web app and REST API (serves the built frontend too)
+- `tallied worker`: background jobs: bank syncs, rules, subscription detection, notifications
+- `tallied mcp`: optional MCP server for AI assistants ([`mcp.md`](mcp.md))
+
+They share a PostgreSQL database (14 or newer). Pick one of the setups below.
+
+## NixOS (recommended)
+
+Add the flake and enable the module:
+
+```nix
+# flake.nix
+{
+  inputs.tallied.url = "github:TimmyKug/tallied";
+  inputs.tallied.inputs.nixpkgs.follows = "nixpkgs";
+
+  outputs = { nixpkgs, tallied, ... }: {
+    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
+      modules = [ tallied.nixosModules.default ./configuration.nix ];
+    };
+  };
+}
+```
+
+```nix
+# configuration.nix
+services.tallied = {
+  enable = true;
+  baseUrl = "https://money.example.org";
+  secretKeyFile = config.age.secrets.tallied-key.path;            # `tallied gen-key`
+  fintsProductIdFile = config.age.secrets.fints-product-id.path;  # optional, docs/fints.md
+};
+```
+
+This creates a local PostgreSQL database, runs migrations (`tallied-migrate.service`), then
+starts `tallied.service` on `127.0.0.1:8000` and `tallied-worker.service`. All services run
+as the `tallied` system user with systemd sandboxing; secrets are passed as systemd
+credentials and never enter the Nix store.
+
+Then open the site and create your account. Sign-up closes after the first account; add
+more people with `sudo tallied-admin create-user other@example.org`.
+
+### Options
+
+| Option | Default | |
+|---|---|---|
+| `host`, `port` | `127.0.0.1`, `8000` | where the web app listens |
+| `baseUrl` | (required) | public URL, used in notification links |
+| `secretKeyFile` | `null` | encrypts bank PINs; required for bank connections |
+| `fintsProductIdFile` | `null` | enables FinTS bank sync |
+| `trustedUserHeader` | `null` | sign in via a reverse-proxy header (see below) |
+| `cookieSecure` | `true` | set `false` only for plain HTTP |
+| `allowSignup` | `true` | allow creating the first account in the browser |
+| `database.createLocally` | `true` | otherwise set `database.url` (+ `database.passwordFile`) |
+| `environment` | `{}` | any other `TALLIED_*` variable |
+| `mcp.enable`, `mcp.user`, `mcp.scopes` | off | MCP server with an auto-managed token ([`mcp.md`](mcp.md)) |
+
+`tallied-admin` runs any CLI command as the service user with the service's environment,
+e.g. `sudo tallied-admin create-token me@example.org --name phone --scopes read`.
+
+### HTTPS
+
+Any reverse proxy works. Two common ones:
+
+```nix
+# Caddy
+services.caddy.virtualHosts."money.example.org".extraConfig = "reverse_proxy 127.0.0.1:8000";
+
+# Tailscale (reachable only inside your tailnet)
+#   tailscale serve --bg --https=443 http://127.0.0.1:8000
+```
+
+With `tailscale serve` you can skip the password: Tailscale adds a `Tailscale-User-Login`
+header with your tailnet login, and with `trustedUserHeader = "Tailscale-User-Login"`
+Tallied signs that user in (the account's email must match). Only use this when the port
+is bound to localhost, so nothing but the proxy can set the header.
+
+## Docker Compose
+
+```sh
+git clone https://github.com/TimmyKug/tallied && cd tallied
+cp deploy/.env.example deploy/.env
+docker compose -f deploy/compose.yaml run --rm web tallied gen-key   # paste into .env
+docker compose -f deploy/compose.yaml up -d
+```
+
+Open <http://localhost:8000>. The image is published as `ghcr.io/timmykug/tallied`
+(`--build` builds it locally instead). Settings go into `deploy/.env` as `TALLIED_*`
+variables (table below). The MCP server is behind a profile:
+`docker compose -f deploy/compose.yaml --profile mcp up -d`.
+
+## Anything else
+
+```sh
+cd backend && uv sync --frozen --extra mcp
+cd ../frontend && pnpm install --frozen-lockfile && pnpm build
+export TALLIED_DATABASE_URL=postgresql+psycopg://tallied@localhost/tallied
+export TALLIED_FRONTEND_DIR=$PWD/dist
+cd ../backend
+uv run tallied migrate
+uv run tallied serve &      # web
+uv run tallied worker       # jobs
+```
+
+## Settings
+
+All settings are environment variables. Secrets also accept a `*_FILE` variant holding a path.
+
+| Variable | Default | |
+|---|---|---|
+| `TALLIED_DATABASE_URL` | `postgresql+psycopg://tallied@localhost/tallied` | SQLAlchemy URL |
+| `TALLIED_BASE_URL` | `http://localhost:8000` | public URL |
+| `TALLIED_FRONTEND_DIR` | (empty: API only) | built frontend to serve at `/` |
+| `TALLIED_COOKIE_SECURE` | `true` | HTTPS-only session cookies |
+| `TALLIED_SESSION_DAYS` | `30` | how long a login lasts |
+| `TALLIED_ALLOW_SIGNUP` | `true` | first account via the browser |
+| `TALLIED_SECRET_KEY` / `_FILE` | | 32-byte base64 key, `tallied gen-key` |
+| `TALLIED_FINTS_PRODUCT_ID` / `_FILE` | | enables FinTS |
+| `TALLIED_FINTS_SYNC_INTERVAL_MINUTES` | `360` | unattended sync interval |
+| `TALLIED_TRUSTED_USER_HEADER` | | e.g. `Tailscale-User-Login` |
+
+## Notifications
+
+In **Settings → Notifications** add an [ntfy](https://ntfy.sh) topic (self-hosted or
+ntfy.sh) or a webhook, and choose which events it gets: new transactions, salary, budget
+warnings, new subscriptions and price changes, missed payments, cancellation deadlines,
+low forecast balance, bank approval due, failed syncs. Webhooks receive JSON with the event type, title, body, link and data.
+
+## Backups
+
+Everything lives in PostgreSQL. Back it up like any database:
+
+```sh
+pg_dump -Fc tallied > tallied-$(date +%F).dump        # restore: pg_restore -d tallied
+```
+
+On NixOS, `services.postgresqlBackup = { enable = true; databases = [ "tallied" ]; };`.
+Also keep a copy of the secret key: without it, stored bank PINs cannot be decrypted (you
+can re-enter them; nothing else depends on the key).
+
+## Upgrading
+
+Migrations run automatically (`tallied-migrate.service`, or `serve --migrate` in Docker).
+Back up first; downgrades are not supported.

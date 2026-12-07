@@ -17,7 +17,16 @@ from sqlalchemy.orm import Session
 
 from tallied.automation.pipeline import process_new
 from tallied.automation.subscriptions import detect_and_store
-from tallied.db.models import Account, AccountRole, AccountType, Budget, Category, Rule, User
+from tallied.db.models import (
+    Account,
+    AccountRole,
+    AccountType,
+    Budget,
+    Category,
+    Rule,
+    SubscriptionStatus,
+    User,
+)
 from tallied.domain import ledger
 from tallied.domain.defaults import seed_user
 from tallied.domain.ledger import SplitSpec
@@ -348,6 +357,9 @@ def create_demo(db: Session, months: int = 14, seed: int = 7) -> User:
     )
     db.flush()
     process_new(db, uid, [], notify=False)
-    detect_and_store(db, uid, today)
+    # Confirm most detected subscriptions, as a user would; leave two in the inbox.
+    for sub in detect_and_store(db, uid, today):
+        if sub.name not in ("Pulse Gym", "Tunewave Music"):
+            sub.status = SubscriptionStatus.ACTIVE
     db.commit()
     return user

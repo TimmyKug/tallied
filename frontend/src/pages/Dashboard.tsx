@@ -94,18 +94,18 @@ export default function Dashboard() {
           <div className="flex items-center justify-between text-[13px] text-muted">
             Spent this month
             {toNum(d.month.prev_expense) > 0 && (
-              <span className="num text-xs text-faint">{Math.round((spent / toNum(d.month.prev_expense)) * 100)}% of last month</span>
+              <span className="num text-xs text-faint">{Math.round((spent / toNum(d.month.prev_expense)) * 100)}% of last month's pace</span>
             )}
           </div>
           <Money value={spent} className="font-display mt-2 block text-4xl" />
-          <p className="mt-1 text-xs text-faint">Last month: {money(d.month.prev_expense)}</p>
+          <p className="mt-1 text-xs text-faint">By this day last month: {money(d.month.prev_expense)} · all of it: {money(d.month.prev_expense_full)}</p>
         </Card>
         <Card className="p-5">
           <div className="flex items-center justify-between text-[13px] text-muted">
-            Income this month <Delta now={toNum(d.month.income)} before={toNum(d.month.prev_income)} />
+            Income this month {toNum(d.month.income) > 0 && <Delta now={toNum(d.month.income)} before={toNum(d.month.prev_income)} />}
           </div>
           <Money value={d.month.income} className="font-display mt-2 block text-4xl" />
-          <p className="mt-1 text-xs text-faint">Last month: {money(d.month.prev_income)}</p>
+          <p className="mt-1 text-xs text-faint">Last month: {money(d.month.prev_income_full)}</p>
         </Card>
         <Card className="p-5">
           <div className="flex items-center justify-between text-[13px] text-muted">

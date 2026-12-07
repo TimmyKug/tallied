@@ -272,6 +272,11 @@ def _token(args: argparse.Namespace) -> str:
 def main(args: argparse.Namespace) -> None:
     server = build(Api(args.url, _token(args)))
     if args.http:
-        server.run("streamable-http", host=args.host, port=args.port)
+        try:
+            server.run("streamable-http", host=args.host, port=args.port)
+        except TypeError:  # mcp 1.x (FastMCP): host and port live in settings
+            server.settings.host = args.host  # type: ignore[attr-defined]
+            server.settings.port = args.port  # type: ignore[attr-defined]
+            server.run("streamable-http")
     else:
         server.run("stdio")

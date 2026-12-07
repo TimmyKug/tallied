@@ -37,10 +37,22 @@ UI that is pleasant to use. Records *and* budgeting.
   rules, subscriptions, budgets, piggy banks, reports, webhooks, REST API; plus FinTS sync,
   subscription detection, forecast, learned categorisation and an assistant API.
 - **Stack** (2026-12-07, no owner preference; chosen for fit): Python 3.13 + FastAPI +
-  SQLAlchemy/Alembic, PostgreSQL, Procrastinate (Postgres job queue, no Redis),
-  python-fints; React 19 + TypeScript + Vite, TanStack, Tailwind v4 + shadcn/ui, Recharts +
-  visx, Lingui (en/de). PWA first; ntfy for push (works without Google services).
-  Docker image and Nix flake. Reasons per item in [`PLAN.md`](PLAN.md) §2.
+  SQLAlchemy 2/Alembic, PostgreSQL; React 19 + TypeScript + Vite, TanStack Query, Tailwind
+  v4, Recharts. PWA first; ntfy for push (works without Google services). Docker image and
+  Nix flake with a NixOS module. Reasons per item in [`PLAN.md`](PLAN.md) §2.
+- **Changed while building** (2026-12-07):
+  - Job queue: a small own queue on PostgreSQL (`SELECT … FOR UPDATE SKIP LOCKED`, ~150
+    lines) instead of Procrastinate: fewer dependencies, sync SQLAlchemy throughout.
+  - UI kit: own components on Tailwind instead of shadcn/ui; no visx (Recharts covers
+    area, bar, donut and Sankey).
+  - English only for now (no Lingui yet); dates and amounts use the browser locale.
+  - Password login only; passkeys later. A trusted proxy header (e.g. Tailscale) can sign
+    in instead.
+  - The MCP server is a thin client of the REST API with a scoped token, so it can never
+    do more than that token allows.
+- **Supply chain**: pnpm installs only versions published at least a day ago
+  (`minimumReleaseAge`); the Nix build uses nixpkgs' Python packages, and CI runs the test
+  suite against both those and `uv.lock`.
 - **Money is never a float**: `Decimal` / `NUMERIC(20,4)` / strings in JSON.
 
 ## Open
@@ -50,4 +62,11 @@ UI that is pleasant to use. Records *and* budgeting.
 ## Status
 
 - 2026-12-07: repository created; README, license (MIT), these notes.
-- 2026-12-07: implementation plan written ([`PLAN.md`](PLAN.md)); next: M0 foundations.
+- 2026-12-07: implementation plan written ([`PLAN.md`](PLAN.md)).
+- 2026-12-07: backend (ledger, importers for CSV/camt/MT940, read-only FinTS sync with
+  decoupled TAN, rules, subscription detection, budgets, forecast, notifications, MCP
+  server) and frontend (all main pages) built; 50 backend tests.
+- 2026-12-08: packaging: Nix package + NixOS module (+ VM test), Docker image + compose,
+  CI. Operator docs in `docs/`.
+- Next: OFX and Firefly III import, holdings (depot), piggy banks, passkeys, i18n (de),
+  Android wrapper (see [`android.md`](android.md)).

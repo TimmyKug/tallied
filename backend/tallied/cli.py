@@ -29,6 +29,12 @@ def cmd_migrate(args: argparse.Namespace) -> None:
     print(f"database migrated to {args.revision}")
 
 
+def cmd_revision(args: argparse.Namespace) -> None:
+    from alembic import command
+
+    command.revision(_alembic_config(), message=args.message, autogenerate=args.autogenerate)
+
+
 def cmd_serve(args: argparse.Namespace) -> None:
     import uvicorn
 
@@ -182,6 +188,11 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("migrate", help="create or upgrade the database schema")
     s.add_argument("revision", nargs="?", default="head")
     s.set_defaults(func=cmd_migrate)
+
+    s = sub.add_parser("revision", help="(development) create a new migration")
+    s.add_argument("-m", "--message", required=True)
+    s.add_argument("--autogenerate", action="store_true", help="diff models against the database")
+    s.set_defaults(func=cmd_revision)
 
     s = sub.add_parser("gen-key", help="print a new secret key for TALLIED_SECRET_KEY")
     s.set_defaults(func=cmd_gen_key)

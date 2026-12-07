@@ -53,8 +53,8 @@ export function relDays(iso: string): string {
   const d = new Date(`${iso}T12:00:00`);
   const days = Math.round((d.getTime() - today.getTime()) / 86400000);
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
-  if (Math.abs(days) < 7) return rtf.format(days, "day");
-  if (Math.abs(days) < 45) return rtf.format(Math.round(days / 7), "week");
+  if (Math.abs(days) < 14) return rtf.format(days, "day");
+  if (Math.abs(days) < 60) return rtf.format(Math.round(days / 7), "week");
   return rtf.format(Math.round(days / 30), "month");
 }
 

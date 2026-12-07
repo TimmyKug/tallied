@@ -32,14 +32,14 @@ export default function Subscriptions() {
   const active = (data ?? []).filter((s) => s.status === "active");
   const detected = (data ?? []).filter((s) => s.status === "detected");
   const past = (data ?? []).filter((s) => s.status === "cancelled");
-  const monthly = [...active, ...detected].reduce((a, s) => a + toNum(s.monthly_cost), 0);
+  const monthly = active.reduce((a, s) => a + toNum(s.monthly_cost), 0);
   const open = data?.find((s) => s.id === openId) ?? null;
 
   return (
     <div>
       <PageHeader
         title="Subscriptions"
-        subtitle={data?.length ? <>Recurring payments cost you about <Money value={monthly} className="font-medium text-ink" /> a month, <Money value={monthly * 12} className="font-medium text-ink" /> a year.</> : "Contracts and recurring payments, found automatically."}
+        subtitle={active.length ? <>Recurring payments cost you about <Money value={monthly} className="font-medium text-ink" /> a month, <Money value={monthly * 12} className="font-medium text-ink" /> a year.</> : "Contracts and recurring payments, found automatically."}
         actions={<Button icon={ScanSearch} loading={detect.isPending} onClick={() => detect.mutate()}>Scan again</Button>}
       />
       {isPending ? (
@@ -103,7 +103,7 @@ function SubList({ title, subs, onOpen, muted }: { title: string; subs: Subscrip
                   </span>
                   <span className="block text-xs text-muted">
                     {INTERVAL[s.interval] ?? s.interval}
-                    {s.next_date && !muted && <> · next {relDays(s.next_date)}</>}
+                    {s.next_date && !muted && <> · due {relDays(s.next_date)}</>}
                   </span>
                 </span>
                 <span className="text-right">

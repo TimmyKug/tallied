@@ -14,7 +14,7 @@ from tallied.api.deps import Caller, require, require_session_or_admin
 from tallied.api.schemas import AuditOut, ChannelIn, ChannelOut, EventOut
 from tallied.config import get_settings
 from tallied.db import get_db
-from tallied.db.models import AuditLog, Event, Job, NotificationChannel
+from tallied.db.models import AuditLog, Event, Job, NotificationChannel, User
 from tallied.notify import events as notify
 from tallied.security import SCOPES
 
@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api", tags=["system"])
 
 
 @router.get("/meta")
-def meta():
+def meta(db: Session = Depends(get_db)):
     """Public facts about this instance (no login needed): used by the login screen."""
     from tallied.importers.fints.sync import fints_enabled
 
@@ -31,7 +31,7 @@ def meta():
         "name": "Tallied",
         "version": __version__,
         "fints_enabled": fints_enabled(),
-        "signup_open": s.allow_signup,
+        "signup_open": s.allow_signup and not db.scalar(select(func.count()).select_from(User)),
         "scopes": SCOPES,
         "event_types": notify.EVENT_TYPES,
     }

@@ -124,11 +124,20 @@ def sankey(db: Session, user_id: int, start: date, end: date) -> dict[str, Any]:
         i = node(row["name"], row["color"], "income")
         links.append({"source": i, "target": pool, "value": row["total"]})
         total_in += Decimal(row["total"])
-    total_out = Decimal(0)
+    total_out = sum((Decimal(r["total"]) for r in expense), Decimal(0))
+    # Fold slivers (< 2.5 % of spending) into one "Other" flow so every band stays readable.
+    small = [r for r in expense if Decimal(r["total"]) < total_out * Decimal("0.025")]
+    if len(small) < 2:
+        small = []
     for row in expense:
+        if row in small:
+            continue
         e = node(row["name"], row["color"], "expense")
         links.append({"source": pool, "target": e, "value": row["total"]})
-        total_out += Decimal(row["total"])
+    if small:
+        rest = sum((Decimal(r["total"]) for r in small), Decimal(0))
+        o = node(f"Other ({len(small)})", "#94a3b8", "expense")
+        links.append({"source": pool, "target": o, "value": str(rest)})
     if total_in > total_out:
         s = node("Saved", "#10b981", "savings")
         links.append({"source": pool, "target": s, "value": str(total_in - total_out)})
@@ -339,6 +348,17 @@ def month_summary(db: Session, user_id: int, today: date | None = None) -> dict[
         .group_by(Transaction.type)
     ).all()
     prev = {t: Decimal(v) for t, v in prev_rows}
+    prev_full_rows = db.execute(
+        select(Transaction.type, func.sum(Transaction.amount))
+        .where(
+            Transaction.user_id == user_id,
+            Transaction.date >= prev_start,
+            Transaction.date < start,
+            Transaction.type.in_((TransactionType.WITHDRAWAL, TransactionType.DEPOSIT)),
+        )
+        .group_by(Transaction.type)
+    ).all()
+    prev_full = {t: Decimal(v) for t, v in prev_full_rows}
     uncategorised = db.scalar(
         select(func.count()).where(
             Transaction.user_id == user_id,
@@ -351,5 +371,8 @@ def month_summary(db: Session, user_id: int, today: date | None = None) -> dict[
         "expense": str(totals.get(TransactionType.WITHDRAWAL, Decimal(0))),
         "prev_income": str(prev.get(TransactionType.DEPOSIT, Decimal(0))),
         "prev_expense": str(prev.get(TransactionType.WITHDRAWAL, Decimal(0))),
+        # The whole previous month (prev_* above stop at today's day of the month).
+        "prev_income_full": str(prev_full.get(TransactionType.DEPOSIT, Decimal(0))),
+        "prev_expense_full": str(prev_full.get(TransactionType.WITHDRAWAL, Decimal(0))),
         "uncategorised": uncategorised or 0,
     }

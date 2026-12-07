@@ -1,0 +1,69 @@
+# Tallied with Docker Compose.
+#
+#   cp deploy/.env.example deploy/.env      # then fill it in
+#   docker compose -f deploy/compose.yaml up -d
+#
+# Then open http://localhost:8000 and create your account. Put a reverse proxy with HTTPS in
+# front before exposing it anywhere (and drop TALLIED_COOKIE_SECURE=false).
+
+name: tallied
+
+x-app: &app
+  image: ghcr.io/timmykug/tallied:latest
+  build:
+    context: ..
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    TALLIED_DATABASE_URL: postgresql+psycopg://tallied:tallied@db/tallied
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  web:
+    <<: *app
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  worker:
+    <<: *app
+    command: ["tallied", "worker"]
+    healthcheck:
+      disable: true
+    depends_on:
+      web:
+        condition: service_healthy # the web container runs the migrations
+
+  # Optional: an MCP server for AI assistants. Create a token first:
+  #   docker compose exec web tallied create-token you@example.org --name mcp \
+  #     --scopes read,write:annotations --output /data/mcp-token
+  mcp:
+    <<: *app
+    profiles: [mcp]
+    command: ["tallied", "mcp", "--http", "--host", "0.0.0.0", "--url", "http://web:8000",
+              "--token-file", "/data/mcp-token"]
+    volumes:
+      - mcp:/data
+    ports:
+      - "127.0.0.1:8765:8765"
+    healthcheck:
+      disable: true
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tallied
+      POSTGRES_PASSWORD: tallied # only reachable inside this compose network
+      POSTGRES_DB: tallied
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "tallied"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  db:
+  mcp:

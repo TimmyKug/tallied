@@ -12,3 +12,24 @@ For humans and coding agents alike. Read `docs/NOTES.md` first (goals, decisions
   same commit.
 - Deployment-specific wiring (secrets, notification topics, the author's assistant) lives
   in the deployment's own repository, not here.
+
+## Layout
+
+- `backend/tallied/`: `api/` (FastAPI routes), `domain/` (ledger, search, insights,
+  planning), `importers/` (CSV, camt, MT940, `fints/` with the read-only `guard.py`),
+  `automation/` (rules, categorisation, subscriptions), `notify/`, `worker/` (job queue),
+  `mcp/`, `migrations/` (Alembic), `cli.py`
+- `frontend/src/`: `pages/`, `components/` (`ui.tsx` is the design system), `lib/`
+- `nix/`: package, NixOS module and its VM test; `deploy/`: Docker Compose
+- `docs/`: operator and user docs, plan, notes
+
+## Checking changes
+
+- `cd backend && uv run ruff format --check tallied tests && uv run ruff check tallied tests && uv run pyright && uv run pytest`
+  (tests need PostgreSQL; set `TALLIED_TEST_DATABASE_URL`)
+- `cd frontend && pnpm build` (type-checks too)
+- `nix build .#tallied` after dependency changes; `nix build .#checks.x86_64-linux.module`
+  for the NixOS module. Frontend dependency changes need a new `pnpmDeps` hash in
+  `nix/package.nix`.
+- Schema changes need an Alembic migration: `uv run tallied revision -m "…" --autogenerate`
+  against a migrated database, then review it. Never edit a released migration.
