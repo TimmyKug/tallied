@@ -1,0 +1,572 @@
+"""File imports (CSV, camt, MT940), import history, CSV profiles and FinTS bank connections."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from tallied import audit
+from tallied.api.deps import Caller, require, require_session_or_admin
+from tallied.db import get_db
+from tallied.db.models import (
+    OWN_ACCOUNT_TYPES,
+    Account,
+    BankConnection,
+    ImportBatch,
+    ImportProfile,
+    RawRecord,
+    TransactionGroup,
+)
+from tallied.domain import ledger
+from tallied.importers.base import Entry, ImportErrorMessage
+from tallied.importers.camt import parse_camt
+from tallied.importers.csv_import import parse_csv, sniff
+from tallied.importers.mt940_import import parse_mt940
+from tallied.importers.pipeline import import_entries
+
+router = APIRouter(prefix="/api", tags=["imports"])
+
+MAX_UPLOAD = 25 * 1024 * 1024
+
+
+async def _read(file: UploadFile) -> bytes:
+    data = await file.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "file too large (max 25 MB)")
+    if not data:
+        raise HTTPException(400, "the file is empty")
+    return data
+
+
+def detect_format(data: bytes, filename: str | None = None) -> str:
+    head = data[:4096].lstrip()
+    name = (filename or "").lower()
+    if data[:2] == b"PK" or head.startswith(b"<?xml") or b"<Document" in head:
+        return "camt"
+    if name.endswith((".sta", ".mt940", ".940")) or (b":20:" in head and b":61:" in data):
+        return "mt940"
+    return "csv"
+
+
+def _entries(
+    data: bytes, fmt: str, config: dict[str, Any] | None
+) -> tuple[list[Entry], list[str], str | None]:
+    """Parse a file. Returns entries, row errors and the statement's IBAN (if any)."""
+    try:
+        if fmt == "camt":
+            statements = parse_camt(data)
+            entries = [e for s in statements for e in s.entries]
+            iban = next((s.account_iban for s in statements if s.account_iban), None)
+            return entries, [], iban
+        if fmt == "mt940":
+            st = parse_mt940(data)
+            return st.entries, [], st.account_iban
+        if fmt == "csv":
+            entries, errors = parse_csv(data, config or sniff(data)["config"])
+            return entries, errors, None
+    except ImportErrorMessage as e:
+        raise HTTPException(422, str(e)) from e
+    raise HTTPException(422, f"unknown format {fmt!r}")
+
+
+def _entry_preview(e: Entry) -> dict[str, Any]:
+    return {
+        "date": e.booking_date.isoformat(),
+        "amount": str(e.amount),
+        "currency": e.currency,
+        "counterparty": e.counterparty_name,
+        "description": (e.purpose or e.booking_text or "")[:200],
+        "pending": e.pending,
+    }
+
+
+def _account(db: Session, caller: Caller, account_id: int) -> Account:
+    acct = db.get(Account, account_id)
+    if not acct or acct.user_id != caller.user.id or acct.type not in OWN_ACCOUNT_TYPES:
+        raise HTTPException(404, "account not found")
+    return acct
+
+
+# --- file imports -----------------------------------------------------------------------------
+
+
+@router.post("/imports/detect")
+async def detect(
+    file: UploadFile = File(...),
+    caller: Caller = Depends(require("read")),
+    db: Session = Depends(get_db),
+):
+    """Look at a file: format, guessed CSV mapping, a preview and the matching account."""
+    data = await _read(file)
+    fmt = detect_format(data, file.filename)
+    out: dict[str, Any] = {"format": fmt, "filename": file.filename}
+    config = None
+    if fmt == "csv":
+        try:
+            sniffed = sniff(data)
+        except ImportErrorMessage as e:
+            raise HTTPException(422, str(e)) from e
+        out.update(sniffed)
+        config = sniffed["config"]
+        # Previously used profile with the same header?
+        header_key = "|".join(c.strip().lower() for c in sniffed["header"])
+        for p in db.scalars(select(ImportProfile).where(ImportProfile.user_id == caller.user.id)):
+            if p.config.get("header_key") == header_key:
+                out["profile_id"] = p.id
+                config = {**config, **{k: v for k, v in p.config.items() if k != "header_key"}}
+                out["config"] = config
+                break
+        out["header_key"] = header_key
+    try:
+        entries, errors, iban = _entries(data, fmt, config)
+    except HTTPException as e:
+        if fmt != "csv":
+            raise
+        entries, errors, iban = [], [str(e.detail)], None
+    acct = ledger.find_own_account_by_iban(db, caller.user.id, iban) if iban else None
+    out.update(
+        count=len(entries),
+        errors=errors[:20],
+        preview=[_entry_preview(e) for e in entries[:20]],
+        iban_last4=iban[-4:] if iban else None,
+        account_id=acct.id if acct else None,
+        first_date=min((e.booking_date for e in entries), default=None),
+        last_date=max((e.booking_date for e in entries), default=None),
+    )
+    return out
+
+
+@router.post("/imports/preview")
+async def preview(
+    file: UploadFile = File(...),
+    format: str = Form("csv"),
+    config: str = Form("{}"),
+    caller: Caller = Depends(require("read")),
+):
+    """Parse with an explicit (CSV) config, without importing anything."""
+    data = await _read(file)
+    try:
+        cfg = json.loads(config) or None
+    except json.JSONDecodeError as e:
+        raise HTTPException(422, "config is not valid JSON") from e
+    entries, errors, _iban = _entries(data, format, cfg)
+    return {
+        "count": len(entries),
+        "errors": errors[:50],
+        "preview": [_entry_preview(e) for e in entries[:50]],
+    }
+
+
+@router.post("/imports")
+async def run_import(
+    file: UploadFile = File(...),
+    account_id: int = Form(...),
+    format: str | None = Form(None),
+    config: str = Form("{}"),
+    save_profile: str | None = Form(None),
+    caller: Caller = Depends(require("write:transactions")),
+    db: Session = Depends(get_db),
+):
+    data = await _read(file)
+    fmt = format or detect_format(data, file.filename)
+    try:
+        cfg = json.loads(config) or None
+    except json.JSONDecodeError as e:
+        raise HTTPException(422, "config is not valid JSON") from e
+    acct = _account(db, caller, account_id)
+    entries, errors, iban = _entries(data, fmt, cfg)
+    if iban and acct.iban and ledger.normalize_iban(iban) != ledger.normalize_iban(acct.iban):
+        raise HTTPException(
+            409, f"this statement is for the account ending {iban[-4:]}, not {acct.name}"
+        )
+    if iban and not acct.iban:
+        acct.iban = ledger.normalize_iban(iban)
+    batch, stats = import_entries(
+        db, caller.user.id, acct, entries, source=fmt, filename=file.filename
+    )
+    stats.errors = errors + stats.errors
+    batch.stats = stats.as_dict()
+    if fmt == "csv" and save_profile and cfg:
+        header_key = cfg.get("header_key")
+        profile = db.scalar(
+            select(ImportProfile).where(
+                ImportProfile.user_id == caller.user.id, ImportProfile.name == save_profile
+            )
+        )
+        if profile is None:
+            profile = ImportProfile(user_id=caller.user.id, name=save_profile, config={})
+            db.add(profile)
+        profile.config = {**cfg, "header_key": header_key, "account_id": acct.id}
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="import",
+        object_type="import_batch",
+        object_id=batch.id,
+        before=None,
+        after={"account_id": acct.id, "format": fmt, **stats.as_dict()},
+    )
+    db.commit()
+    return {"batch_id": batch.id, **stats.as_dict()}
+
+
+@router.get("/imports")
+def list_batches(
+    limit: int = 50, caller: Caller = Depends(require("read")), db: Session = Depends(get_db)
+):
+    rows = db.scalars(
+        select(ImportBatch)
+        .where(ImportBatch.user_id == caller.user.id)
+        .order_by(ImportBatch.started_at.desc())
+        .limit(min(limit, 500))
+    ).all()
+    return [
+        {
+            "id": b.id,
+            "importer": b.importer,
+            "account_id": b.account_id,
+            "filename": b.filename,
+            "started_at": b.started_at,
+            "finished_at": b.finished_at,
+            "status": b.status,
+            "stats": b.stats,
+            "error": b.error,
+        }
+        for b in rows
+    ]
+
+
+@router.delete("/imports/{batch_id}")
+def undo_batch(
+    batch_id: int,
+    caller: Caller = Depends(require("write:transactions")),
+    db: Session = Depends(get_db),
+):
+    """Undo an import: delete the transactions it created and forget its raw records."""
+    batch = db.get(ImportBatch, batch_id)
+    if not batch or batch.user_id != caller.user.id:
+        raise HTTPException(404, "import not found")
+    groups = db.scalars(
+        select(TransactionGroup).where(TransactionGroup.import_batch_id == batch.id)
+    ).all()
+    for g in groups:
+        db.delete(g)
+    db.execute(delete(RawRecord).where(RawRecord.batch_id == batch.id))
+    batch.status = "undone"
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="undo_import",
+        object_type="import_batch",
+        object_id=batch.id,
+        before=None,
+        after={"deleted_groups": len(groups)},
+    )
+    db.commit()
+    return {"deleted": len(groups)}
+
+
+# --- CSV profiles -----------------------------------------------------------------------------
+
+
+class ProfileIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    config: dict[str, Any]
+
+
+@router.get("/import-profiles")
+def list_profiles(caller: Caller = Depends(require("read")), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(ImportProfile)
+        .where(ImportProfile.user_id == caller.user.id)
+        .order_by(ImportProfile.name)
+    ).all()
+    return [{"id": p.id, "name": p.name, "config": p.config} for p in rows]
+
+
+@router.post("/import-profiles", status_code=201)
+def create_profile(
+    body: ProfileIn,
+    caller: Caller = Depends(require("write:transactions")),
+    db: Session = Depends(get_db),
+):
+    p = ImportProfile(user_id=caller.user.id, name=body.name, config=body.config)
+    db.add(p)
+    db.commit()
+    return {"id": p.id, "name": p.name, "config": p.config}
+
+
+@router.delete("/import-profiles/{profile_id}", status_code=204)
+def delete_profile(
+    profile_id: int,
+    caller: Caller = Depends(require("write:transactions")),
+    db: Session = Depends(get_db),
+):
+    p = db.get(ImportProfile, profile_id)
+    if not p or p.user_id != caller.user.id:
+        raise HTTPException(404, "profile not found")
+    db.delete(p)
+    db.commit()
+
+
+# --- bank connections (FinTS) -----------------------------------------------------------------
+# Credentials: only the account owner (browser session or admin token) may touch these.
+
+
+class BankConnectionIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    blz: str = Field(pattern=r"^\d{8}$")
+    server_url: str = Field(pattern=r"^https://")
+    login: str = Field(min_length=1, max_length=100)
+    customer_id: str | None = None
+    pin: str = Field(min_length=1, max_length=100)
+
+
+class BankConnectionUpdate(BaseModel):
+    name: str | None = None
+    server_url: str | None = Field(None, pattern=r"^https://")
+    login: str | None = None
+    customer_id: str | None = None
+    pin: str | None = None
+    tan_mechanism: str | None = None
+    tan_medium: str | None = None
+    enabled: bool | None = None
+    # IBAN → account ID, or null to ignore that account.
+    account_map: dict[str, int | None] | None = None
+
+
+class TanIn(BaseModel):
+    token: str
+    tan: str = ""
+
+
+class SyncIn(BaseModel):
+    # Fetch this many days of history instead of "since last sync".
+    history_days: int | None = Field(None, ge=1, le=3650 * 2)
+
+
+def _conn_out(c: BankConnection) -> dict[str, Any]:
+    return {
+        "id": c.id,
+        "name": c.name,
+        "blz": c.blz,
+        "server_url": c.server_url,
+        "login": c.login,
+        "customer_id": c.customer_id,
+        "has_pin": bool(c.pin_encrypted),
+        "tan_mechanism": c.tan_mechanism,
+        "tan_medium": c.tan_medium,
+        "status": c.status,
+        "status_message": c.status_message,
+        "sca_valid_until": c.sca_valid_until,
+        "last_sync_at": c.last_sync_at,
+        "last_success_at": c.last_success_at,
+        "account_map": c.account_map or {},
+        "enabled": c.enabled,
+    }
+
+
+def _conn(db: Session, caller: Caller, cid: int) -> BankConnection:
+    c = db.get(BankConnection, cid)
+    if not c or c.user_id != caller.user.id:
+        raise HTTPException(404, "bank connection not found")
+    return c
+
+
+def _fints():
+    from tallied.importers.fints import sync
+
+    if not sync.fints_enabled():
+        raise HTTPException(
+            503,
+            "FinTS is not configured on this server (product ID and "
+            "secret key are needed; see docs/fints.md)",
+        )
+    return sync
+
+
+@router.get("/bank-connections")
+def list_connections(caller: Caller = Depends(require("read")), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(BankConnection)
+        .where(BankConnection.user_id == caller.user.id)
+        .order_by(BankConnection.id)
+    ).all()
+    return [_conn_out(c) for c in rows]
+
+
+@router.post("/bank-connections", status_code=201)
+def create_connection(
+    body: BankConnectionIn,
+    caller: Caller = Depends(require_session_or_admin),
+    db: Session = Depends(get_db),
+):
+    sync = _fints()
+    c = BankConnection(
+        user_id=caller.user.id,
+        name=body.name,
+        blz=body.blz,
+        server_url=body.server_url,
+        login=body.login,
+        customer_id=body.customer_id or None,
+        pin_encrypted=sync.encrypt_pin(body.pin),
+        account_map={},
+    )
+    db.add(c)
+    db.flush()
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="create",
+        object_type="bank_connection",
+        object_id=c.id,
+        before=None,
+        after={"name": c.name, "blz": c.blz},
+    )
+    db.commit()
+    return _conn_out(c)
+
+
+@router.patch("/bank-connections/{cid}")
+def update_connection(
+    cid: int,
+    body: BankConnectionUpdate,
+    caller: Caller = Depends(require_session_or_admin),
+    db: Session = Depends(get_db),
+):
+    c = _conn(db, caller, cid)
+    data = body.model_dump(exclude_unset=True)
+    if "pin" in data:
+        pin = data.pop("pin")
+        if pin:
+            c.pin_encrypted = _fints().encrypt_pin(pin)
+            if c.status == "error":
+                c.status = "new"
+    if "account_map" in data and data["account_map"] is not None:
+        for _iban, aid in data["account_map"].items():
+            if aid is not None:
+                _account(db, caller, aid)
+    if "tan_mechanism" in data or "login" in data or "customer_id" in data:
+        c.client_state = None  # re-negotiate with the bank
+    for k, v in data.items():
+        setattr(c, k, v)
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="update",
+        object_type="bank_connection",
+        object_id=c.id,
+        before=None,
+        after={k: v for k, v in data.items()},
+    )
+    db.commit()
+    return _conn_out(c)
+
+
+@router.delete("/bank-connections/{cid}", status_code=204)
+def delete_connection(
+    cid: int, caller: Caller = Depends(require_session_or_admin), db: Session = Depends(get_db)
+):
+    c = _conn(db, caller, cid)
+    from tallied.importers.fints.sync import cancel_pending
+
+    cancel_pending(c.id)
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="delete",
+        object_type="bank_connection",
+        object_id=c.id,
+        before={"name": c.name},
+        after=None,
+    )
+    db.delete(c)
+    db.commit()
+
+
+def _fints_call(db: Session, fn, *args, **kwargs):
+    sync = _fints()
+    try:
+        out = fn(*args, **kwargs)
+    except sync.FintsError as e:
+        db.commit()  # keep the recorded status
+        raise HTTPException(502, str(e)) from e
+    db.commit()
+    return out
+
+
+@router.get("/bank-connections/{cid}/tan-mechanisms")
+def tan_mechanisms(
+    cid: int, caller: Caller = Depends(require_session_or_admin), db: Session = Depends(get_db)
+):
+    c = _conn(db, caller, cid)
+    return _fints_call(db, _fints().list_tan_mechanisms, db, c)
+
+
+@router.get("/bank-connections/{cid}/tan-media")
+def tan_media(
+    cid: int, caller: Caller = Depends(require_session_or_admin), db: Session = Depends(get_db)
+):
+    c = _conn(db, caller, cid)
+    return _fints_call(db, _fints().list_tan_media, db, c)
+
+
+@router.post("/bank-connections/{cid}/sync")
+def sync_now(
+    cid: int,
+    body: SyncIn | None = None,
+    caller: Caller = Depends(require_session_or_admin),
+    db: Session = Depends(get_db),
+):
+    """Sync now. Returns the result, or a TAN challenge to answer at ``…/tan``."""
+    c = _conn(db, caller, cid)
+    sync = _fints()
+    if c.status == "tan_required":
+        c.status = "ok" if c.last_success_at else "new"
+    result = _fints_call(
+        db,
+        sync.sync_connection,
+        db,
+        c.id,
+        interactive=True,
+        history_days=body.history_days if body else None,
+    )
+    if result is None:
+        raise HTTPException(409, "connection is disabled")
+    return result.as_dict()
+
+
+@router.post("/bank-connections/{cid}/tan")
+def answer_tan(
+    cid: int,
+    body: TanIn,
+    caller: Caller = Depends(require_session_or_admin),
+    db: Session = Depends(get_db),
+):
+    """Send a TAN, or poll an app approval (decoupled) by sending an empty TAN."""
+    c = _conn(db, caller, cid)
+    sync = _fints()
+    return _fints_call(db, sync.submit_tan, db, c.id, body.token, body.tan).as_dict()
+
+
+@router.delete("/bank-connections/{cid}/tan", status_code=204)
+def cancel_tan(
+    cid: int, caller: Caller = Depends(require_session_or_admin), db: Session = Depends(get_db)
+):
+    c = _conn(db, caller, cid)
+    from tallied.importers.fints.sync import cancel_pending
+
+    cancel_pending(c.id)
+    if c.status == "tan_required":
+        c.status = "ok" if c.last_success_at else "new"
+    db.commit()

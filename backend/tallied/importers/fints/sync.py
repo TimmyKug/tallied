@@ -1,0 +1,617 @@
+"""FinTS synchronisation: fetch statements for a bank connection and import them.
+
+The flow, for both the worker (unattended) and the UI (interactive):
+
+1. Open one FinTS dialog. If the bank wants strong customer authentication (SCA) for it,
+   interactive callers get a :class:`TanChallenge` back and confirm it with :func:`submit_tan`
+   (or poll it for app-based "decoupled" approval); unattended syncs record the connection as
+   ``tan_required`` and emit a ``bank.tan_required`` event instead.
+2. List the SEPA accounts and map each IBAN to a Tallied asset account (created on first sight).
+3. Fetch camt.052 statements (booked and pending), or MT940 if the bank has no camt, since the
+   last successful sync with a few days of overlap. Duplicates are dropped by the importer.
+4. Fetch the bank-reported balance. On the first sync of a new account, set its opening
+   balance so Tallied's balance matches the bank's exactly.
+
+The steps run through a :class:`_Runner` that remembers finished steps, so after a TAN the
+same procedure is re-run inside the resumed dialog and continues where it stopped.
+
+Everything here is read-only; see :mod:`tallied.importers.fints.guard`.
+"""
+
+from __future__ import annotations
+
+import base64
+import logging
+import secrets
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from tallied.config import get_settings
+from tallied.db.models import (
+    Account,
+    AccountRole,
+    AccountType,
+    BankConnection,
+    Transaction,
+)
+from tallied.domain import ledger
+from tallied.importers.base import Entry
+from tallied.importers.camt import parse_camt
+from tallied.importers.fints import guard
+from tallied.importers.mt940_import import entries_from_transactions
+from tallied.importers.pipeline import ImportStats, import_entries
+from tallied.notify.events import emit
+from tallied.security import SecretBox
+
+log = logging.getLogger(__name__)
+
+#: How long a confirmed SCA usually lasts for account information (PSD2 RTS art. 10:
+#: 90 days, extended to 180 days in 2023; banks differ, so assume the shorter).
+SCA_DAYS = 90
+#: Overlap with the previous sync, to catch late bookings with an older booking date.
+OVERLAP_DAYS = 10
+#: First sync: ask for this much history. Banks return what they keep.
+FIRST_SYNC_DAYS = 365 * 10
+#: Interactive challenges expire after this long.
+PENDING_TTL = timedelta(minutes=10)
+
+
+class FintsError(RuntimeError):
+    """A user-presentable FinTS problem."""
+
+
+class FintsUnavailable(FintsError):
+    pass
+
+
+@dataclass
+class TanChallenge:
+    connection_id: int
+    token: str
+    text: str
+    decoupled: bool
+    image: str | None = None  # data: URI for photoTAN / chipTAN QR
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "status": "tan_required",
+            "connection_id": self.connection_id,
+            "token": self.token,
+            "challenge": self.text,
+            "decoupled": self.decoupled,
+            "image": self.image,
+        }
+
+
+@dataclass
+class SyncResult:
+    connection_id: int
+    accounts: list[dict[str, Any]] = field(default_factory=list)
+    stats: dict[str, int] = field(default_factory=dict)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "connection_id": self.connection_id,
+            "accounts": self.accounts,
+            "stats": self.stats,
+        }
+
+
+class _NeedTan(Exception):
+    def __init__(self, response: Any):
+        self.response = response
+
+
+class _Runner:
+    """Runs FinTS calls once each, remembering results across TAN interruptions."""
+
+    def __init__(self) -> None:
+        self.results: dict[str, Any] = {}
+        self.pending_key: str | None = None
+
+    def call(self, key: str, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        from fints.client import NeedTANResponse
+
+        if key in self.results:
+            return self.results[key]
+        result = fn(*args, **kwargs)
+        if isinstance(result, NeedTANResponse):
+            self.pending_key = key
+            raise _NeedTan(result)
+        self.results[key] = result
+        return result
+
+
+@dataclass
+class _Pending:
+    client: Any
+    dialog_data: bytes
+    challenge: Any
+    runner: _Runner
+    token: str
+    history_days: int | None
+    created: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+# Interactive TAN flows live in the API process only; a restart simply asks again.
+_pending: dict[int, _Pending] = {}
+_lock = threading.Lock()
+
+
+def _box() -> SecretBox:
+    key = get_settings().secret_key
+    if not key:
+        raise FintsUnavailable(
+            "TALLIED_SECRET_KEY is not set, so bank credentials can't be stored. "
+            "Generate one with `tallied gen-key`."
+        )
+    return SecretBox(key)
+
+
+def fints_enabled() -> bool:
+    s = get_settings()
+    return bool(s.fints_product_id and s.secret_key)
+
+
+def encrypt_pin(pin: str) -> bytes:
+    return _box().encrypt(pin.encode())
+
+
+def make_client(conn: BankConnection) -> Any:
+    """A python-fints client for this connection, with the read-only guard installed."""
+    settings = get_settings()
+    if not settings.fints_product_id:
+        raise FintsUnavailable(
+            "No FinTS product ID configured (TALLIED_FINTS_PRODUCT_ID). "
+            "See docs/fints.md for how to register one."
+        )
+    guard.install()
+    from fints.client import FinTS3PinTanClient
+
+    box = _box()
+    if not conn.pin_encrypted:
+        raise FintsError("This connection has no PIN stored.")
+    pin = box.decrypt(conn.pin_encrypted).decode()
+    state = box.decrypt(conn.client_state) if conn.client_state else None
+    client = FinTS3PinTanClient(
+        conn.blz,
+        conn.login,
+        pin,
+        conn.server_url,
+        customer_id=conn.customer_id or None,
+        product_id=settings.fints_product_id,
+        from_data=state,
+    )
+    if conn.tan_mechanism and not state:
+        client.set_tan_mechanism(conn.tan_mechanism)
+    if conn.tan_medium:
+        client.selected_tan_medium = conn.tan_medium
+    return client
+
+
+def _save_state(conn: BankConnection, client: Any) -> None:
+    conn.client_state = _box().encrypt(client.deconstruct(including_private=True))
+
+
+def _challenge_image(resp: Any) -> str | None:
+    matrix = getattr(resp, "challenge_matrix", None)
+    if matrix:
+        mime, data = matrix
+        return f"data:{mime};base64,{base64.b64encode(data).decode()}"
+    return None
+
+
+def _challenge_text(resp: Any) -> str:
+    text = getattr(resp, "challenge", None) or ""
+    if getattr(resp, "decoupled", False) and not text:
+        text = "Please confirm the request in your banking app."
+    return str(text)
+
+
+# --- setup helpers (interactive, before the first sync) -------------------------------------
+
+
+def list_tan_mechanisms(db: Session, conn: BankConnection) -> list[dict[str, Any]]:
+    """Ask the bank which TAN methods this login may use."""
+    client = make_client(conn)
+    try:
+        client.fetch_tan_mechanisms()
+        mechanisms = client.get_tan_mechanisms()
+    except Exception as e:
+        raise FintsError(_explain(e)) from e
+    _save_state(conn, client)
+    out = []
+    for sf, p in mechanisms.items():
+        out.append(
+            {
+                "id": sf,
+                "name": getattr(p, "name", sf),
+                "decoupled": str(getattr(p, "decoupled_max_poll_number", "") or "") != ""
+                or "decoupled" in str(getattr(p, "tan_process", "")).lower(),
+                "needs_medium": str(getattr(p, "description_required", ""))
+                in ("2", "DescriptionRequired.MUST"),
+            }
+        )
+    db.flush()
+    return out
+
+
+def set_tan_mechanism(db: Session, conn: BankConnection, mechanism: str) -> None:
+    client = make_client(conn)
+    client.set_tan_mechanism(mechanism)
+    conn.tan_mechanism = mechanism
+    _save_state(conn, client)
+    db.flush()
+
+
+def list_tan_media(db: Session, conn: BankConnection) -> list[str]:
+    client = make_client(conn)
+    try:
+        if not client.is_tan_media_required():
+            return []
+        with client:
+            _usage, media = client.get_tan_media()
+    except Exception as e:
+        raise FintsError(_explain(e)) from e
+    _save_state(conn, client)
+    db.flush()
+    return [m.tan_medium_name for m in media if getattr(m, "tan_medium_name", None)]
+
+
+# --- sync ---------------------------------------------------------------------------------
+
+
+def _account_for(db: Session, conn: BankConnection, sepa: Any) -> tuple[Account | None, bool]:
+    """The Tallied account an IBAN maps to; created on first sight. ``None`` = ignored."""
+    iban = ledger.normalize_iban(sepa.iban)
+    if not iban:
+        return None, False
+    mapping = dict(conn.account_map or {})
+    if iban in mapping:
+        if mapping[iban] is None:
+            return None, False
+        acct = db.get(Account, mapping[iban])
+        if acct is not None and acct.user_id == conn.user_id:
+            return acct, False
+    acct = ledger.find_own_account_by_iban(db, conn.user_id, iban)
+    created = False
+    if acct is None:
+        acct = Account(
+            user_id=conn.user_id,
+            type=AccountType.ASSET,
+            role=AccountRole.CHECKING,
+            name=f"{conn.name} ··{iban[-4:]}",
+            iban=iban,
+            bic=getattr(sepa, "bic", None),
+            account_number=getattr(sepa, "accountnumber", None),
+        )
+        db.add(acct)
+        db.flush()
+        created = True
+    mapping[iban] = acct.id
+    conn.account_map = mapping
+    return acct, created
+
+
+def _statement_entries(
+    runner: _Runner, client: Any, sepa: Any, start: date, end: date, iban: str
+) -> tuple[list[Entry], str]:
+    from fints.exceptions import FinTSUnsupportedOperation
+
+    try:
+        booked, pending = runner.call(f"camt:{iban}", client.get_transactions_xml, sepa, start, end)
+    except FinTSUnsupportedOperation:
+        txs = runner.call(f"mt940:{iban}", client.get_transactions, sepa, start, end)
+        return entries_from_transactions(txs or []), "fints-mt940"
+    entries: list[Entry] = []
+    for doc in booked or []:
+        for st in parse_camt(doc):
+            entries.extend(st.entries)
+    for doc in pending or []:
+        for st in parse_camt(doc):
+            for e in st.entries:
+                e.pending = True
+                entries.append(e)
+    return entries, "fints-camt"
+
+
+def _run(
+    db: Session, conn: BankConnection, client: Any, runner: _Runner, history_days: int | None
+) -> SyncResult:
+    result = SyncResult(connection_id=conn.id)
+    if client.init_tan_response is not None and "init" not in runner.results:
+        runner.pending_key = "init"
+        raise _NeedTan(client.init_tan_response)
+    runner.results.setdefault("init", True)
+
+    today = date.today()
+    if history_days:
+        start = today - timedelta(days=history_days)
+    elif conn.last_success_at:
+        start = conn.last_success_at.date() - timedelta(days=OVERLAP_DAYS)
+    else:
+        start = today - timedelta(days=FIRST_SYNC_DAYS)
+
+    totals = ImportStats()
+    sepa_accounts = runner.call("accounts", client.get_sepa_accounts) or []
+    for sepa in sepa_accounts:
+        acct, created = _account_for(db, conn, sepa)
+        if acct is None:
+            continue
+        iban = acct.iban or ""
+        had_history = created is False and db.scalar(
+            select(func.count(Transaction.id)).where(
+                Transaction.user_id == conn.user_id,
+                (Transaction.source_id == acct.id) | (Transaction.destination_id == acct.id),
+            )
+        )
+        entries, source = _statement_entries(runner, client, sepa, start, today, iban)
+        _batch, stats = import_entries(
+            db, conn.user_id, acct, entries, source=source, filename=f"{conn.name} {start}–{today}"
+        )
+        for k in ("total", "created", "duplicates", "transfers_matched", "pending_replaced"):
+            setattr(totals, k, getattr(totals, k) + getattr(stats, k))
+        totals.errors.extend(stats.errors)
+
+        bank_balance: Decimal | None = None
+        try:
+            bal = runner.call(f"balance:{iban}", client.get_balance, sepa)
+            if bal is not None:
+                bank_balance = Decimal(str(bal.amount.amount))
+        except Exception as e:
+            if isinstance(e, _NeedTan):
+                raise
+            log.info("balance for %s unavailable: %s", iban[-4:], e)
+        if bank_balance is not None and not had_history:
+            _align_opening_balance(db, acct, bank_balance)
+        ours = ledger.balances(db, conn.user_id, [acct.id], include_pending=False).get(acct.id)
+        result.accounts.append(
+            {
+                "account_id": acct.id,
+                "name": acct.name,
+                "iban_last4": iban[-4:],
+                "created": created,
+                "imported": stats.created,
+                "bank_balance": str(bank_balance) if bank_balance is not None else None,
+                "balance": str(ours) if ours is not None else None,
+                "in_sync": bank_balance is None or ours == bank_balance,
+            }
+        )
+    result.stats = {k: v for k, v in totals.as_dict().items() if k != "errors"}
+    return result
+
+
+def _align_opening_balance(db: Session, acct: Account, bank_balance: Decimal) -> None:
+    """Make Tallied's balance equal the bank's by setting the opening balance."""
+    acct.opening_balance = Decimal(0)
+    db.flush()
+    ours = ledger.balances(db, acct.user_id, [acct.id], include_pending=False).get(
+        acct.id, Decimal(0)
+    )
+    acct.opening_balance = bank_balance - ours
+    first = db.scalar(
+        select(func.min(Transaction.date)).where(
+            (Transaction.source_id == acct.id) | (Transaction.destination_id == acct.id)
+        )
+    )
+    acct.opening_date = (first - timedelta(days=1)) if first else date.today()
+    db.flush()
+
+
+def _explain(e: Exception) -> str:
+    text = str(e) or type(e).__name__
+    lowered = text.lower()
+    if "9910" in text or ("pin" in lowered and "falsch" in lowered):
+        return "The bank rejected the login or PIN."
+    if "9800" in text or "dialog abgebrochen" in lowered:
+        return f"The bank ended the dialog: {text}"
+    return text[:500]
+
+
+def _finish_ok(
+    db: Session, conn: BankConnection, client: Any, result: SyncResult, sca_confirmed: bool
+) -> None:
+    now = datetime.now(UTC)
+    conn.status = "ok"
+    conn.status_message = None
+    conn.last_sync_at = conn.last_success_at = now
+    if sca_confirmed or conn.sca_valid_until is None:
+        conn.sca_valid_until = date.today() + timedelta(days=SCA_DAYS)
+    _save_state(conn, client)
+    created = result.stats.get("created", 0)
+    if created:
+        log.info("connection %s: %s new transactions", conn.id, created)
+    db.flush()
+
+
+def _fail(db: Session, conn: BankConnection, message: str, interactive: bool) -> None:
+    conn.status = "error"
+    conn.status_message = message
+    conn.last_sync_at = datetime.now(UTC)
+    if not interactive:
+        emit(
+            db,
+            conn.user_id,
+            "bank.sync_failed",
+            f"{conn.name}: sync failed",
+            message,
+            data={"connection_id": conn.id},
+            link="/settings/banks",
+        )
+    db.flush()
+
+
+def _tan_needed(
+    db: Session,
+    conn: BankConnection,
+    client: Any,
+    runner: _Runner,
+    need: _NeedTan,
+    interactive: bool,
+    history_days: int | None,
+) -> TanChallenge | None:
+    if not interactive:
+        client.pause_dialog()  # don't send HKEND for a dialog the bank is waiting on
+        conn.status = "tan_required"
+        conn.status_message = "The bank needs a fresh approval. Open Tallied and sync once."
+        conn.last_sync_at = datetime.now(UTC)
+        emit(
+            db,
+            conn.user_id,
+            "bank.tan_required",
+            f"{conn.name}: approval needed",
+            "Your bank wants you to confirm access again. Open Tallied and start a sync.",
+            data={"connection_id": conn.id, "key": f"tan:{conn.id}:{date.today()}"},
+            link="/settings/banks",
+        )
+        db.flush()
+        return None
+    dialog_data = client.pause_dialog()
+    token = secrets.token_urlsafe(16)
+    with _lock:
+        _pending[conn.id] = _Pending(
+            client=client,
+            dialog_data=dialog_data,
+            challenge=need.response,
+            runner=runner,
+            token=token,
+            history_days=history_days,
+        )
+    conn.status = "tan_required"
+    db.flush()
+    return TanChallenge(
+        conn.id,
+        token,
+        _challenge_text(need.response),
+        bool(getattr(need.response, "decoupled", False)),
+        _challenge_image(need.response),
+    )
+
+
+def sync_connection(
+    db: Session, connection_id: int, *, interactive: bool = False, history_days: int | None = None
+) -> SyncResult | TanChallenge | None:
+    """Sync one connection. Interactive callers may get a :class:`TanChallenge` back."""
+    conn = db.get(BankConnection, connection_id)
+    if conn is None or not conn.enabled:
+        return None
+    if not interactive and conn.status == "tan_required":
+        return None  # wait for the user; retrying would only annoy the bank
+    try:
+        client = make_client(conn)
+    except FintsError as e:
+        _fail(db, conn, str(e), interactive)
+        if interactive:
+            raise
+        return None
+    runner = _Runner()
+    try:
+        with client:
+            try:
+                result = _run(db, conn, client, runner, history_days)
+            except _NeedTan as need:
+                return _tan_needed(db, conn, client, runner, need, interactive, history_days)
+        _finish_ok(db, conn, client, result, sca_confirmed=False)
+        return result
+    except FintsError:
+        raise
+    except Exception as e:
+        log.exception("FinTS sync of connection %s failed", connection_id)
+        _fail(db, conn, _explain(e), interactive)
+        if interactive:
+            raise FintsError(_explain(e)) from e
+        return None
+
+
+def submit_tan(
+    db: Session, connection_id: int, token: str, tan: str = ""
+) -> SyncResult | TanChallenge:
+    """Answer (or, for decoupled approval, poll) a pending challenge and continue the sync."""
+    with _lock:
+        pending = _pending.get(connection_id)
+    if pending is None or not secrets.compare_digest(pending.token, token):
+        raise FintsError("This approval request has expired. Start the sync again.")
+    if datetime.now(UTC) - pending.created > PENDING_TTL:
+        with _lock:
+            _pending.pop(connection_id, None)
+        raise FintsError("This approval request has expired. Start the sync again.")
+    conn = db.get(BankConnection, connection_id)
+    if conn is None:
+        raise FintsError("Unknown connection.")
+    from fints.client import NeedTANResponse
+
+    client, runner = pending.client, pending.runner
+    try:
+        with client.resume_dialog(pending.dialog_data):
+            response = client.send_tan(pending.challenge, tan)
+            if isinstance(response, NeedTANResponse):
+                # Decoupled approval not given yet: keep waiting in the same dialog.
+                pending.dialog_data = client.pause_dialog()
+                pending.challenge = response
+                return TanChallenge(
+                    conn.id,
+                    pending.token,
+                    _challenge_text(response),
+                    bool(getattr(response, "decoupled", False)),
+                    _challenge_image(response),
+                )
+            if runner.pending_key and runner.pending_key != "init":
+                runner.results[runner.pending_key] = response
+            elif runner.pending_key == "init":
+                runner.results["init"] = True
+                client.init_tan_response = None
+            runner.pending_key = None
+            try:
+                result = _run(db, conn, client, runner, pending.history_days)
+            except _NeedTan as need:
+                with _lock:
+                    _pending.pop(connection_id, None)
+                challenge = _tan_needed(db, conn, client, runner, need, True, pending.history_days)
+                assert challenge is not None
+                return challenge
+        with _lock:
+            _pending.pop(connection_id, None)
+        _finish_ok(db, conn, client, result, sca_confirmed=True)
+        return result
+    except Exception as e:
+        with _lock:
+            _pending.pop(connection_id, None)
+        log.exception("FinTS TAN step for connection %s failed", connection_id)
+        _fail(db, conn, _explain(e), True)
+        raise FintsError(_explain(e)) from e
+
+
+def cancel_pending(connection_id: int) -> None:
+    with _lock:
+        _pending.pop(connection_id, None)
+
+
+def expire_pending() -> None:
+    cutoff = datetime.now(UTC) - PENDING_TTL
+    with _lock:
+        for cid in [c for c, p in _pending.items() if p.created < cutoff]:
+            _pending.pop(cid, None)
+
+
+__all__ = [
+    "FintsError",
+    "FintsUnavailable",
+    "SyncResult",
+    "TanChallenge",
+    "cancel_pending",
+    "encrypt_pin",
+    "fints_enabled",
+    "list_tan_mechanisms",
+    "list_tan_media",
+    "set_tan_mechanism",
+    "submit_tan",
+    "sync_connection",
+]

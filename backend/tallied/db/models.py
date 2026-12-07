@@ -1,0 +1,519 @@
+"""All database tables.
+
+Bookkeeping follows Firefly III: every split moves a positive amount *from* a source
+account *to* a destination account. Your own money lives in asset/liability accounts;
+counterparties (shops, employers) are expense/revenue accounts, created automatically.
+
+Every user-owned row carries `user_id`; queries always filter by it.
+"""
+
+from __future__ import annotations
+
+import enum
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    Numeric,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from tallied.db import Base
+
+MONEY = Numeric(20, 4)
+JSONType = JSON().with_variant(JSONB(), "postgresql")
+
+
+def _enum(cls: type[enum.Enum]) -> Enum:
+    return Enum(cls, native_enum=False, length=32, values_callable=lambda e: [m.value for m in e])
+
+
+class Timestamped:
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+# --- users and auth ------------------------------------------------------------------------
+
+
+class User(Timestamped, Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    password_hash: Mapped[str | None] = mapped_column(String(200))
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    locale: Mapped[str] = mapped_column(String(16), default="en")
+    timezone: Mapped[str] = mapped_column(String(64), default="Europe/Berlin")
+    currency: Mapped[str] = mapped_column(String(3), default="EUR")
+    settings: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+
+
+class Session(Base):
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    user_agent: Mapped[str] = mapped_column(String(300), default="")
+
+    user: Mapped[User] = relationship()
+
+
+class ApiToken(Base):
+    """Personal access tokens, e.g. for an assistant. Scopes limit what they may do."""
+
+    __tablename__ = "api_tokens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    prefix: Mapped[str] = mapped_column(String(16))
+    scopes: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship()
+
+
+# --- accounts ------------------------------------------------------------------------------
+
+
+class AccountType(enum.StrEnum):
+    ASSET = "asset"
+    LIABILITY = "liability"
+    EXPENSE = "expense"
+    REVENUE = "revenue"
+    CASH = "cash"
+
+
+OWN_ACCOUNT_TYPES = (AccountType.ASSET, AccountType.LIABILITY, AccountType.CASH)
+
+
+class AccountRole(enum.StrEnum):
+    CHECKING = "checking"
+    SAVINGS = "savings"
+    CREDIT_CARD = "credit_card"
+    DEPOT = "depot"
+    LOAN = "loan"
+    CASH_WALLET = "cash_wallet"
+    OTHER = "other"
+
+
+class Account(Timestamped, Base):
+    __tablename__ = "accounts"
+    __table_args__ = (
+        UniqueConstraint("user_id", "type", "name", name="uq_account_name"),
+        Index("ix_accounts_user_iban", "user_id", "iban"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    type: Mapped[AccountType] = mapped_column(_enum(AccountType))
+    role: Mapped[AccountRole | None] = mapped_column(_enum(AccountRole))
+    name: Mapped[str] = mapped_column(String(200))
+    iban: Mapped[str | None] = mapped_column(String(34))
+    bic: Mapped[str | None] = mapped_column(String(11))
+    account_number: Mapped[str | None] = mapped_column(String(64))
+    currency: Mapped[str] = mapped_column(String(3), default="EUR")
+    opening_balance: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    opening_date: Mapped[date | None] = mapped_column(Date)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    include_in_net_worth: Mapped[bool] = mapped_column(Boolean, default=True)
+    group: Mapped[str | None] = mapped_column(String(100))
+    color: Mapped[str | None] = mapped_column(String(16))
+    icon: Mapped[str | None] = mapped_column(String(64))
+    notes: Mapped[str] = mapped_column(Text, default="")
+    # For expense/revenue accounts: default category for new transactions with this payee.
+    default_category_id: Mapped[int | None] = mapped_column(
+        ForeignKey("categories.id", ondelete="SET NULL")
+    )
+    # Alternative spellings that map to this counterparty ("REWE SAGT DANKE 1234").
+    aliases: Mapped[list[str]] = mapped_column(JSONType, default=list)
+
+
+# --- categories, tags ----------------------------------------------------------------------
+
+
+class Category(Timestamped, Base):
+    __tablename__ = "categories"
+    __table_args__ = (UniqueConstraint("user_id", "parent_id", "name", name="uq_category_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(100))
+    color: Mapped[str | None] = mapped_column(String(16))
+    icon: Mapped[str | None] = mapped_column(String(64))
+    # "expense", "income" or "both": used for reports and the classifier.
+    kind: Mapped[str] = mapped_column(String(16), default="expense")
+
+
+class Tag(Timestamped, Base):
+    __tablename__ = "tags"
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_tag_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    color: Mapped[str | None] = mapped_column(String(16))
+
+
+transaction_tags = Table(
+    "transaction_tags",
+    Base.metadata,
+    Column("transaction_id", ForeignKey("transactions.id", ondelete="CASCADE"), primary_key=True),
+    Column("tag_id", ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+# --- transactions --------------------------------------------------------------------------
+
+
+class TransactionType(enum.StrEnum):
+    WITHDRAWAL = "withdrawal"
+    DEPOSIT = "deposit"
+    TRANSFER = "transfer"
+    OPENING = "opening"
+    RECONCILIATION = "reconciliation"
+
+
+class TransactionGroup(Timestamped, Base):
+    """What the user sees as one transaction. Holds one or more splits."""
+
+    __tablename__ = "transaction_groups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str | None] = mapped_column(String(300))
+    # Who created it: "user", "import:<importer>", "recurring", "assistant".
+    created_by: Mapped[str] = mapped_column(String(64), default="user")
+    import_batch_id: Mapped[int | None] = mapped_column(
+        ForeignKey("import_batches.id", ondelete="SET NULL")
+    )
+
+    splits: Mapped[list[Transaction]] = relationship(
+        back_populates="group", cascade="all, delete-orphan", order_by="Transaction.order"
+    )
+
+
+class Transaction(Timestamped, Base):
+    """One split: `amount` moves from `source` to `destination` on `date`."""
+
+    __tablename__ = "transactions"
+    __table_args__ = (
+        Index("ix_tx_user_date", "user_id", "date"),
+        Index("ix_tx_source", "source_id", "date"),
+        Index("ix_tx_destination", "destination_id", "date"),
+        Index("ix_tx_external", "user_id", "external_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("transaction_groups.id", ondelete="CASCADE"))
+    order: Mapped[int] = mapped_column(Integer, default=0)
+    type: Mapped[TransactionType] = mapped_column(_enum(TransactionType))
+    date: Mapped[date] = mapped_column(Date)
+    value_date: Mapped[date | None] = mapped_column(Date)
+    amount: Mapped[Decimal] = mapped_column(MONEY)
+    currency: Mapped[str] = mapped_column(String(3), default="EUR")
+    foreign_amount: Mapped[Decimal | None] = mapped_column(MONEY)
+    foreign_currency: Mapped[str | None] = mapped_column(String(3))
+    source_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"))
+    destination_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"))
+    description: Mapped[str] = mapped_column(Text, default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    category_id: Mapped[int | None] = mapped_column(
+        ForeignKey("categories.id", ondelete="SET NULL"), index=True
+    )
+    budget_id: Mapped[int | None] = mapped_column(ForeignKey("budgets.id", ondelete="SET NULL"))
+    subscription_id: Mapped[int | None] = mapped_column(
+        ForeignKey("subscriptions.id", ondelete="SET NULL")
+    )
+    pending: Mapped[bool] = mapped_column(Boolean, default=False)
+    reviewed: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Bank identifiers, used for deduplication and subscription detection.
+    external_id: Mapped[str | None] = mapped_column(String(200))
+    end_to_end_id: Mapped[str | None] = mapped_column(String(64))
+    mandate_id: Mapped[str | None] = mapped_column(String(64))
+    creditor_id: Mapped[str | None] = mapped_column(String(64))
+    counterparty_iban: Mapped[str | None] = mapped_column(String(34))
+    counterparty_name: Mapped[str | None] = mapped_column(String(300))
+    # Field-level provenance: {"category_id": {"by": "rule:12", "locked": false}, ...}.
+    # A field the user set is locked; automation never overwrites it.
+    provenance: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    # Free-form extra data from the importer (purpose code, raw booking text...).
+    extra: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+
+    group: Mapped[TransactionGroup] = relationship(back_populates="splits")
+    source: Mapped[Account] = relationship(foreign_keys=[source_id])
+    destination: Mapped[Account] = relationship(foreign_keys=[destination_id])
+    category: Mapped[Category | None] = relationship()
+    tags: Mapped[list[Tag]] = relationship(secondary=transaction_tags)
+
+
+# --- budgets, subscriptions, goals ---------------------------------------------------------
+
+
+class Budget(Timestamped, Base):
+    __tablename__ = "budgets"
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_budget_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    period: Mapped[str] = mapped_column(String(16), default="month")  # week|month|quarter|year
+    amount: Mapped[Decimal] = mapped_column(MONEY)
+    currency: Mapped[str] = mapped_column(String(3), default="EUR")
+    # "reset" (fixed per period), "rollover" (leftovers carry over), "none".
+    auto_budget: Mapped[str] = mapped_column(String(16), default="reset")
+    # Categories counted against this budget (in addition to explicitly assigned splits).
+    category_ids: Mapped[list[int]] = mapped_column(JSONType, default=list)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    color: Mapped[str | None] = mapped_column(String(16))
+
+
+class SubscriptionStatus(enum.StrEnum):
+    DETECTED = "detected"
+    ACTIVE = "active"
+    CANCELLED = "cancelled"
+    DISMISSED = "dismissed"
+
+
+class Subscription(Timestamped, Base):
+    """A recurring payment (Firefly: bill), detected or entered by hand."""
+
+    __tablename__ = "subscriptions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    status: Mapped[SubscriptionStatus] = mapped_column(_enum(SubscriptionStatus))
+    counterparty_id: Mapped[int | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL")
+    )
+    creditor_id: Mapped[str | None] = mapped_column(String(64))
+    mandate_id: Mapped[str | None] = mapped_column(String(64))
+    interval: Mapped[str] = mapped_column(String(16))  # week|month|quarter|halfyear|year
+    amount_min: Mapped[Decimal] = mapped_column(MONEY)
+    amount_max: Mapped[Decimal] = mapped_column(MONEY)
+    currency: Mapped[str] = mapped_column(String(3), default="EUR")
+    last_date: Mapped[date | None] = mapped_column(Date)
+    next_date: Mapped[date | None] = mapped_column(Date)
+    category_id: Mapped[int | None] = mapped_column(
+        ForeignKey("categories.id", ondelete="SET NULL")
+    )
+    notice_period_days: Mapped[int | None] = mapped_column(Integer)
+    contract_end: Mapped[date | None] = mapped_column(Date)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    # Detection evidence: number of payments, average, last amounts.
+    evidence: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+
+
+class PiggyBank(Timestamped, Base):
+    __tablename__ = "piggy_banks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"))
+    target_amount: Mapped[Decimal] = mapped_column(MONEY)
+    saved_amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    target_date: Mapped[date | None] = mapped_column(Date)
+    color: Mapped[str | None] = mapped_column(String(16))
+    icon: Mapped[str | None] = mapped_column(String(64))
+
+
+# --- rules ---------------------------------------------------------------------------------
+
+
+class Rule(Timestamped, Base):
+    """IF triggers THEN actions. See tallied.automation.rules for the vocabulary."""
+
+    __tablename__ = "rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    group: Mapped[str] = mapped_column(String(100), default="Default")
+    order: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str] = mapped_column(String(200))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    strict: Mapped[bool] = mapped_column(Boolean, default=True)  # all triggers vs any
+    stop_processing: Mapped[bool] = mapped_column(Boolean, default=False)
+    triggers: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list)
+    actions: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list)
+    created_by: Mapped[str] = mapped_column(String(64), default="user")
+    hits: Mapped[int] = mapped_column(Integer, default=0)
+
+
+# --- imports and bank connections ----------------------------------------------------------
+
+
+class ImportBatch(Base):
+    __tablename__ = "import_batches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    importer: Mapped[str] = mapped_column(String(32))
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"))
+    filename: Mapped[str | None] = mapped_column(String(300))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), default="running")
+    stats: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class RawRecord(Base):
+    """Bank data exactly as received. Append-only: never updated, so imports can be replayed."""
+
+    __tablename__ = "raw_records"
+    __table_args__ = (UniqueConstraint("user_id", "content_hash", name="uq_raw_hash"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    batch_id: Mapped[int | None] = mapped_column(
+        ForeignKey("import_batches.id", ondelete="SET NULL")
+    )
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"))
+    source: Mapped[str] = mapped_column(String(32))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONType)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("transactions.id", ondelete="SET NULL")
+    )
+
+
+class ImportProfile(Timestamped, Base):
+    """Saved CSV column mapping for one bank/export format."""
+
+    __tablename__ = "import_profiles"
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_import_profile_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    config: Mapped[dict[str, Any]] = mapped_column(JSONType)
+
+
+class BankConnection(Timestamped, Base):
+    """A FinTS login. The PIN is encrypted with the instance's secret key."""
+
+    __tablename__ = "bank_connections"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    blz: Mapped[str] = mapped_column(String(8))
+    server_url: Mapped[str] = mapped_column(String(300))
+    login: Mapped[str] = mapped_column(String(100))
+    customer_id: Mapped[str | None] = mapped_column(String(100))
+    pin_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
+    tan_mechanism: Mapped[str | None] = mapped_column(String(16))
+    tan_medium: Mapped[str | None] = mapped_column(String(100))
+    # Opaque python-fints client state (system ID, BPD/UPD), encrypted.
+    client_state: Mapped[bytes | None] = mapped_column(LargeBinary)
+    status: Mapped[str] = mapped_column(String(32), default="new")
+    status_message: Mapped[str | None] = mapped_column(Text)
+    sca_valid_until: Mapped[date | None] = mapped_column(Date)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # IBAN → Tallied account ID.
+    account_map: Mapped[dict[str, int]] = mapped_column(JSONType, default=dict)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+# --- notifications, webhooks, audit --------------------------------------------------------
+
+
+class NotificationChannel(Timestamped, Base):
+    __tablename__ = "notification_channels"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # ntfy | webhook
+    name: Mapped[str] = mapped_column(String(100))
+    config: Mapped[dict[str, Any]] = mapped_column(JSONType)
+    # Event types delivered to this channel; empty = all.
+    events: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Event(Base):
+    """Something happened (new transaction, price change...). Delivered to channels."""
+
+    __tablename__ = "events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    type: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String(300))
+    body: Mapped[str] = mapped_column(Text, default="")
+    data: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    link: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AuditLog(Base):
+    """Every change, by whom (user, rule, assistant, import), with before/after values."""
+
+    __tablename__ = "audit_log"
+    __table_args__ = (Index("ix_audit_object", "object_type", "object_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    actor: Mapped[str] = mapped_column(String(64))
+    action: Mapped[str] = mapped_column(String(32))
+    object_type: Mapped[str] = mapped_column(String(32))
+    object_id: Mapped[int | None] = mapped_column(Integer)
+    before: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
+    after: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Job(Base):
+    """Background job queue (worker picks jobs with SELECT ... FOR UPDATE SKIP LOCKED)."""
+
+    __tablename__ = "jobs"
+    __table_args__ = (Index("ix_jobs_pending", "status", "run_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Deduplication key: only one pending job per key ("sync:3").
+    unique_key: Mapped[str | None] = mapped_column(String(100))

@@ -1,0 +1,240 @@
+"""FinTS: the read-only guard, and the sync/TAN flow against a fake bank."""
+
+from __future__ import annotations
+
+import importlib
+import inspect
+import pkgutil
+from contextlib import contextmanager
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+
+import fints.segments
+import pytest
+from fints.client import NeedTANResponse
+from fints.segments.base import FinTS3Segment
+
+from tallied.config import get_settings
+from tallied.importers.fints import guard
+from tallied.importers.fints import sync as fsync
+
+DATA = Path(__file__).parent / "data"
+
+
+def _all_segment_classes():
+    for mod in pkgutil.iter_modules(fints.segments.__path__):
+        m = importlib.import_module(f"fints.segments.{mod.name}")
+        for _, cls in inspect.getmembers(m, inspect.isclass):
+            if issubclass(cls, FinTS3Segment) and cls.__name__[:2] in ("HK", "DK"):
+                yield mod.name, cls
+
+
+def test_guard_refuses_every_payment_segment():
+    checked = 0
+    for module, cls in _all_segment_classes():
+        seg = cls()
+        allowed = guard.segment_type(seg) in guard.ALLOWED_SEGMENTS
+        if module in ("transfer", "debit"):
+            assert not allowed, f"{cls.__name__} must not be allowed"
+            with pytest.raises(guard.ForbiddenSegmentError):
+                guard.check([seg])
+            checked += 1
+    assert checked >= 5
+
+
+@pytest.mark.parametrize("name", guard.FORBIDDEN_EXAMPLES)
+def test_guard_forbidden_examples(name):
+    seg = SimpleNamespace(header=SimpleNamespace(type=name))
+    with pytest.raises(guard.ForbiddenSegmentError):
+        guard.check([seg])
+
+
+def test_guard_installed_on_dialog_send():
+    from fints.dialog import FinTSDialog
+    from fints.segments.transfer import HKCCS1
+
+    guard.install()
+    guard.install()  # idempotent
+    assert getattr(FinTSDialog.send, "_tallied_guard", False)
+    dialog = FinTSDialog.__new__(FinTSDialog)
+    with pytest.raises(guard.ForbiddenSegmentError):
+        dialog.send(HKCCS1())
+
+
+# --- fake bank ---------------------------------------------------------------------------------
+
+
+class FakeTan(NeedTANResponse):
+    def __init__(self, decoupled: bool = True):
+        self.challenge = "Please confirm in your banking app"
+        self.decoupled = decoupled
+        self.challenge_matrix = None
+
+
+class FakeBank:
+    """Mimics the python-fints client surface Tallied uses."""
+
+    def __init__(self, *, init_tan=False, approve_after=1):
+        self.init_tan_response = FakeTan() if init_tan else None
+        self.approve_after = approve_after
+        self.polls = 0
+        self.in_dialog = False
+
+    def __enter__(self):
+        self.in_dialog = True
+
+    def __exit__(self, *exc):
+        self.in_dialog = False
+
+    def get_sepa_accounts(self):
+        assert self.in_dialog
+        return [
+            SimpleNamespace(
+                iban="DE89370400440532013000", bic="TESTDEFFXXX", accountnumber="0532013000"
+            )
+        ]
+
+    def get_transactions_xml(self, account, start, end):
+        return [(DATA / "camt052.xml").read_bytes()], []
+
+    def get_balance(self, account):
+        return SimpleNamespace(amount=SimpleNamespace(amount=Decimal("2412.51")))
+
+    def pause_dialog(self):
+        self.in_dialog = False
+        return b"dialog-state"
+
+    @contextmanager
+    def resume_dialog(self, data):
+        assert data == b"dialog-state"
+        self.in_dialog = True
+        yield self
+        self.in_dialog = False
+
+    def send_tan(self, challenge, tan):
+        self.polls += 1
+        if self.polls < self.approve_after:
+            return FakeTan()
+        return None
+
+    def deconstruct(self, including_private=False):
+        return b"client-state"
+
+
+@pytest.fixture
+def fints_on(monkeypatch):
+    monkeypatch.setattr(get_settings(), "fints_product_id", "TESTPRODUCT")
+    yield
+
+
+def _connect(client):
+    r = client.post(
+        "/api/bank-connections",
+        json={
+            "name": "Testbank",
+            "blz": "12345678",
+            "server_url": "https://fints.example.org/",
+            "login": "user1",
+            "pin": "12345",
+        },
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_fints_disabled_without_product_id(client):
+    r = client.post(
+        "/api/bank-connections",
+        json={
+            "name": "B",
+            "blz": "12345678",
+            "server_url": "https://x.example.org",
+            "login": "u",
+            "pin": "1",
+        },
+    )
+    assert r.status_code == 503
+
+
+def test_pin_is_encrypted_and_never_returned(client, fints_on, db):
+    conn = _connect(client)
+    assert "pin" not in conn and conn["has_pin"] is True
+    from tallied.db.models import BankConnection
+
+    row = db.get(BankConnection, conn["id"])
+    assert b"12345" not in row.pin_encrypted
+
+
+def test_tokens_cannot_touch_bank_connections(client, token_client, fints_on):
+    conn = _connect(client)
+    t = token_client("read", "write:transactions")
+    assert t.post(f"/api/bank-connections/{conn['id']}/sync").status_code == 403
+    assert t.get("/api/bank-connections").status_code == 200
+
+
+def test_sync_without_tan(client, fints_on, monkeypatch):
+    bank = FakeBank()
+    monkeypatch.setattr(fsync, "make_client", lambda conn: bank)
+    conn = _connect(client)
+    r = client.post(f"/api/bank-connections/{conn['id']}/sync")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "ok"
+    [acct] = body["accounts"]
+    assert acct["created"] is True and acct["imported"] == 4
+    # Opening balance was aligned so Tallied matches the bank (pending excluded).
+    assert acct["in_sync"] is True
+    c = client.get("/api/bank-connections").json()[0]
+    assert c["status"] == "ok" and c["sca_valid_until"]
+    # Second sync: nothing new.
+    again = client.post(f"/api/bank-connections/{conn['id']}/sync").json()
+    assert again["stats"]["created"] == 0
+
+
+def test_sync_with_decoupled_tan(client, fints_on, monkeypatch):
+    bank = FakeBank(init_tan=True, approve_after=2)
+    monkeypatch.setattr(fsync, "make_client", lambda conn: bank)
+    conn = _connect(client)
+    r = client.post(f"/api/bank-connections/{conn['id']}/sync").json()
+    assert r["status"] == "tan_required" and r["decoupled"] is True
+    token = r["token"]
+    # First poll: not approved yet.
+    r2 = client.post(f"/api/bank-connections/{conn['id']}/tan", json={"token": token}).json()
+    assert r2["status"] == "tan_required"
+    # Second poll: approved, sync continues.
+    r3 = client.post(f"/api/bank-connections/{conn['id']}/tan", json={"token": token}).json()
+    assert r3["status"] == "ok"
+    assert r3["accounts"][0]["imported"] == 4
+    assert (
+        client.post(f"/api/bank-connections/{conn['id']}/tan", json={"token": token}).status_code
+        == 502
+    )  # expired / used
+
+
+def test_unattended_sync_records_tan_required(client, fints_on, monkeypatch, db):
+    bank = FakeBank(init_tan=True)
+    monkeypatch.setattr(fsync, "make_client", lambda conn: bank)
+    conn = _connect(client)
+    assert fsync.sync_connection(db, conn["id"], interactive=False) is None
+    db.commit()
+    c = client.get("/api/bank-connections").json()[0]
+    assert c["status"] == "tan_required"
+    events = client.get("/api/events").json()
+    assert events[0]["type"] == "bank.tan_required"
+    # The worker doesn't retry until the user has approved.
+    assert fsync.sync_connection(db, conn["id"], interactive=False) is None
+
+
+def test_failed_sync_emits_event(client, fints_on, monkeypatch, db):
+    class Broken(FakeBank):
+        def get_sepa_accounts(self):
+            raise RuntimeError("9800 Dialog abgebrochen")
+
+    monkeypatch.setattr(fsync, "make_client", lambda conn: Broken())
+    conn = _connect(client)
+    fsync.sync_connection(db, conn["id"], interactive=False)
+    db.commit()
+    c = client.get("/api/bank-connections").json()[0]
+    assert c["status"] == "error" and "ended the dialog" in c["status_message"]
+    assert client.get("/api/events").json()[0]["type"] == "bank.sync_failed"

@@ -1,0 +1,248 @@
+"""Search query language for transactions (Firefly-style).
+
+Examples::
+
+    rewe                         free text in description, payee, notes
+    category:groceries           category name (or "Parent / Child"); category:none
+    tag:tax  -tag:reimbursed     tags, "-" negates any term
+    payee:"deutsche bahn"        counterparty account name
+    account:checking             one of your accounts (name or ID)
+    amount>50 amount<=100 amount:12.99
+    date:2026-11  date:2026-11-03  date:2026-01-01..2026-03-31
+    after:2026-01-01 before:2026-02-01
+    type:withdrawal|deposit|transfer
+    is:pending is:reviewed is:uncategorized is:split
+    has:notes has:tags has:attachment
+    subscription:netflix  budget:food
+"""
+
+from __future__ import annotations
+
+import calendar
+import re
+import shlex
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from sqlalchemy import ColumnElement, and_, exists, false, func, not_, or_, select, true
+from sqlalchemy.orm import aliased
+
+from tallied.db.models import (
+    Account,
+    Budget,
+    Category,
+    Subscription,
+    Tag,
+    Transaction,
+    TransactionType,
+    transaction_tags,
+)
+
+
+class SearchError(ValueError):
+    pass
+
+
+_TERM = re.compile(r"^(-?)([a-z_]+)(:|>=|<=|>|<)(.*)$", re.S)
+
+
+@dataclass
+class Term:
+    negate: bool
+    key: str | None
+    op: str
+    value: str
+
+
+def tokenize(query: str) -> list[Term]:
+    try:
+        parts = shlex.split(query)
+    except ValueError as e:
+        raise SearchError(f"unbalanced quotes: {e}") from e
+    terms: list[Term] = []
+    for part in parts:
+        m = _TERM.match(part)
+        if m and m.group(2) in KEYS:
+            terms.append(Term(m.group(1) == "-", m.group(2), m.group(3), m.group(4)))
+        else:
+            neg = part.startswith("-") and len(part) > 1
+            terms.append(Term(neg, None, ":", part[1:] if neg else part))
+    return terms
+
+
+def _parse_date_range(value: str) -> tuple[date, date]:
+    def one(v: str, end: bool) -> date:
+        parts = v.split("-")
+        try:
+            if len(parts) == 1:
+                y = int(parts[0])
+                return date(y, 12, 31) if end else date(y, 1, 1)
+            if len(parts) == 2:
+                y, m = int(parts[0]), int(parts[1])
+                return date(y, m, calendar.monthrange(y, m)[1]) if end else date(y, m, 1)
+            return date.fromisoformat(v)
+        except ValueError as e:
+            raise SearchError(f"bad date {v!r} (use YYYY, YYYY-MM or YYYY-MM-DD)") from e
+
+    if ".." in value:
+        a, b = value.split("..", 1)
+        return one(a, False) if a else date.min, one(b, True) if b else date.max
+    return one(value, False), one(value, True)
+
+
+def _decimal(v: str) -> Decimal:
+    try:
+        return Decimal(v.replace(",", "."))
+    except InvalidOperation as e:
+        raise SearchError(f"bad amount {v!r}") from e
+
+
+def _like(v: str) -> str:
+    return "%" + v.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _condition(term: Term, user_id: int) -> ColumnElement[bool]:
+    key, op, v = term.key, term.op, term.value
+    src = aliased(Account)
+    if key is None:
+        pattern = _like(v)
+        payee = exists(
+            select(1)
+            .select_from(src)
+            .where(
+                or_(src.id == Transaction.source_id, src.id == Transaction.destination_id),
+                src.name.ilike(pattern),
+            )
+        )
+        return or_(
+            Transaction.description.ilike(pattern),
+            Transaction.notes.ilike(pattern),
+            Transaction.counterparty_name.ilike(pattern),
+            payee,
+        )
+    if key == "amount":
+        amt = _decimal(v)
+        return {
+            ":": Transaction.amount == amt,
+            ">": Transaction.amount > amt,
+            "<": Transaction.amount < amt,
+            ">=": Transaction.amount >= amt,
+            "<=": Transaction.amount <= amt,
+        }[op]
+    if op != ":":
+        raise SearchError(f"{key} only supports ':'")
+    if key == "date":
+        a, b = _parse_date_range(v)
+        return and_(Transaction.date >= a, Transaction.date <= b)
+    if key == "after":
+        return Transaction.date >= _parse_date_range(v)[0]
+    if key == "before":
+        return Transaction.date < _parse_date_range(v)[0]
+    if key == "category":
+        if v.lower() in ("none", "null", ""):
+            return Transaction.category_id.is_(None)
+        names = [p.strip().lower() for p in v.split("/") if p.strip()]
+        parent = aliased(Category)
+        cat_ids = select(Category.id).where(
+            Category.user_id == user_id, func.lower(Category.name) == names[-1]
+        )
+        if len(names) > 1:
+            cat_ids = cat_ids.join(parent, parent.id == Category.parent_id).where(
+                func.lower(parent.name) == names[0]
+            )
+        # Matching a parent category also matches its children.
+        child_ids = select(Category.id).where(Category.parent_id.in_(cat_ids))
+        return or_(Transaction.category_id.in_(cat_ids), Transaction.category_id.in_(child_ids))
+    if key == "tag":
+        return exists(
+            select(1)
+            .select_from(transaction_tags.join(Tag, Tag.id == transaction_tags.c.tag_id))
+            .where(
+                transaction_tags.c.transaction_id == Transaction.id,
+                func.lower(Tag.name) == v.lower(),
+            )
+        )
+    if key in ("payee", "account"):
+        cond = src.name.ilike(_like(v))
+        if key == "account" and v.isdigit():
+            cond = or_(cond, src.id == int(v))
+        own_types = ("asset", "liability", "cash")
+        type_cond = src.type.in_(own_types) if key == "account" else src.type.notin_(own_types)
+        return exists(
+            select(1)
+            .select_from(src)
+            .where(
+                or_(src.id == Transaction.source_id, src.id == Transaction.destination_id),
+                type_cond,
+                cond,
+            )
+        )
+    if key == "type":
+        try:
+            return Transaction.type == TransactionType(v.lower())
+        except ValueError as e:
+            raise SearchError(f"unknown type {v!r}") from e
+    if key == "is":
+        flags: dict[str, Any] = {
+            "pending": Transaction.pending.is_(True),
+            "reviewed": Transaction.reviewed.is_(True),
+            "uncategorized": Transaction.category_id.is_(None),
+            "uncategorised": Transaction.category_id.is_(None),
+        }
+        if v.lower() == "split":
+            other = aliased(Transaction)
+            return exists(
+                select(1).where(other.group_id == Transaction.group_id, other.id != Transaction.id)
+            )
+        if v.lower() not in flags:
+            raise SearchError(f"unknown is:{v}")
+        return flags[v.lower()]
+    if key == "has":
+        if v == "notes":
+            return Transaction.notes != ""
+        if v == "tags":
+            return exists(select(1).where(transaction_tags.c.transaction_id == Transaction.id))
+        if v == "category":
+            return Transaction.category_id.is_not(None)
+        if v == "attachment":
+            return false()  # attachments arrive in a later milestone
+        raise SearchError(f"unknown has:{v}")
+    if key == "subscription":
+        ids = select(Subscription.id).where(
+            Subscription.user_id == user_id, Subscription.name.ilike(_like(v))
+        )
+        return Transaction.subscription_id.in_(ids)
+    if key == "budget":
+        ids = select(Budget.id).where(Budget.user_id == user_id, Budget.name.ilike(_like(v)))
+        return Transaction.budget_id.in_(ids)
+    if key == "id":
+        return Transaction.id == int(v)
+    raise SearchError(f"unknown filter {key!r}")
+
+
+KEYS = {
+    "amount",
+    "date",
+    "after",
+    "before",
+    "category",
+    "tag",
+    "payee",
+    "account",
+    "type",
+    "is",
+    "has",
+    "subscription",
+    "budget",
+    "id",
+}
+
+
+def build_filter(query: str, user_id: int) -> ColumnElement[bool]:
+    conds: list[ColumnElement[bool]] = []
+    for term in tokenize(query or ""):
+        c = _condition(term, user_id)
+        conds.append(not_(c) if term.negate else c)
+    return and_(true(), *conds)

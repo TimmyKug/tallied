@@ -1,0 +1,217 @@
+"""Turn importer entries into transactions: raw record → dedupe → transaction → automation."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from tallied.automation.pipeline import process_new
+from tallied.db.models import (
+    Account,
+    ImportBatch,
+    RawRecord,
+    Transaction,
+    TransactionType,
+)
+from tallied.domain import ledger
+from tallied.domain.ledger import SplitSpec
+from tallied.importers.base import Entry, content_hashes
+
+
+@dataclass
+class ImportStats:
+    total: int = 0
+    created: int = 0
+    duplicates: int = 0
+    transfers_matched: int = 0
+    pending_replaced: int = 0
+    errors: list[str] = field(default_factory=list)
+
+    def as_dict(self) -> dict:
+        return {
+            "total": self.total,
+            "created": self.created,
+            "duplicates": self.duplicates,
+            "transfers_matched": self.transfers_matched,
+            "pending_replaced": self.pending_replaced,
+            "errors": self.errors[:50],
+        }
+
+
+def _description(e: Entry) -> str:
+    text = (e.purpose or "").strip()
+    if not text:
+        text = e.booking_text or e.counterparty_name or ""
+    return text[:1000]
+
+
+def _find_pending(db: Session, account: Account, e: Entry) -> Transaction | None:
+    """A pending booking that this booked entry replaces (same amount, ±5 days)."""
+    amount = abs(Decimal(e.amount))
+    side = Transaction.source_id if e.amount < 0 else Transaction.destination_id
+    return db.scalar(
+        select(Transaction)
+        .where(
+            Transaction.user_id == account.user_id,
+            Transaction.pending.is_(True),
+            side == account.id,
+            Transaction.amount == amount,
+            Transaction.date >= e.booking_date - timedelta(days=5),
+            Transaction.date <= e.booking_date + timedelta(days=5),
+        )
+        .limit(1)
+    )
+
+
+def _find_transfer_mirror(
+    db: Session, account: Account, other: Account, e: Entry
+) -> Transaction | None:
+    """The same transfer already imported from the other account's statement."""
+    amount = abs(Decimal(e.amount))
+    src, dst = (account, other) if e.amount < 0 else (other, account)
+    return db.scalar(
+        select(Transaction)
+        .where(
+            Transaction.user_id == account.user_id,
+            Transaction.type == TransactionType.TRANSFER,
+            Transaction.source_id == src.id,
+            Transaction.destination_id == dst.id,
+            Transaction.amount == amount,
+            Transaction.date >= e.booking_date - timedelta(days=4),
+            Transaction.date <= e.booking_date + timedelta(days=4),
+        )
+        .limit(1)
+    )
+
+
+def import_entries(
+    db: Session,
+    user_id: int,
+    account: Account,
+    entries: list[Entry],
+    *,
+    source: str,
+    filename: str | None = None,
+    notify: bool = True,
+) -> tuple[ImportBatch, ImportStats]:
+    batch = ImportBatch(user_id=user_id, importer=source, account_id=account.id, filename=filename)
+    db.add(batch)
+    db.flush()
+    stats = ImportStats(total=len(entries))
+    hashes = content_hashes(f"acct:{account.id}", entries)
+    existing = set(
+        db.scalars(
+            select(RawRecord.content_hash).where(
+                RawRecord.user_id == user_id, RawRecord.content_hash.in_(hashes)
+            )
+        )
+    )
+    new_txs: list[Transaction] = []
+    for e, h in zip(entries, hashes, strict=True):
+        if h in existing:
+            stats.duplicates += 1
+            continue
+        if e.bank_reference and not e.pending:
+            dup = db.scalar(
+                select(Transaction.id).where(
+                    Transaction.user_id == user_id,
+                    Transaction.external_id == e.bank_reference,
+                    or_(
+                        Transaction.source_id == account.id,
+                        Transaction.destination_id == account.id,
+                    ),
+                )
+            )
+            if dup:
+                stats.duplicates += 1
+                existing.add(h)
+                db.add(
+                    RawRecord(
+                        user_id=user_id,
+                        batch_id=batch.id,
+                        account_id=account.id,
+                        source=source,
+                        content_hash=h,
+                        payload=e.to_json(),
+                        transaction_id=dup,
+                    )
+                )
+                continue
+        raw = RawRecord(
+            user_id=user_id,
+            batch_id=batch.id,
+            account_id=account.id,
+            source=source,
+            content_hash=h,
+            payload=e.to_json(),
+        )
+        db.add(raw)
+        existing.add(h)
+        try:
+            if Decimal(e.amount) == 0:
+                continue
+            if not e.pending:
+                pending = _find_pending(db, account, e)
+                if pending is not None:
+                    pending.pending = False
+                    pending.date = e.booking_date
+                    pending.value_date = e.value_date
+                    pending.external_id = e.bank_reference or pending.external_id
+                    pending.end_to_end_id = e.end_to_end_id or pending.end_to_end_id
+                    raw.transaction_id = pending.id
+                    stats.pending_replaced += 1
+                    continue
+            other = ledger.find_own_account_by_iban(db, user_id, e.counterparty_iban)
+            if other is not None and other.id != account.id:
+                mirror = _find_transfer_mirror(db, account, other, e)
+                if mirror is not None:
+                    raw.transaction_id = mirror.id
+                    stats.transfers_matched += 1
+                    continue
+            out = Decimal(e.amount) < 0
+            name = e.counterparty_name or e.booking_text or (e.purpose or "")[:60] or None
+            spec = SplitSpec(
+                date=e.booking_date,
+                value_date=e.value_date,
+                amount=abs(Decimal(e.amount)),
+                currency=e.currency,
+                description=_description(e),
+                source_id=account.id if out else (other.id if other else None),
+                destination_id=(other.id if other else None) if out else account.id,
+                source_name=None if out else name,
+                destination_name=name if out else None,
+                counterparty_iban=e.counterparty_iban if other is None else None,
+                counterparty_name=e.counterparty_name,
+                category_name=e.category_hint,
+                pending=e.pending,
+                external_id=e.bank_reference,
+                end_to_end_id=e.end_to_end_id if e.end_to_end_id != "NOTPROVIDED" else None,
+                mandate_id=e.mandate_id,
+                creditor_id=e.creditor_id,
+                extra={k: v for k, v in {"booking_text": e.booking_text, **e.extra}.items() if v},
+            )
+            group = ledger.create_group(
+                db, user_id, [spec], created_by=f"import:{source}", import_batch_id=batch.id
+            )
+            if e.category_hint:
+                for tx in group.splits:
+                    tx.provenance = {
+                        **tx.provenance,
+                        "category_id": {"by": f"import:{source}", "locked": False},
+                    }
+            raw.transaction_id = group.splits[0].id
+            new_txs.extend(group.splits)
+            stats.created += 1
+        except (ledger.LedgerError, IntegrityError) as err:
+            stats.errors.append(f"{e.booking_date} {e.amount}: {err}")
+    process_new(db, user_id, new_txs, notify=notify)
+    batch.status = "done" if not stats.errors else "partial"
+    batch.stats = stats.as_dict()
+    batch.finished_at = datetime.now(UTC)
+    db.flush()
+    return batch, stats

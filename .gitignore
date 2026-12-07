@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+frontend/dist/
+android/**/build/
+.gradle/
+
+# Local config and data: never commit real financial data or secrets
+.env
+.env.*
+!.env.example
+*.sqlite
+*.db
+/data/
+/statements/
+*.age.key
+
+# Nix
+result
+result-*
+
+# Editors
+.idea/
+.vscode/
+.DS_Store

@@ -1,0 +1,623 @@
+"""Accounts, categories, tags and transactions."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
+
+from tallied import audit
+from tallied.api.deps import Caller, require
+from tallied.api.schemas import (
+    AccountIn,
+    AccountOut,
+    AccountUpdate,
+    BulkUpdate,
+    CategoryIn,
+    CategoryOut,
+    CategoryUpdate,
+    GroupIn,
+    GroupOut,
+    SplitOut,
+    SplitUpdate,
+    TagIn,
+    TagOut,
+    TransactionPage,
+)
+from tallied.db import get_db
+from tallied.db.models import (
+    OWN_ACCOUNT_TYPES,
+    Account,
+    AccountType,
+    Category,
+    Tag,
+    Transaction,
+    TransactionGroup,
+)
+from tallied.domain import ledger
+from tallied.domain.ledger import LedgerError, SplitSpec
+from tallied.domain.search import SearchError, build_filter
+
+router = APIRouter(prefix="/api", tags=["ledger"])
+
+
+def _422(e: Exception) -> HTTPException:
+    return HTTPException(422, str(e))
+
+
+# --- accounts --------------------------------------------------------------------------------
+
+
+def _account_out(acct: Account, balance: Decimal | None) -> AccountOut:
+    out = AccountOut.model_validate(acct)
+    out.balance = balance
+    return out
+
+
+@router.get("/accounts", response_model=list[AccountOut])
+def list_accounts(
+    type: list[AccountType] | None = Query(None),
+    include_inactive: bool = False,
+    caller: Caller = Depends(require("read")),
+    db: Session = Depends(get_db),
+):
+    stmt = select(Account).where(Account.user_id == caller.user.id)
+    if type:
+        stmt = stmt.where(Account.type.in_(type))
+    if not include_inactive:
+        stmt = stmt.where(Account.active.is_(True))
+    accounts = db.scalars(stmt.order_by(Account.type, Account.name)).all()
+    bal = ledger.balances(
+        db, caller.user.id, [a.id for a in accounts if a.type in OWN_ACCOUNT_TYPES]
+    )
+    return [_account_out(a, bal.get(a.id)) for a in accounts]
+
+
+@router.post("/accounts", response_model=AccountOut, status_code=201)
+def create_account(
+    body: AccountIn,
+    caller: Caller = Depends(require("write:transactions")),
+    db: Session = Depends(get_db),
+):
+    acct = Account(user_id=caller.user.id, **body.model_dump(), aliases=[])
+    acct.iban = ledger.normalize_iban(acct.iban)
+    db.add(acct)
+    try:
+        db.flush()
+    except IntegrityError as e:
+        raise HTTPException(409, "an account with this name already exists") from e
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="create",
+        object_type="account",
+        object_id=acct.id,
+        after=body.model_dump(),
+    )
+    db.commit()
+    bal = ledger.balances(db, caller.user.id, [acct.id]).get(acct.id)
+    return _account_out(acct, bal)
+
+
+def _get_account(db: Session, caller: Caller, account_id: int) -> Account:
+    acct = db.get(Account, account_id)
+    if not acct or acct.user_id != caller.user.id:
+        raise HTTPException(404, "account not found")
+    return acct
+
+
+@router.get("/accounts/{account_id}", response_model=AccountOut)
+def get_account(
+    account_id: int, caller: Caller = Depends(require("read")), db: Session = Depends(get_db)
+):
+    acct = _get_account(db, caller, account_id)
+    return _account_out(acct, ledger.balances(db, caller.user.id, [acct.id]).get(acct.id))
+
+
+@router.patch("/accounts/{account_id}", response_model=AccountOut)
+def update_account(
+    account_id: int,
+    body: AccountUpdate,
+    caller: Caller = Depends(require("write:transactions")),
+    db: Session = Depends(get_db),
+):
+    acct = _get_account(db, caller, account_id)
+    changes = body.model_dump(exclude_unset=True)
+    before = {k: getattr(acct, k) for k in changes}
+    for k, v in changes.items():
+        setattr(acct, k, ledger.normalize_iban(v) if k == "iban" else v)
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="update",
+        object_type="account",
+        object_id=acct.id,
+        before=before,
+        after=changes,
+    )
+    try:
+        db.commit()
+    except IntegrityError as e:
+        raise HTTPException(409, "an account with this name already exists") from e
+    return _account_out(acct, ledger.balances(db, caller.user.id, [acct.id]).get(acct.id))
+
+
+@router.delete("/accounts/{account_id}", status_code=204)
+def delete_account(
+    account_id: int,
+    caller: Caller = Depends(require("write:transactions")),
+    db: Session = Depends(get_db),
+):
+    acct = _get_account(db, caller, account_id)
+    used = db.scalar(select(func.count()).where(ledger.touching(acct.id)))
+    if used:
+        raise HTTPException(
+            409, f"account has {used} transactions; deactivate it or merge it instead"
+        )
+    db.delete(acct)
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="delete",
+        object_type="account",
+        object_id=account_id,
+        before={"name": acct.name},
+    )
+    db.commit()
+
+
+@router.post("/accounts/{account_id}/merge-into/{target_id}", response_model=AccountOut)
+def merge_account(
+    account_id: int,
+    target_id: int,
+    caller: Caller = Depends(require("write:transactions")),
+    db: Session = Depends(get_db),
+):
+    """Merge a counterparty into another (e.g. "REWE 1234" into "REWE")."""
+    src, dst = _get_account(db, caller, account_id), _get_account(db, caller, target_id)
+    if src.type != dst.type or src.type in OWN_ACCOUNT_TYPES:
+        raise HTTPException(422, "only expense/revenue accounts of the same type can be merged")
+    db.query(Transaction).filter(Transaction.source_id == src.id).update(
+        {Transaction.source_id: dst.id}
+    )
+    db.query(Transaction).filter(Transaction.destination_id == src.id).update(
+        {Transaction.destination_id: dst.id}
+    )
+    dst.aliases = sorted(str(a) for a in {*(dst.aliases or []), src.name, *(src.aliases or [])})
+    if not dst.iban and src.iban:
+        dst.iban = src.iban
+    db.delete(src)
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="merge",
+        object_type="account",
+        object_id=dst.id,
+        before={"merged": src.name},
+    )
+    db.commit()
+    return _account_out(dst, None)
+
+
+@router.get("/accounts/{account_id}/history")
+def account_history(
+    account_id: int,
+    start: date,
+    end: date,
+    caller: Caller = Depends(require("read")),
+    db: Session = Depends(get_db),
+):
+    """Daily balance of an own account between start and end (for charts)."""
+    acct = _get_account(db, caller, account_id)
+    if acct.type not in OWN_ACCOUNT_TYPES:
+        raise HTTPException(422, "history is only available for your own accounts")
+    from datetime import timedelta
+
+    opening = ledger.balances(db, caller.user.id, [acct.id], at=start - timedelta(days=1))[acct.id]
+    rows = db.execute(
+        select(Transaction.date, func.sum(ledger.signed_amount_for([acct.id])))
+        .where(
+            Transaction.user_id == caller.user.id,
+            ledger.touching(acct.id),
+            Transaction.date >= start,
+            Transaction.date <= end,
+        )
+        .group_by(Transaction.date)
+        .order_by(Transaction.date)
+    ).all()
+    deltas = {d: Decimal(v) for d, v in rows}
+    out, bal, day = [], opening, start
+    while day <= end:
+        bal += deltas.get(day, Decimal(0))
+        out.append({"date": day.isoformat(), "balance": str(bal)})
+        day += timedelta(days=1)
+    return out
+
+
+# --- categories, tags ------------------------------------------------------------------------
+
+
+@router.get("/categories", response_model=list[CategoryOut])
+def list_categories(caller: Caller = Depends(require("read")), db: Session = Depends(get_db)):
+    return db.scalars(
+        select(Category).where(Category.user_id == caller.user.id).order_by(Category.name)
+    ).all()
+
+
+@router.post("/categories", response_model=CategoryOut, status_code=201)
+def create_category(
+    body: CategoryIn,
+    caller: Caller = Depends(require("write:annotations")),
+    db: Session = Depends(get_db),
+):
+    cat = Category(user_id=caller.user.id, **body.model_dump())
+    db.add(cat)
+    try:
+        db.commit()
+    except IntegrityError as e:
+        raise HTTPException(409, "category exists") from e
+    return cat
+
+
+@router.patch("/categories/{category_id}", response_model=CategoryOut)
+def update_category(
+    category_id: int,
+    body: CategoryUpdate,
+    caller: Caller = Depends(require("write:annotations")),
+    db: Session = Depends(get_db),
+):
+    cat = db.get(Category, category_id)
+    if not cat or cat.user_id != caller.user.id:
+        raise HTTPException(404, "category not found")
+    for k, v in body.model_dump(exclude_unset=True).items():
+        setattr(cat, k, v)
+    if cat.parent_id == cat.id:
+        raise HTTPException(422, "a category can't be its own parent")
+    db.commit()
+    return cat
+
+
+@router.delete("/categories/{category_id}", status_code=204)
+def delete_category(
+    category_id: int,
+    caller: Caller = Depends(require("write:annotations")),
+    db: Session = Depends(get_db),
+):
+    cat = db.get(Category, category_id)
+    if not cat or cat.user_id != caller.user.id:
+        raise HTTPException(404, "category not found")
+    db.delete(cat)
+    db.commit()
+
+
+@router.get("/tags", response_model=list[TagOut])
+def list_tags(caller: Caller = Depends(require("read")), db: Session = Depends(get_db)):
+    return db.scalars(select(Tag).where(Tag.user_id == caller.user.id).order_by(Tag.name)).all()
+
+
+@router.post("/tags", response_model=TagOut, status_code=201)
+def create_tag(
+    body: TagIn,
+    caller: Caller = Depends(require("write:annotations")),
+    db: Session = Depends(get_db),
+):
+    tag = Tag(user_id=caller.user.id, **body.model_dump())
+    db.add(tag)
+    try:
+        db.commit()
+    except IntegrityError as e:
+        raise HTTPException(409, "tag exists") from e
+    return tag
+
+
+@router.delete("/tags/{tag_id}", status_code=204)
+def delete_tag(
+    tag_id: int,
+    caller: Caller = Depends(require("write:annotations")),
+    db: Session = Depends(get_db),
+):
+    tag = db.get(Tag, tag_id)
+    if not tag or tag.user_id != caller.user.id:
+        raise HTTPException(404, "tag not found")
+    db.delete(tag)
+    db.commit()
+
+
+# --- transactions ----------------------------------------------------------------------------
+
+_SPLIT_LOAD = (
+    selectinload(Transaction.tags),
+    selectinload(Transaction.source),
+    selectinload(Transaction.destination),
+    selectinload(Transaction.category),
+)
+
+
+@router.get("/transactions", response_model=TransactionPage)
+def list_transactions(
+    q: str = "",
+    account_id: int | None = None,
+    limit: int = Query(50, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    caller: Caller = Depends(require("read")),
+    db: Session = Depends(get_db),
+):
+    try:
+        cond = build_filter(q, caller.user.id)
+    except (SearchError, ValueError) as e:
+        raise _422(e) from e
+    base = [Transaction.user_id == caller.user.id, cond]
+    if account_id is not None:
+        base.append(ledger.touching(account_id))
+    total = db.scalar(select(func.count()).select_from(Transaction).where(*base)) or 0
+    own = [account_id] if account_id is not None else ledger.own_account_ids(db, caller.user.id)
+    signed = ledger.signed_amount_for(own) if own else None
+    sum_in = sum_out = Decimal(0)
+    if signed is not None:
+        row = db.execute(
+            select(
+                func.coalesce(func.sum(func.greatest(signed, 0)), 0),
+                func.coalesce(func.sum(func.least(signed, 0)), 0),
+            ).where(*base)
+        ).one()
+        sum_in, sum_out = Decimal(row[0]), -Decimal(row[1])
+    items = db.scalars(
+        select(Transaction)
+        .where(*base)
+        .options(*_SPLIT_LOAD)
+        .order_by(Transaction.date.desc(), Transaction.id.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return TransactionPage(
+        items=items,  # pyright: ignore[reportArgumentType] - validated from ORM objects
+        total=total,
+        sum_in=sum_in,
+        sum_out=sum_out,
+    )
+
+
+def _spec(s: Any) -> SplitSpec:
+    return SplitSpec(**s.model_dump())
+
+
+@router.post("/transactions", response_model=GroupOut, status_code=201)
+def create_transaction(
+    body: GroupIn,
+    caller: Caller = Depends(require("write:transactions")),
+    db: Session = Depends(get_db),
+):
+    from tallied.automation.pipeline import process_new
+
+    try:
+        group = ledger.create_group(
+            db,
+            caller.user.id,
+            [_spec(s) for s in body.splits],
+            title=body.title,
+            created_by="user" if caller.is_user else caller.actor,
+            lock_fields=caller.is_user,
+        )
+    except LedgerError as e:
+        raise _422(e) from e
+    process_new(db, caller.user.id, group.splits, notify=False)
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="create",
+        object_type="transaction_group",
+        object_id=group.id,
+        after=body.model_dump(),
+    )
+    db.commit()
+    return ledger.load_group(db, caller.user.id, group.id)
+
+
+@router.get("/transactions/{split_id}", response_model=GroupOut)
+def get_transaction(
+    split_id: int, caller: Caller = Depends(require("read")), db: Session = Depends(get_db)
+):
+    tx = db.get(Transaction, split_id)
+    if not tx or tx.user_id != caller.user.id:
+        raise HTTPException(404, "transaction not found")
+    return ledger.load_group(db, caller.user.id, tx.group_id)
+
+
+ANNOTATION_FIELDS = {"description", "category_id", "budget_id", "tags", "notes", "reviewed"}
+LEDGER_FIELDS = {"date", "amount", "source_id", "destination_id", "pending"}
+
+
+def _set_field(tx: Transaction, field: str, value: Any, caller: Caller) -> bool:
+    """Set an annotation field honouring locks. Returns True if changed."""
+    prov = dict(tx.provenance or {})
+    lock = prov.get(field, {})
+    if lock.get("locked") and not caller.is_user:
+        raise HTTPException(409, f"{field} was set by the owner and is locked")
+    current = [t.name for t in tx.tags] if field == "tags" else getattr(tx, field)
+    if field == "tags":
+        if sorted(current) == sorted(value):
+            return False
+    elif current == value:
+        return False
+    if field != "tags":
+        setattr(tx, field, value)
+    prov[field] = {"by": "user" if caller.is_user else caller.actor, "locked": caller.is_user}
+    tx.provenance = prov
+    return True
+
+
+@router.patch("/transactions/{split_id}", response_model=GroupOut)
+def update_transaction(
+    split_id: int,
+    body: SplitUpdate,
+    caller: Caller = Depends(require("write:annotations")),
+    db: Session = Depends(get_db),
+):
+    tx = db.scalar(select(Transaction).where(Transaction.id == split_id).options(*_SPLIT_LOAD))
+    if not tx or tx.user_id != caller.user.id:
+        raise HTTPException(404, "transaction not found")
+    data = body.model_dump(exclude_unset=True)
+    if (set(data) & LEDGER_FIELDS or "source_name" in data or "destination_name" in data) and (
+        not caller.allows("write:transactions")
+    ):
+        raise HTTPException(403, "changing amount, date or accounts needs write:transactions")
+    before = audit.jsonable(
+        {
+            k: ([t.name for t in tx.tags] if k == "tags" else getattr(tx, k, None))
+            for k in data
+            if k
+            not in ("unlock", "category_name", "clear_category", "source_name", "destination_name")
+        }
+    )
+    try:
+        for f in data.get("unlock") or []:
+            if caller.is_user and f in (tx.provenance or {}):
+                prov = dict(tx.provenance)
+                prov[f] = {**prov[f], "locked": False}
+                tx.provenance = prov
+        if data.get("category_name"):
+            data["category_id"] = ledger.get_or_create_category(
+                db, caller.user.id, data["category_name"]
+            ).id
+        if data.get("clear_category"):
+            data["category_id"] = None
+        if data.get("category_id") is not None:
+            cat = db.get(Category, data["category_id"])
+            if not cat or cat.user_id != caller.user.id:
+                raise LedgerError("category not found")
+        for f in ("description", "notes", "reviewed"):
+            if data.get(f) is not None:
+                _set_field(tx, f, data[f], caller)
+        for f in ("category_id", "budget_id"):
+            if f in data:
+                _set_field(tx, f, data[f], caller)
+        if data.get("tags") is not None and _set_field(tx, "tags", data["tags"], caller):
+            tx.tags = ledger.get_or_create_tags(db, caller.user.id, data["tags"])
+        # Ledger fields (owner or write:transactions only).
+        for f in ("date", "amount", "pending"):
+            if data.get(f) is not None:
+                setattr(tx, f, data[f])
+        if any(
+            k in data for k in ("source_id", "destination_id", "source_name", "destination_name")
+        ):
+            src = (
+                ledger.get_account(db, caller.user.id, data["source_id"])
+                if data.get("source_id")
+                else ledger.get_or_create_counterparty(
+                    db, caller.user.id, AccountType.REVENUE, data["source_name"]
+                )
+                if data.get("source_name")
+                else tx.source
+            )
+            dst = (
+                ledger.get_account(db, caller.user.id, data["destination_id"])
+                if data.get("destination_id")
+                else ledger.get_or_create_counterparty(
+                    db, caller.user.id, AccountType.EXPENSE, data["destination_name"]
+                )
+                if data.get("destination_name")
+                else tx.destination
+            )
+            tx.type = ledger.infer_type(src, dst)
+            tx.source, tx.destination = src, dst
+    except LedgerError as e:
+        raise _422(e) from e
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="update",
+        object_type="transaction",
+        object_id=tx.id,
+        before=before,
+        after=audit.jsonable({k: v for k, v in data.items() if k != "unlock"}),
+    )
+    db.commit()
+    if caller.is_user and data.get("category_id"):
+        from tallied.automation.memory import remember_category
+
+        remember_category(db, tx)
+        db.commit()
+    return ledger.load_group(db, caller.user.id, tx.group_id)
+
+
+@router.delete("/transactions/{split_id}", status_code=204)
+def delete_transaction(
+    split_id: int,
+    caller: Caller = Depends(require("write:transactions")),
+    db: Session = Depends(get_db),
+):
+    """Deletes the whole transaction group the split belongs to."""
+    tx = db.get(Transaction, split_id)
+    if not tx or tx.user_id != caller.user.id:
+        raise HTTPException(404, "transaction not found")
+    group = db.get(TransactionGroup, tx.group_id)
+    snapshot = GroupOut.model_validate(ledger.load_group(db, caller.user.id, tx.group_id))
+    db.delete(group)
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="delete",
+        object_type="transaction_group",
+        object_id=tx.group_id,
+        before=snapshot.model_dump(mode="json"),
+    )
+    db.commit()
+
+
+@router.post("/transactions/bulk", response_model=list[SplitOut])
+def bulk_update(
+    body: BulkUpdate,
+    caller: Caller = Depends(require("write:annotations")),
+    db: Session = Depends(get_db),
+):
+    txs = db.scalars(
+        select(Transaction)
+        .where(Transaction.user_id == caller.user.id, Transaction.id.in_(body.ids))
+        .options(*_SPLIT_LOAD)
+    ).all()
+    category_id = body.category_id
+    if body.category_name:
+        category_id = ledger.get_or_create_category(db, caller.user.id, body.category_name).id
+    add = ledger.get_or_create_tags(db, caller.user.id, body.add_tags)
+    remove = {t.lower() for t in body.remove_tags}
+    skipped = 0
+    for tx in txs:
+        try:
+            if category_id is not None:
+                _set_field(tx, "category_id", category_id, caller)
+            if body.budget_id is not None:
+                _set_field(tx, "budget_id", body.budget_id, caller)
+            if body.reviewed is not None:
+                _set_field(tx, "reviewed", body.reviewed, caller)
+            if add or remove:
+                names = [t.name for t in tx.tags if t.name.lower() not in remove]
+                names += [t.name for t in add if t.name not in names]
+                if _set_field(tx, "tags", names, caller):
+                    tx.tags = [t for t in tx.tags if t.name.lower() not in remove] + [
+                        t for t in add if t not in tx.tags
+                    ]
+        except HTTPException:
+            skipped += 1
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="bulk_update",
+        object_type="transaction",
+        object_id=None,
+        after={**body.model_dump(mode="json"), "skipped_locked": skipped},
+    )
+    db.commit()
+    return txs

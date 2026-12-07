@@ -1,0 +1,86 @@
+"""Common model every importer produces: statements with entries.
+
+Amounts are signed from the perspective of *your* account: negative = money out.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import asdict, dataclass, field
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+
+@dataclass
+class Entry:
+    booking_date: date
+    amount: Decimal
+    currency: str = "EUR"
+    value_date: date | None = None
+    counterparty_name: str | None = None
+    counterparty_iban: str | None = None
+    counterparty_bic: str | None = None
+    purpose: str = ""
+    booking_text: str | None = None
+    end_to_end_id: str | None = None
+    mandate_id: str | None = None
+    creditor_id: str | None = None
+    bank_reference: str | None = None
+    pending: bool = False
+    category_hint: str | None = None
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    def to_json(self) -> dict[str, Any]:
+        d = asdict(self)
+        for k, v in d.items():
+            if isinstance(v, Decimal | date):
+                d[k] = str(v) if isinstance(v, Decimal) else v.isoformat()
+        return d
+
+    def fingerprint(self) -> str:
+        """Stable identity of a booking, used to recognise it in overlapping imports."""
+        purpose = re.sub(r"\s+", " ", (self.purpose or "").lower()).strip()[:140]
+        parts = [
+            self.booking_date.isoformat(),
+            f"{Decimal(self.amount):.2f}",
+            (self.counterparty_iban or "").replace(" ", "").upper(),
+            purpose,
+            self.end_to_end_id if self.end_to_end_id not in (None, "", "NOTPROVIDED") else "",
+        ]
+        # A pending booking and its later booked version are different records: the booked
+        # one must get through deduplication so it can replace the pending one.
+        if self.pending:
+            parts.append("pending")
+        return "|".join(parts)
+
+
+@dataclass
+class Statement:
+    entries: list[Entry]
+    account_iban: str | None = None
+    account_number: str | None = None
+    currency: str | None = None
+    opening_balance: Decimal | None = None
+    closing_balance: Decimal | None = None
+    closing_date: date | None = None
+
+
+def content_hashes(account_key: str, entries: list[Entry]) -> list[str]:
+    """Hash per entry; identical bookings within one statement get an occurrence counter,
+    so two equal coffees on the same day stay two transactions, and re-importing the same
+    statement produces the same hashes again."""
+    seen: dict[str, int] = {}
+    out = []
+    for e in entries:
+        fp = e.fingerprint()
+        n = seen.get(fp, 0)
+        seen[fp] = n + 1
+        out.append(hashlib.sha256(json.dumps([account_key, fp, n]).encode()).hexdigest())
+    return out
+
+
+class ImportErrorMessage(ValueError):
+    """A problem with the file the user should see."""

@@ -1,0 +1,107 @@
+from decimal import Decimal
+from pathlib import Path
+
+from tallied.importers.camt import parse_camt
+from tallied.importers.csv_import import parse_csv, sniff
+from tallied.importers.mt940_import import parse_mt940
+
+DATA = Path(__file__).parent / "data"
+
+
+def test_parse_camt():
+    [st] = parse_camt((DATA / "camt052.xml").read_bytes())
+    assert st.account_iban == "DE89370400440532013000"
+    assert len(st.entries) == 4
+    salary, stream, groc, fuel = st.entries
+    assert salary.amount == Decimal("2500.00")
+    assert salary.counterparty_name == "Example Employer GmbH"
+    assert stream.amount == Decimal("-12.99")
+    assert stream.mandate_id == "MANDATE-STREAM-1"
+    assert stream.creditor_id == "NL00ZZZ999999990000"
+    assert fuel.pending is True and not groc.pending
+
+
+def test_parse_mt940():
+    st = parse_mt940((DATA / "statement.sta").read_bytes())
+    assert len(st.entries) == 2
+    gym, refund = st.entries
+    assert gym.amount == Decimal("-45.00")
+    assert gym.counterparty_name == "Pulse Gym"
+    assert gym.mandate_id == "GYM-0042"
+    assert refund.amount == Decimal("120.00")
+
+
+def test_sniff_and_parse_csv():
+    data = (DATA / "export.csv").read_bytes()
+    s = sniff(data)
+    cfg = s["config"]
+    assert cfg["delimiter"] == ";"
+    assert cfg["skip_rows"] == 3
+    assert cfg["decimal"] == ","
+    assert {"date", "amount"} <= set(cfg["columns"])
+    entries, errors = parse_csv(data, cfg)
+    assert not errors
+    assert [e.amount for e in entries] == [
+        Decimal("2500.00"),
+        Decimal("-12.99"),
+        Decimal("-63.20"),
+        Decimal("-200.00"),
+    ]
+    assert entries[1].counterparty_name == "Streamflix Europe B.V."
+
+
+def _upload(client, name, account_id=None, path="/api/imports", **form):
+    data = (DATA / name).read_bytes()
+    if account_id is not None:
+        form["account_id"] = str(account_id)
+    return client.post(path, files={"file": (name, data)}, data=form)
+
+
+def test_detect(client, checking):
+    r = _upload(client, "camt052.xml", path="/api/imports/detect")
+    body = r.json()
+    assert body["format"] == "camt"
+    assert body["account_id"] == checking["id"]
+    assert body["count"] == 4
+    r = _upload(client, "export.csv", path="/api/imports/detect")
+    assert r.json()["format"] == "csv" and r.json()["count"] == 4
+    assert _upload(client, "statement.sta", path="/api/imports/detect").json()["format"] == "mt940"
+
+
+def test_import_dedupes_and_undoes(client, checking):
+    r = _upload(client, "camt052.xml", checking["id"])
+    assert r.status_code == 200, r.text
+    assert r.json()["created"] == 4
+    again = _upload(client, "camt052.xml", checking["id"]).json()
+    assert again["created"] == 0 and again["duplicates"] == 4
+    page = client.get("/api/transactions", params={"q": "is:pending"}).json()
+    assert page["total"] == 1
+    batch_id = r.json()["batch_id"]
+    assert client.delete(f"/api/imports/{batch_id}").json()["deleted"] == 4
+    assert client.get("/api/transactions").json()["total"] == 0
+
+
+def test_import_rejects_wrong_account(client, checking, savings):
+    r = _upload(client, "camt052.xml", savings["id"])
+    assert r.status_code == 409
+
+
+def test_csv_transfer_to_own_account(client, checking, savings):
+    r = _upload(client, "export.csv", checking["id"])
+    assert r.json()["created"] == 4
+    page = client.get("/api/transactions", params={"q": "type:transfer"}).json()
+    assert page["total"] == 1
+    assert page["items"][0]["destination"]["id"] == savings["id"]
+
+
+def test_pending_replaced_by_booked(client, checking):
+    _upload(client, "camt052.xml", checking["id"])
+    booked = (DATA / "camt052.xml").read_text().replace("<Cd>PDNG</Cd>", "<Cd>BOOK</Cd>")
+    r = client.post(
+        "/api/imports",
+        files={"file": ("b.xml", booked.encode())},
+        data={"account_id": str(checking["id"])},
+    )
+    assert r.json()["pending_replaced"] == 1
+    assert client.get("/api/transactions", params={"q": "is:pending"}).json()["total"] == 0
+    assert client.get("/api/transactions").json()["total"] == 4

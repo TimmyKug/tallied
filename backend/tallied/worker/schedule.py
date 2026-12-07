@@ -1,0 +1,48 @@
+"""Periodic work, checked once a minute by the worker: enqueue what's due."""
+
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+
+from tallied.config import get_settings
+from tallied.db import get_sessionmaker
+from tallied.db.models import BankConnection, User
+from tallied.worker.queue import enqueue
+
+
+def tick() -> None:
+    settings = get_settings()
+    now = datetime.now(UTC)
+    with get_sessionmaker()() as db:
+        if settings.fints_product_id:
+            interval = timedelta(minutes=settings.fints_sync_interval_minutes)
+            for conn in db.scalars(
+                select(BankConnection).where(
+                    BankConnection.enabled.is_(True), BankConnection.status.in_(("ok", "error"))
+                )
+            ):
+                if conn.last_sync_at is None or now - conn.last_sync_at >= interval:
+                    enqueue(
+                        db,
+                        "fints_sync",
+                        {"connection_id": conn.id},
+                        unique_key=f"fints_sync:{conn.id}",
+                    )
+        day = now.strftime("%Y-%m-%d")
+        for user_id in db.scalars(select(User.id)):
+            enqueue(
+                db,
+                "daily_checks",
+                {"user_id": user_id},
+                unique_key=f"daily:{user_id}:{day}",
+                once=True,
+            )
+            enqueue(
+                db,
+                "detect_subscriptions",
+                {"user_id": user_id},
+                unique_key=f"subs:{user_id}:{day}",
+                once=True,
+            )
+        enqueue(db, "cleanup", unique_key=f"cleanup:{day}", once=True)
+        db.commit()

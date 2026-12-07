@@ -1,0 +1,72 @@
+from tests.conftest import PASSWORD
+
+
+def test_status_and_signup_once(anon):
+    assert anon.get("/api/auth/status").json()["signup_open"] is True
+    r = anon.post("/api/auth/signup", json={"email": "a@example.org", "password": PASSWORD})
+    assert r.status_code == 201
+    assert anon.get("/api/auth/me").json()["email"] == "a@example.org"
+    r = anon.post("/api/auth/signup", json={"email": "b@example.org", "password": PASSWORD})
+    assert r.status_code == 403
+
+
+def test_signup_seeds_categories(client):
+    cats = client.get("/api/categories").json()
+    assert len(cats) > 20
+    assert any(c["name"] == "Groceries" for c in cats)
+
+
+def test_login_logout(client):
+    client.post("/api/auth/logout")
+    assert client.get("/api/auth/me").status_code == 401
+    bad = client.post("/api/auth/login", json={"email": "owner@example.org", "password": "nope"})
+    assert bad.status_code == 401
+    ok = client.post("/api/auth/login", json={"email": "owner@example.org", "password": PASSWORD})
+    assert ok.status_code == 200
+    assert client.get("/api/auth/me").status_code == 200
+
+
+def test_token_scopes(client, token_client, checking):
+    reader = token_client("read")
+    assert reader.get("/api/accounts").status_code == 200
+    assert reader.post("/api/accounts", json={"name": "X"}).status_code == 403
+    assert reader.get("/api/auth/tokens").status_code == 403  # tokens can't manage tokens
+
+    annotator = token_client("read", "write:annotations")
+    r = client.post(
+        "/api/transactions",
+        json={
+            "splits": [
+                {
+                    "date": "2026-03-01",
+                    "amount": "5.00",
+                    "source_id": checking["id"],
+                    "destination_name": "Bakery",
+                }
+            ]
+        },
+    )
+    split = r.json()["splits"][0]
+    # Annotations are allowed, ledger fields are not.
+    cat = next(c for c in client.get("/api/categories").json() if c["name"] == "Groceries")
+    assert (
+        annotator.patch(
+            f"/api/transactions/{split['id']}", json={"category_id": cat["id"]}
+        ).status_code
+        == 200
+    )
+    assert (
+        annotator.patch(f"/api/transactions/{split['id']}", json={"amount": "6.00"}).status_code
+        == 403
+    )
+
+
+def test_unknown_scope_rejected(client):
+    r = client.post("/api/auth/tokens", json={"name": "x", "scopes": ["root"]})
+    assert r.status_code == 422
+
+
+def test_meta_is_public(anon):
+    m = anon.get("/api/meta").json()
+    assert m["fints_enabled"] is False
+    assert "read" in m["scopes"]

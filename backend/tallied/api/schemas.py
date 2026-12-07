@@ -1,0 +1,496 @@
+"""Request/response models. Money is a Decimal, serialized as a string in JSON."""
+
+from __future__ import annotations
+
+import datetime as dt
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from tallied.db.models import AccountRole, AccountType, SubscriptionStatus, TransactionType
+
+
+class Orm(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- auth ------------------------------------------------------------------------------------
+
+
+class SignupIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=10, max_length=200)
+    name: str = ""
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class UserOut(Orm):
+    id: int
+    email: str
+    name: str
+    is_admin: bool
+    locale: str
+    timezone: str
+    currency: str
+    settings: dict[str, Any]
+
+
+class UserUpdate(BaseModel):
+    name: str | None = None
+    locale: str | None = None
+    timezone: str | None = None
+    currency: str | None = Field(None, min_length=3, max_length=3)
+    settings: dict[str, Any] | None = None
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=10, max_length=200)
+
+
+class TokenIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    scopes: list[str] = Field(default_factory=lambda: ["read"])
+    expires_at: datetime | None = None
+
+
+class TokenOut(Orm):
+    id: int
+    name: str
+    prefix: str
+    scopes: list[str]
+    created_at: datetime
+    last_used_at: datetime | None
+    expires_at: datetime | None
+
+
+class TokenCreated(TokenOut):
+    token: str
+
+
+# --- accounts --------------------------------------------------------------------------------
+
+
+class AccountIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    type: AccountType = AccountType.ASSET
+    role: AccountRole | None = None
+    iban: str | None = None
+    bic: str | None = None
+    currency: str = Field("EUR", min_length=3, max_length=3)
+    opening_balance: Decimal = Decimal(0)
+    opening_date: date | None = None
+    group: str | None = None
+    color: str | None = None
+    icon: str | None = None
+    notes: str = ""
+    include_in_net_worth: bool = True
+
+
+class AccountUpdate(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=200)
+    role: AccountRole | None = None
+    iban: str | None = None
+    bic: str | None = None
+    opening_balance: Decimal | None = None
+    opening_date: date | None = None
+    active: bool | None = None
+    group: str | None = None
+    color: str | None = None
+    icon: str | None = None
+    notes: str | None = None
+    include_in_net_worth: bool | None = None
+    default_category_id: int | None = None
+    aliases: list[str] | None = None
+
+
+class AccountOut(Orm):
+    id: int
+    name: str
+    type: AccountType
+    role: AccountRole | None
+    iban: str | None
+    bic: str | None
+    currency: str
+    opening_balance: Decimal
+    opening_date: date | None
+    active: bool
+    include_in_net_worth: bool
+    group: str | None
+    color: str | None
+    icon: str | None
+    notes: str
+    default_category_id: int | None
+    aliases: list[str]
+    balance: Decimal | None = None
+
+
+class AccountRef(Orm):
+    id: int
+    name: str
+    type: AccountType
+    iban: str | None = None
+
+
+# --- categories, tags ------------------------------------------------------------------------
+
+
+class CategoryIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    parent_id: int | None = None
+    color: str | None = None
+    icon: str | None = None
+    kind: str = "expense"
+
+
+class CategoryUpdate(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=100)
+    parent_id: int | None = None
+    color: str | None = None
+    icon: str | None = None
+    kind: str | None = None
+
+
+class CategoryOut(Orm):
+    id: int
+    name: str
+    parent_id: int | None
+    color: str | None
+    icon: str | None
+    kind: str
+
+
+class CategoryRef(Orm):
+    id: int
+    name: str
+    color: str | None = None
+    icon: str | None = None
+
+
+class TagIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    color: str | None = None
+
+
+class TagOut(Orm):
+    id: int
+    name: str
+    color: str | None
+
+
+# --- transactions ----------------------------------------------------------------------------
+
+
+class SplitIn(BaseModel):
+    date: dt.date
+    amount: Decimal = Field(gt=0)
+    description: str = ""
+    source_id: int | None = None
+    destination_id: int | None = None
+    source_name: str | None = None
+    destination_name: str | None = None
+    category_id: int | None = None
+    category_name: str | None = None
+    budget_id: int | None = None
+    tags: list[str] = Field(default_factory=list)
+    notes: str = ""
+    foreign_amount: Decimal | None = None
+    foreign_currency: str | None = None
+    value_date: date | None = None
+    pending: bool = False
+
+
+class GroupIn(BaseModel):
+    title: str | None = None
+    splits: list[SplitIn] = Field(min_length=1)
+
+
+class SplitUpdate(BaseModel):
+    """Partial update of one split. Amount/date/accounts need write:transactions."""
+
+    date: dt.date | None = None
+    amount: Decimal | None = Field(None, gt=0)
+    description: str | None = None
+    source_id: int | None = None
+    destination_id: int | None = None
+    destination_name: str | None = None
+    source_name: str | None = None
+    category_id: int | None = None
+    category_name: str | None = None
+    clear_category: bool = False
+    budget_id: int | None = None
+    tags: list[str] | None = None
+    notes: str | None = None
+    reviewed: bool | None = None
+    pending: bool | None = None
+    unlock: list[str] | None = None
+
+
+class SplitOut(Orm):
+    id: int
+    group_id: int
+    order: int
+    type: TransactionType
+    date: dt.date
+    value_date: date | None
+    amount: Decimal
+    currency: str
+    foreign_amount: Decimal | None
+    foreign_currency: str | None
+    source: AccountRef
+    destination: AccountRef
+    description: str
+    notes: str
+    category_id: int | None
+    category: CategoryRef | None = None
+    budget_id: int | None
+    subscription_id: int | None
+    tags: list[TagOut]
+    pending: bool
+    reviewed: bool
+    counterparty_name: str | None
+    counterparty_iban: str | None
+    end_to_end_id: str | None
+    mandate_id: str | None
+    creditor_id: str | None
+    provenance: dict[str, Any]
+    extra: dict[str, Any]
+    created_at: datetime
+
+
+class GroupOut(Orm):
+    id: int
+    title: str | None
+    created_by: str
+    created_at: datetime
+    splits: list[SplitOut]
+
+
+class TransactionPage(BaseModel):
+    items: list[SplitOut]
+    total: int
+    sum_in: Decimal
+    sum_out: Decimal
+
+
+class BulkUpdate(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=5000)
+    category_id: int | None = None
+    category_name: str | None = None
+    add_tags: list[str] = Field(default_factory=list)
+    remove_tags: list[str] = Field(default_factory=list)
+    reviewed: bool | None = None
+    budget_id: int | None = None
+
+
+# --- budgets, subscriptions, piggy banks -----------------------------------------------------
+
+
+class BudgetIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    period: str = Field("month", pattern="^(week|month|quarter|year)$")
+    amount: Decimal = Field(gt=0)
+    auto_budget: str = Field("reset", pattern="^(reset|rollover|none)$")
+    category_ids: list[int] = Field(default_factory=list)
+    color: str | None = None
+    active: bool = True
+
+
+class BudgetOut(Orm):
+    id: int
+    name: str
+    period: str
+    amount: Decimal
+    currency: str
+    auto_budget: str
+    category_ids: list[int]
+    color: str | None
+    active: bool
+
+
+class BudgetStatus(BaseModel):
+    budget: BudgetOut
+    period_start: date
+    period_end: date
+    available: Decimal
+    spent: Decimal
+    remaining: Decimal
+    percent: float
+    per_day_left: Decimal | None
+
+
+class SubscriptionIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    interval: str = Field("month", pattern="^(week|month|quarter|halfyear|year)$")
+    amount_min: Decimal
+    amount_max: Decimal
+    next_date: date | None = None
+    counterparty_id: int | None = None
+    category_id: int | None = None
+    notice_period_days: int | None = None
+    contract_end: date | None = None
+    notes: str = ""
+    status: SubscriptionStatus = SubscriptionStatus.ACTIVE
+
+
+class SubscriptionUpdate(BaseModel):
+    name: str | None = None
+    interval: str | None = Field(None, pattern="^(week|month|quarter|halfyear|year)$")
+    amount_min: Decimal | None = None
+    amount_max: Decimal | None = None
+    next_date: date | None = None
+    category_id: int | None = None
+    notice_period_days: int | None = None
+    contract_end: date | None = None
+    notes: str | None = None
+    status: SubscriptionStatus | None = None
+
+
+class SubscriptionOut(Orm):
+    id: int
+    name: str
+    status: SubscriptionStatus
+    counterparty_id: int | None
+    creditor_id: str | None
+    mandate_id: str | None
+    interval: str
+    amount_min: Decimal
+    amount_max: Decimal
+    currency: str
+    last_date: date | None
+    next_date: date | None
+    category_id: int | None
+    notice_period_days: int | None
+    contract_end: date | None
+    notes: str
+    evidence: dict[str, Any]
+    monthly_cost: Decimal | None = None
+    cancellation_deadline: date | None = None
+
+
+class PiggyBankIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    target_amount: Decimal = Field(gt=0)
+    saved_amount: Decimal = Decimal(0)
+    target_date: date | None = None
+    account_id: int | None = None
+    color: str | None = None
+    icon: str | None = None
+
+
+class PiggyBankUpdate(BaseModel):
+    name: str | None = None
+    target_amount: Decimal | None = Field(None, gt=0)
+    saved_amount: Decimal | None = None
+    target_date: date | None = None
+    account_id: int | None = None
+    color: str | None = None
+    icon: str | None = None
+
+
+class PiggyBankOut(Orm):
+    id: int
+    name: str
+    target_amount: Decimal
+    saved_amount: Decimal
+    target_date: date | None
+    account_id: int | None
+    color: str | None
+    icon: str | None
+    monthly_needed: Decimal | None = None
+
+
+# --- rules -----------------------------------------------------------------------------------
+
+
+class RuleIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    group: str = "Default"
+    order: int = 0
+    active: bool = True
+    strict: bool = True
+    stop_processing: bool = False
+    triggers: list[dict[str, Any]] = Field(min_length=1)
+    actions: list[dict[str, Any]] = Field(min_length=1)
+
+
+class RuleOut(Orm):
+    id: int
+    name: str
+    group: str
+    order: int
+    active: bool
+    strict: bool
+    stop_processing: bool
+    triggers: list[dict[str, Any]]
+    actions: list[dict[str, Any]]
+    created_by: str
+    hits: int
+
+
+class RuleApply(BaseModel):
+    query: str = ""
+    dry_run: bool = True
+
+
+class RuleChange(BaseModel):
+    transaction_id: int
+    description: str
+    date: dt.date
+    amount: Decimal
+    changes: dict[str, Any]
+
+
+# --- misc ------------------------------------------------------------------------------------
+
+
+class EventOut(Orm):
+    id: int
+    type: str
+    title: str
+    body: str
+    data: dict[str, Any]
+    link: str | None
+    created_at: datetime
+    read_at: datetime | None
+
+
+class ChannelIn(BaseModel):
+    kind: str = Field(pattern="^(ntfy|webhook)$")
+    name: str = Field(min_length=1, max_length=100)
+    config: dict[str, Any]
+    events: list[str] = Field(default_factory=list)
+    enabled: bool = True
+
+    @field_validator("config")
+    @classmethod
+    def _url(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if not str(v.get("url", "")).startswith(("http://", "https://")):
+            raise ValueError("config.url must be an http(s) URL")
+        return v
+
+
+class ChannelOut(Orm):
+    id: int
+    kind: str
+    name: str
+    config: dict[str, Any]
+    events: list[str]
+    enabled: bool
+
+
+class AuditOut(Orm):
+    id: int
+    actor: str
+    action: str
+    object_type: str
+    object_id: int | None
+    before: dict[str, Any] | None
+    after: dict[str, Any] | None
+    created_at: datetime

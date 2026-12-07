@@ -1,0 +1,342 @@
+"""CSV import with auto-detection and saved column mappings.
+
+German bank exports usually have a preamble (account info, balance lines) before the
+header, `;` as delimiter, `1.234,56` amounts, `dd.mm.yyyy` dates and cp1252 encoding.
+`sniff()` figures all of that out and guesses which column is which; the UI shows the
+guess and lets the user correct it, then saves the mapping as a profile.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import re
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from tallied.importers.base import Entry, ImportErrorMessage
+
+FIELDS = (
+    "date",
+    "value_date",
+    "amount",
+    "debit",
+    "credit",
+    "currency",
+    "counterparty",
+    "iban",
+    "bic",
+    "description",
+    "booking_text",
+    "end_to_end_id",
+    "mandate_id",
+    "creditor_id",
+    "reference",
+    "category",
+    "direction",
+)
+
+# Header keywords (lowercase, without punctuation) → field. First match wins.
+HEADER_HINTS: list[tuple[str, tuple[str, ...]]] = [
+    ("value_date", ("valuta", "wertstellung", "value date", "valutadatum")),
+    (
+        "date",
+        (
+            "buchungstag",
+            "buchungsdatum",
+            "buchung",
+            "datum",
+            "date",
+            "booking date",
+            "transaction date",
+            "started date",
+            "completed date",
+        ),
+    ),
+    ("debit", ("soll", "debit", "ausgang", "lastschrift betrag", "money out", "paid out")),
+    ("credit", ("haben", "credit", "eingang", "money in", "paid in")),
+    ("amount", ("betrag", "umsatz", "amount", "betrag eur", "betrag (€)", "value")),
+    ("currency", ("währung", "waehrung", "currency", "whrg")),
+    (
+        "iban",
+        (
+            "iban",
+            "kontonummer/iban",
+            "konto",
+            "account number",
+            "iban zahlungsbeteiligter",
+            "iban auftraggeber",
+            "gegenkonto",
+        ),
+    ),
+    ("bic", ("bic", "bic (swift-code)", "swift")),
+    (
+        "counterparty",
+        (
+            "beguenstigter/zahlungspflichtiger",
+            "begünstigter/zahlungspflichtiger",
+            "zahlungsempfänger",
+            "empfänger",
+            "auftraggeber",
+            "name zahlungsbeteiligter",
+            "auftraggeber/empfänger",
+            "auftraggeber / begünstigter",
+            "payee",
+            "name",
+            "counterparty",
+            "merchant",
+            "beschreibung",
+        ),
+    ),
+    (
+        "description",
+        (
+            "verwendungszweck",
+            "buchungsdetails",
+            "purpose",
+            "reference",
+            "description",
+            "memo",
+            "notes",
+            "zweck",
+        ),
+    ),
+    ("booking_text", ("buchungstext", "umsatzart", "transaktionstyp", "type", "vorgang")),
+    ("end_to_end_id", ("end-to-end-referenz", "end-to-end-id", "eref", "kundenreferenz")),
+    ("mandate_id", ("mandatsreferenz", "mandate reference", "mref")),
+    ("creditor_id", ("gläubiger-id", "glaeubiger id", "gläubiger id", "creditor id", "cred")),
+    ("category", ("kategorie", "category", "hauptkategorie")),
+]
+
+DATE_FORMATS = (
+    "%d.%m.%Y",
+    "%d.%m.%y",
+    "%Y-%m-%d",
+    "%d/%m/%Y",
+    "%m/%d/%Y",
+    "%Y/%m/%d",
+    "%d-%m-%Y",
+    "%Y-%m-%d %H:%M:%S",
+    "%d.%m.%Y %H:%M",
+)
+
+
+@dataclass
+class CsvConfig:
+    delimiter: str = ";"
+    encoding: str = "utf-8"
+    skip_rows: int = 0
+    decimal: str = ","
+    date_format: str = "%d.%m.%Y"
+    # field name → column index (description may combine several columns).
+    columns: dict[str, int] = field(default_factory=dict)
+    description_columns: list[int] = field(default_factory=list)
+    invert_amount: bool = False
+    # For files with a separate direction column ("S"/"H", "Debit"/"Credit").
+    debit_markers: list[str] = field(default_factory=lambda: ["s", "soll", "debit", "d", "-"])
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> CsvConfig:
+        known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
+        cfg = cls(**known)
+        cfg.columns = {k: int(v) for k, v in cfg.columns.items() if v is not None and v != ""}
+        return cfg
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def decode(data: bytes, encoding: str | None = None) -> tuple[str, str]:
+    if data.startswith(b"\xef\xbb\xbf"):
+        return data[3:].decode("utf-8"), "utf-8"
+    for enc in ([encoding] if encoding else []) + ["utf-8", "cp1252", "latin-1"]:
+        try:
+            return data.decode(enc), enc
+        except (UnicodeDecodeError, LookupError):
+            continue
+    raise ImportErrorMessage("could not decode the file")
+
+
+def _norm_header(h: str) -> str:
+    return re.sub(r"\s+", " ", h.strip().strip('"').lower())
+
+
+def _guess_columns(header: list[str]) -> tuple[dict[str, int], list[int]]:
+    cols: dict[str, int] = {}
+    names = [_norm_header(h) for h in header]
+    for fld, hints in HEADER_HINTS:
+        for i, name in enumerate(names):
+            if i in cols.values() or fld in cols:
+                continue
+            if any(name == h for h in hints) or any(
+                h in name for h in hints if len(h) > 4 and fld not in ("amount", "date")
+            ):
+                cols[fld] = i
+                break
+    # Second pass for loose "contains" matches on date/amount.
+    for fld in ("date", "amount"):
+        if fld not in cols:
+            for i, name in enumerate(names):
+                if i not in cols.values() and any(h in name for h in dict(HEADER_HINTS)[fld]):
+                    cols[fld] = i
+                    break
+    desc = [cols["description"]] if "description" in cols else []
+    return cols, desc
+
+
+def _parse_decimal(raw: str, decimal_sep: str) -> Decimal:
+    s = raw.strip().replace(" ", "").replace(" ", "").replace("€", "").replace("EUR", "")
+    s = s.replace("+", "")
+    neg = s.startswith("(") and s.endswith(")")
+    s = s.strip("()")
+    if decimal_sep == ",":
+        s = s.replace(".", "").replace(",", ".")
+    else:
+        s = s.replace(",", "")
+    if s.endswith("-"):
+        s, neg = s[:-1], True
+    try:
+        v = Decimal(s)
+    except InvalidOperation as e:
+        raise ValueError(f"not an amount: {raw!r}") from e
+    return -v if neg else v
+
+
+def _parse_date(raw: str, fmt: str) -> date:
+    raw = raw.strip()
+    try:
+        return datetime.strptime(raw, fmt).date()
+    except ValueError:
+        for f in DATE_FORMATS:
+            try:
+                return datetime.strptime(raw, f).date()
+            except ValueError:
+                continue
+    raise ValueError(f"not a date: {raw!r}")
+
+
+def _rows(text: str, delimiter: str) -> list[list[str]]:
+    return list(csv.reader(io.StringIO(text), delimiter=delimiter))
+
+
+def sniff(data: bytes) -> dict[str, Any]:
+    """Guess the config of a CSV file. Returns config, header and sample rows."""
+    text, encoding = decode(data)
+    lines = text.splitlines()
+    sample = "\n".join(lines[:50])
+    counts = {d: sample.count(d) for d in (";", ",", "\t", "|")}
+    delimiter = max(counts, key=lambda d: counts[d])
+    rows = _rows(text, delimiter)
+    if not rows:
+        raise ImportErrorMessage("the file is empty")
+    # Header row: the first row with the modal column count and mostly non-numeric cells.
+    widths = [len(r) for r in rows if len(r) > 1]
+    if not widths:
+        raise ImportErrorMessage("could not find columns in this file")
+    modal = max(set(widths), key=widths.count)
+    skip = 0
+    for i, r in enumerate(rows):
+        if len(r) == modal and sum(1 for c in r if c.strip() and not re.search(r"\d", c)) >= max(
+            2, modal // 2
+        ):
+            skip = i
+            break
+    header = rows[skip]
+    body = [r for r in rows[skip + 1 :] if len(r) == modal and any(c.strip() for c in r)]
+    columns, desc = _guess_columns(header)
+    # Decimal separator and date format from the data.
+    decimal_sep, date_fmt = ",", "%d.%m.%Y"
+    amount_col = columns.get("amount", columns.get("debit", columns.get("credit")))
+    if amount_col is not None:
+        vals = [r[amount_col] for r in body[:30] if r[amount_col].strip()]
+        if vals and all(re.search(r"\.\d{2}$", v.strip().rstrip("-")) for v in vals):
+            decimal_sep = "."
+    if "date" in columns:
+        vals = [r[columns["date"]].strip() for r in body[:30] if r[columns["date"]].strip()]
+        for fmt in DATE_FORMATS:
+            try:
+                for v in vals:
+                    datetime.strptime(v, fmt)
+                date_fmt = fmt
+                break
+            except ValueError:
+                continue
+    cfg = CsvConfig(
+        delimiter=delimiter,
+        encoding=encoding,
+        skip_rows=skip,
+        decimal=decimal_sep,
+        date_format=date_fmt,
+        columns=columns,
+        description_columns=desc,
+    )
+    return {"config": cfg.to_dict(), "header": header, "rows": body[:10], "row_count": len(body)}
+
+
+def parse_csv(data: bytes, config: dict[str, Any]) -> tuple[list[Entry], list[str]]:
+    """Parse with a config. Returns entries and per-row error messages."""
+    cfg = CsvConfig.from_dict(config)
+    if "date" not in cfg.columns:
+        raise ImportErrorMessage("map a date column")
+    if not ({"amount"} & cfg.columns.keys() or {"debit", "credit"} & cfg.columns.keys()):
+        raise ImportErrorMessage("map an amount column (or debit/credit columns)")
+    text, _ = decode(data, cfg.encoding)
+    rows = _rows(text, cfg.delimiter)[cfg.skip_rows + 1 :]
+    entries: list[Entry] = []
+    errors: list[str] = []
+
+    def col(r: list[str], name: str) -> str | None:
+        i = cfg.columns.get(name)
+        if i is None or i >= len(r):
+            return None
+        v = r[i].strip()
+        return v or None
+
+    for n, r in enumerate(rows, start=cfg.skip_rows + 2):
+        if not any(c.strip() for c in r):
+            continue
+        try:
+            booking = _parse_date(col(r, "date") or "", cfg.date_format)
+            if "amount" in cfg.columns:
+                amount = _parse_decimal(col(r, "amount") or "0", cfg.decimal)
+            else:
+                debit = col(r, "debit")
+                credit = col(r, "credit")
+                amount = (_parse_decimal(credit, cfg.decimal) if credit else Decimal(0)) - (
+                    abs(_parse_decimal(debit, cfg.decimal)) if debit else Decimal(0)
+                )
+            direction = (col(r, "direction") or "").lower()
+            if direction and direction in cfg.debit_markers and amount > 0:
+                amount = -amount
+            if cfg.invert_amount:
+                amount = -amount
+            desc_cols = cfg.description_columns or (
+                [cfg.columns["description"]] if "description" in cfg.columns else []
+            )
+            description = " ".join(
+                " ".join(r[i].split()) for i in desc_cols if i < len(r) and r[i].strip()
+            )
+            value_date = col(r, "value_date")
+            entries.append(
+                Entry(
+                    booking_date=booking,
+                    value_date=_parse_date(value_date, cfg.date_format) if value_date else None,
+                    amount=amount,
+                    currency=col(r, "currency") or "EUR",
+                    counterparty_name=col(r, "counterparty"),
+                    counterparty_iban=col(r, "iban"),
+                    counterparty_bic=col(r, "bic"),
+                    purpose=description,
+                    booking_text=col(r, "booking_text"),
+                    end_to_end_id=col(r, "end_to_end_id"),
+                    mandate_id=col(r, "mandate_id"),
+                    creditor_id=col(r, "creditor_id"),
+                    bank_reference=col(r, "reference"),
+                    category_hint=col(r, "category"),
+                )
+            )
+        except ValueError as e:
+            errors.append(f"row {n}: {e}")
+    return entries, errors

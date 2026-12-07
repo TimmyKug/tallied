@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.052.001.08">
+  <BkToCstmrAcctRpt>
+    <GrpHdr><MsgId>TEST-1</MsgId><CreDtTm>2026-03-31T18:00:00</CreDtTm></GrpHdr>
+    <Rpt>
+      <Id>TEST-RPT-1</Id>
+      <Acct><Id><IBAN>DE89370400440532013000</IBAN></Id><Ccy>EUR</Ccy></Acct>
+      <Bal>
+        <Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp>
+        <Amt Ccy="EUR">2412.51</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-03-31</Dt></Dt>
+      </Bal>
+      <Ntry>
+        <Amt Ccy="EUR">2500.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-03-01</Dt></BookgDt><ValDt><Dt>2026-03-01</Dt></ValDt>
+        <AcctSvcrRef>REF-SALARY-0301</AcctSvcrRef>
+        <NtryDtls><TxDtls>
+          <Refs><EndToEndId>SAL-2026-03</EndToEndId></Refs>
+          <RltdPties><Dbtr><Nm>Example Employer GmbH</Nm></Dbtr>
+            <DbtrAcct><Id><IBAN>DE75512108001245126199</IBAN></Id></DbtrAcct></RltdPties>
+          <RmtInf><Ustrd>Gehalt Maerz 2026</Ustrd></RmtInf>
+          <AddtlTxInf>LOHN GEHALT</AddtlTxInf>
+        </TxDtls></NtryDtls>
+      </Ntry>
+      <Ntry>
+        <Amt Ccy="EUR">12.99</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-03-03</Dt></BookgDt><ValDt><Dt>2026-03-03</Dt></ValDt>
+        <AcctSvcrRef>REF-STREAM-0303</AcctSvcrRef>
+        <NtryDtls><TxDtls>
+          <Refs><EndToEndId>NOTPROVIDED</EndToEndId><MndtId>MANDATE-STREAM-1</MndtId></Refs>
+          <RltdPties>
+            <Cdtr><Nm>Streamflix Europe B.V.</Nm><Id><PrvtId><Othr><Id>NL00ZZZ999999990000</Id>
+              <SchmeNm><Prtry>SEPA</Prtry></SchmeNm></Othr></PrvtId></Id></Cdtr>
+            <CdtrAcct><Id><IBAN>NL91ABNA0417164300</IBAN></Id></CdtrAcct></RltdPties>
+          <RmtInf><Ustrd>Streamflix Abo Maerz</Ustrd></RmtInf>
+          <AddtlTxInf>FOLGELASTSCHRIFT</AddtlTxInf>
+        </TxDtls></NtryDtls>
+      </Ntry>
+      <Ntry>
+        <Amt Ccy="EUR">74.50</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-03-14</Dt></BookgDt><ValDt><Dt>2026-03-14</Dt></ValDt>
+        <AcctSvcrRef>REF-GROC-0314</AcctSvcrRef>
+        <NtryDtls><TxDtls>
+          <RltdPties><Cdtr><Nm>Corner Grocer</Nm></Cdtr></RltdPties>
+          <RmtInf><Ustrd>Kartenzahlung Corner Grocer 14.03</Ustrd></RmtInf>
+          <AddtlTxInf>KARTENZAHLUNG</AddtlTxInf>
+        </TxDtls></NtryDtls>
+      </Ntry>
+      <Ntry>
+        <Amt Ccy="EUR">20.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>PDNG</Cd></Sts>
+        <BookgDt><Dt>2026-03-31</Dt></BookgDt>
+        <NtryDtls><TxDtls>
+          <RltdPties><Cdtr><Nm>Fuel Station</Nm></Cdtr></RltdPties>
+          <RmtInf><Ustrd>Vormerkung Fuel Station</Ustrd></RmtInf>
+        </TxDtls></NtryDtls>
+      </Ntry>
+    </Rpt>
+  </BkToCstmrAcctRpt>
+</Document>
