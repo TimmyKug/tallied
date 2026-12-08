@@ -45,6 +45,7 @@ First version.
 - CSV and JSON export; German or English number format.
 - PWA, light and dark theme, command palette.
 - Packaging: Nix package and NixOS module (with a VM test; the services retry instead of
-  staying stopped when a first migration attempt fails), Docker image and compose file.
+  staying stopped when a first migration attempt fails, backing off to hourly retries;
+  notification channel names may contain spaces), Docker image and compose file.
 - Security: CSRF header check, login rate limit, Content-Security-Policy, encrypted bank
   PINs, sign-in through a trusted proxy header (e.g. Tailscale) if wanted.

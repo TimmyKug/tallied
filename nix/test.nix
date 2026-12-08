@@ -27,7 +27,7 @@ flake:
           admin = true;
           name = "Owner";
         };
-        notifications.phone = {
+        notifications."my phone" = {
           user = "owner@example.org";
           url = "http://127.0.0.1:2586/money";
           tokenFile = "/etc/ntfy-token";
@@ -65,7 +65,7 @@ flake:
     # The declared channel, with its token read from a root-only file.
     machine.succeed(
         f"curl -sf {me} localhost:8000/api/channels | jq -e "
-        "'.[0].name == \"phone\" and .[0].config.token == \"tk_test_token\" "
+        "'.[0].name == \"my phone\" and .[0].config.token == \"tk_test_token\" "
         "and .[0].config.priority == 4 and (.[0].events | length) == 2'"
     )
     # Restarting doesn't duplicate anything.

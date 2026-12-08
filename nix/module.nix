@@ -60,6 +60,17 @@ let
   }
   // cfg.environment;
 
+  # systemd credential IDs can't hold spaces etc. (a channel called "my phone" made the unit
+  # fail with "Failed to deserialize: Invalid argument"), so channels get a hashed ID.
+  credName = prefix: name: "${prefix}-${builtins.substring 0 16 (builtins.hashString "sha256" name)}";
+
+  # Retry quickly at first (e.g. while PostgreSQL starts), then back off to hourly, so a
+  # lasting failure doesn't fire an OnFailure alert every few seconds.
+  backoff = {
+    RestartSteps = 10;
+    RestartMaxDelaySec = "1h";
+  };
+
   credentials =
     lib.optional (cfg.secretKeyFile != null) "secret_key:${cfg.secretKeyFile}"
     ++ lib.optional (cfg.fintsProductIdFile != null) "fints_product_id:${cfg.fintsProductIdFile}"
@@ -415,6 +426,7 @@ in
         ExecStart = "${tallied} migrate";
         Restart = "on-failure";
         RestartSec = 5;
+        inherit (backoff) RestartSteps RestartMaxDelaySec;
       };
     };
 
@@ -436,6 +448,7 @@ in
         # Retried until the schema is there (see tallied.service).
         Restart = "on-failure";
         RestartSec = 5;
+        inherit (backoff) RestartSteps RestartMaxDelaySec;
         # Token and secret files are read as root (they usually are root-only secrets) and
         # handed over as credentials.
         LoadCredential =
@@ -443,8 +456,8 @@ in
           ++ lib.flatten (
             lib.mapAttrsToList (
               name: ch:
-              lib.optional (ch.tokenFile != null) "ntfy-${name}:${ch.tokenFile}"
-              ++ lib.optional (ch.secretFile != null) "webhook-${name}:${ch.secretFile}"
+              lib.optional (ch.tokenFile != null) "${credName "ntfy" name}:${ch.tokenFile}"
+              ++ lib.optional (ch.secretFile != null) "${credName "webhook" name}:${ch.secretFile}"
             ) cfg.notifications
           );
         ExecStart = pkgs.writeShellScript "tallied-setup" (
@@ -461,8 +474,8 @@ in
             lib.mapAttrsToList (name: ch: ''
               ${tallied} set-channel ${lib.escapeShellArg ch.user} --name ${lib.escapeShellArg name} \
                 --kind ${ch.kind} --url ${lib.escapeShellArg ch.url} \
-                ${lib.optionalString (ch.tokenFile != null) "--token-file \"$CREDENTIALS_DIRECTORY/ntfy-${name}\""} \
-                ${lib.optionalString (ch.secretFile != null) "--secret-file \"$CREDENTIALS_DIRECTORY/webhook-${name}\""} \
+                ${lib.optionalString (ch.tokenFile != null) "--token-file \"$CREDENTIALS_DIRECTORY/${credName "ntfy" name}\""} \
+                ${lib.optionalString (ch.secretFile != null) "--secret-file \"$CREDENTIALS_DIRECTORY/${credName "webhook" name}\""} \
                 ${lib.optionalString (ch.priority != null) "--priority ${toString ch.priority}"} \
                 --events ${lib.escapeShellArg (lib.concatStringsSep "," ch.events)}
             '') cfg.notifications
@@ -489,6 +502,7 @@ in
         ExecStart = "${tallied} serve --host ${cfg.host} --port ${toString cfg.port}";
         Restart = "on-failure";
         RestartSec = 5;
+        inherit (backoff) RestartSteps RestartMaxDelaySec;
       };
     };
 
@@ -538,6 +552,7 @@ in
         ExecStart = "${tallied} mcp --http --host ${cfg.mcp.host} --port ${toString cfg.mcp.port}";
         Restart = "on-failure";
         RestartSec = 60; # e.g. until the account in mcp.user exists
+        inherit (backoff) RestartSteps RestartMaxDelaySec;
       };
     };
   };
