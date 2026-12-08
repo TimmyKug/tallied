@@ -172,6 +172,10 @@ On NixOS, `services.postgresqlBackup = { enable = true; databases = [ "tallied" 
 Also keep a copy of the secret key: without it, stored bank PINs cannot be decrypted (you
 can re-enter them; nothing else depends on the key).
 
+Each user can also download their own data under **Settings → Your data**: transactions as
+CSV, or everything as JSON (`GET /api/export/tallied.json` with a `read` token, for scripted
+copies). Those exports are for reading and moving elsewhere; restore from the database dump.
+
 ## Upgrading
 
 Migrations run automatically (`tallied-migrate.service`, or `serve --migrate` in Docker).

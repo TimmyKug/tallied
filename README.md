@@ -47,6 +47,7 @@ code path in Tallied can move money.
 - **API and AI assistants**: a REST API with scoped tokens and a built-in
   [MCP server](docs/mcp.md), so an assistant can answer questions about your money and
   categorise for you, but never move money.
+- **Your data stays yours**: export any search as CSV (opens in Excel), or everything as JSON.
 - **Installable** on your phone (PWA), light and dark theme, command palette (<kbd>⌘K</kbd>).
 
 <p align="center">

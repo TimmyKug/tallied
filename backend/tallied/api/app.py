@@ -46,6 +46,7 @@ def create_app() -> FastAPI:
 
     from tallied.api import (
         routes_auth,
+        routes_export,
         routes_imports,
         routes_insights,
         routes_ledger,
@@ -59,6 +60,7 @@ def create_app() -> FastAPI:
         routes_planning,
         routes_insights,
         routes_imports,
+        routes_export,
         routes_system,
     ):
         app.include_router(module.router)

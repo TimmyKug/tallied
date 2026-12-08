@@ -4,6 +4,7 @@ import {
   Bot,
   Building2,
   Copy,
+  Download,
   History,
   KeyRound,
   Plus,
@@ -96,6 +97,13 @@ function Profile() {
           <Field label="New password"><Input type="password" autoComplete="new-password" minLength={10} value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} /></Field>
           <div className="sm:col-span-2"><ErrorNote error={changePw.error} /><Button type="submit" loading={changePw.isPending}>Change password</Button></div>
         </form>
+      </Card>
+      <Card>
+        <CardHeader title="Your data" subtitle="Download everything, any time. Bank PINs and tokens are never included." />
+        <div className="flex flex-wrap gap-2 px-5 pb-5">
+          <Button icon={Download} onClick={() => window.location.assign("/api/export/transactions.csv")}>Transactions (CSV)</Button>
+          <Button icon={Download} onClick={() => window.location.assign("/api/export/tallied.json")}>Everything (JSON)</Button>
+        </div>
       </Card>
       <p className="text-center text-xs text-faint">Tallied {meta?.version} · <a className="hover:underline" href="/api/docs" target="_blank" rel="noreferrer">API docs</a></p>
     </>

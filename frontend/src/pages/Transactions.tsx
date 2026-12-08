@@ -1,5 +1,5 @@
 import { keepPreviousData, useInfiniteQuery, useMutation } from "@tanstack/react-query";
-import { CheckCheck, CircleHelp, Plus, Search, Tag as TagIcon, Tags, X } from "lucide-react";
+import { CheckCheck, CircleHelp, Download, Plus, Search, Tag as TagIcon, Tags, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useToast } from "@/components/toast";
@@ -77,9 +77,18 @@ export default function Transactions() {
         title="Transactions"
         subtitle={first ? `${first.total.toLocaleString()} transactions` : " "}
         actions={
-          <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>
-            Add
-          </Button>
+          <>
+            <Button
+              variant="ghost"
+              icon={Download}
+              aria-label="Export as CSV"
+              title={q ? "Export these transactions as CSV" : "Export all transactions as CSV"}
+              onClick={() => window.location.assign(`/api/export/transactions.csv?q=${encodeURIComponent(q)}`)}
+            />
+            <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>
+              Add
+            </Button>
+          </>
         }
       />
 
