@@ -176,6 +176,30 @@ def cmd_rename_user(args: argparse.Namespace) -> None:
         print(f"renamed {args.old} to {new}")
 
 
+def cmd_set_password(args: argparse.Namespace) -> None:
+    """Set a new password (from TALLIED_NEW_PASSWORD or a prompt) and sign them out."""
+    from sqlalchemy import delete, select
+
+    from tallied.db import get_sessionmaker
+    from tallied.db.models import Session as UserSession
+    from tallied.db.models import User
+    from tallied.security import hash_password
+
+    password = os.environ.get("TALLIED_NEW_PASSWORD") or getpass.getpass(
+        "New password (min. 10 characters): "
+    )
+    if len(password) < 10:
+        sys.exit("password too short")
+    with get_sessionmaker()() as db:
+        user = db.scalar(select(User).where(User.username == args.username.strip().lower()))
+        if not user:
+            sys.exit(f"no user {args.username}")
+        user.password_hash = hash_password(password)
+        db.execute(delete(UserSession).where(UserSession.user_id == user.id))
+        db.commit()
+        print(f"new password set for {user.username}")
+
+
 def cmd_make_admin(args: argparse.Namespace) -> None:
     from sqlalchemy import select
 
@@ -336,6 +360,10 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("new")
     s.add_argument("--if-exists", action="store_true", help="succeed if OLD doesn't exist")
     s.set_defaults(func=cmd_rename_user)
+
+    s = sub.add_parser("set-password", help="set a user's password (signs them out)")
+    s.add_argument("username")
+    s.set_defaults(func=cmd_set_password)
 
     s = sub.add_parser("make-admin", help="make a user an admin (or not, with --off)")
     s.add_argument("username")

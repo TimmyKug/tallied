@@ -28,6 +28,9 @@ First version.
 - Logins are usernames (e.g. `timmy`); Tallied never sends email, so it doesn't ask for one.
   Existing logins keep working. `tallied rename-user OLD NEW` changes a username,
   `tallied make-admin USERNAME` makes an admin.
+- `tallied set-password USERNAME` sets a new password from the command line (signs them out).
+- NixOS: `tallied-admin` works with a root-only secret key or database password file (it read
+  them as the service user and failed with "Permission denied").
 - Settings → Users (admins): list accounts, add one with a password, rename, make admin,
   set a new password (signs them out), delete. The last admin always stays.
 - "Delete account" (Settings → Profile, with username and password) deletes the account and

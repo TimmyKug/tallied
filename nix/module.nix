@@ -362,11 +362,21 @@ in
             ]
           )
         )}
-        ${lib.optionalString (cfg.secretKeyFile != null) "TALLIED_SECRET_KEY_FILE=${cfg.secretKeyFile}"}
-        ${lib.optionalString (cfg.database.passwordFile != null) "PGPASSFILE=${cfg.database.passwordFile}"}
+        # The key file is usually root-only and the command runs as the service user, so it's
+        # read here (as root) and handed over in the environment.
+        ${lib.optionalString (
+          cfg.secretKeyFile != null
+        ) "TALLIED_SECRET_KEY=\"$(cat ${cfg.secretKeyFile})\""}
         set +a
+        ${lib.optionalString (cfg.database.passwordFile != null) ''
+          # Same for the database password file (libpq wants it owned by the user, mode 600).
+          pgpass=$(mktemp)
+          trap 'rm -f "$pgpass"' EXIT
+          install -m 600 -o tallied ${cfg.database.passwordFile} "$pgpass"
+          export PGPASSFILE="$pgpass"
+        ''}
         cd /var/lib/tallied
-        exec ${pkgs.util-linux}/bin/runuser -u tallied -- ${tallied} "$@"
+        ${pkgs.util-linux}/bin/runuser -u tallied -- ${tallied} "$@"
       '')
     ];
 

@@ -13,7 +13,11 @@ flake:
     {
       imports = [ flake.nixosModules.default ];
       virtualisation.memorySize = 2048;
-      environment.etc."tallied-key".text = "Wq2Xs0q1h3eA9XbVt8kC4hJm6pYfRz2uLnD5oG7iE1w=";
+      # Root-only, like a real key: the admin wrapper must cope (it runs commands as `tallied`).
+      environment.etc."tallied-key" = {
+        text = "Wq2Xs0q1h3eA9XbVt8kC4hJm6pYfRz2uLnD5oG7iE1w=";
+        mode = "0400";
+      };
       environment.etc."ntfy-token" = {
         text = "tk_test_token";
         mode = "0400";

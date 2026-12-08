@@ -115,3 +115,16 @@ def test_usernames_rename_and_admin(db, client, anon):
     r = client.post("/api/auth/login", json={"username": "Sam", "password": PASSWORD})
     assert r.status_code == 200, r.text
     assert client.get("/api/auth/me").json()["username"] == "sam"
+
+
+def test_set_password(db, anon, monkeypatch):
+    from tests.conftest import PASSWORD
+
+    main(["create-user", "pat", "--no-password"])
+    monkeypatch.setenv("TALLIED_NEW_PASSWORD", PASSWORD)
+    main(["set-password", "Pat"])
+    r = anon.post("/api/auth/login", json={"username": "pat", "password": PASSWORD})
+    assert r.status_code == 200, r.text
+    monkeypatch.setenv("TALLIED_NEW_PASSWORD", "short")
+    with pytest.raises(SystemExit):
+        main(["set-password", "pat"])
