@@ -82,5 +82,9 @@ UI that is pleasant to use. Records *and* budgeting.
   export, savings goals UI, ZIP size limits on imports. 75 backend tests.
 - Holdings: FinTS HKWPD snapshots (or entered by hand) per depot; depots count at market
   value from their latest snapshot, the cash forecast excludes them.
-- Next: OFX import, passkeys, i18n (de), possible-duplicate hints,
+- 2026-12-08 (later): "charged twice?" alert, cancellation letters, Paperless-ngx link
+  (owner's session only), money flow by income subcategory, fix for a blank page after
+  client-side navigation in current Chromium (window.scrollTo returns a Promise there), and
+  a browser smoke test in CI (`e2e/smoke.cjs`). 96 backend tests.
+- Next: OFX import, passkeys, i18n (de),
   Android wrapper (see [`android.md`](android.md)).
