@@ -464,3 +464,59 @@ def test_rows_that_failed_before_are_retried(client, db):
         data={"format": "finanzguru", "accounts": mapping},
     ).json()
     assert again["created"] == 4 and again["duplicates"] == 0, again
+
+
+def test_undoing_every_batch_leaves_nothing(client, db):
+    from sqlalchemy import func, select
+
+    from tallied.db.models import Transaction
+
+    giro = client.post("/api/accounts", json={"name": "Giro", "iban": GIRO}).json()
+    for _ in range(2):
+        client.post(
+            "/api/imports",
+            files={"file": ("export.csv", FILE)},
+            data={
+                "format": "finanzguru",
+                "accounts": f'{{"{CARD}": "new", "{GIRO}": {giro["id"]}, "{POT}": "new"}}',
+            },
+        )
+    batches = client.get("/api/imports", params={"limit": 100}).json()
+    for b in batches:
+        client.delete(f"/api/imports/{b['id']}")
+    assert db.scalar(select(func.count()).select_from(Transaction)) == 0
+
+
+def test_reset_account(client, db):
+    from sqlalchemy import func, select
+
+    from tallied.db.models import Transaction
+
+    giro = client.post("/api/accounts", json={"name": "Giro", "iban": GIRO}).json()
+    mapping = f'{{"{CARD}": "new", "{GIRO}": {giro["id"]}, "{POT}": "new"}}'
+    first = client.post(
+        "/api/imports",
+        files={"file": ("export.csv", FILE)},
+        data={"format": "finanzguru", "accounts": mapping},
+    ).json()
+    total = db.scalar(select(func.count()).select_from(Transaction))
+    r = client.post(f"/api/accounts/{giro['id']}/reset")
+    assert r.status_code == 200 and r.json()["deleted"] > 0
+    left = db.scalar(
+        select(func.count())
+        .select_from(Transaction)
+        .where((Transaction.source_id == giro["id"]) | (Transaction.destination_id == giro["id"]))
+    )
+    assert left == 0 and db.scalar(select(func.count()).select_from(Transaction)) < total
+    acct = client.get(f"/api/accounts/{giro['id']}").json()
+    assert Decimal(acct["balance"]) == 0
+    # Importing the same file again brings everything back instead of calling it known.
+    again = client.post(
+        "/api/imports",
+        files={"file": ("export.csv", FILE)},
+        data={"format": "finanzguru", "accounts": mapping},
+    ).json()
+    assert db.scalar(select(func.count()).select_from(Transaction)) == total, (first, again)
+    expense = client.get("/api/accounts").json()
+    other = next(a for a in expense if a["type"] not in ("asset", "liability", "cash"))
+    assert client.post(f"/api/accounts/{other['id']}/reset").status_code == 422

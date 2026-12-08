@@ -361,33 +361,79 @@ export default function Import() {
   );
 }
 
+type BatchGroup = { key: number; filename: string; importer: string; started_at: string; ids: number[]; active: number[]; created: number; duplicates: number };
+
+// One file import can create several batches (Finanzguru: one per account), so batches of the
+// same file started within two minutes of each other are shown and undone together.
+function groupBatches(batches: Batch[]): BatchGroup[] {
+  const groups: BatchGroup[] = [];
+  for (const b of batches) {
+    const name = b.filename ?? b.importer;
+    const last = groups[groups.length - 1];
+    const close = last && last.filename === name && last.importer === b.importer && Math.abs(new Date(last.started_at).getTime() - new Date(b.started_at).getTime()) < 120_000;
+    const g = close ? last : { key: b.id, filename: name, importer: b.importer, started_at: b.started_at, ids: [], active: [], created: 0, duplicates: 0 };
+    if (!close) groups.push(g);
+    g.ids.push(b.id);
+    if (b.status !== "undone") g.active.push(b.id);
+    g.created += b.stats.created ?? 0;
+    g.duplicates += b.stats.duplicates ?? 0;
+  }
+  return groups;
+}
+
 function ImportHistory({ onUndo }: { onUndo: () => void }) {
-  const batches = useQuery({ queryKey: ["transactions", "imports"], queryFn: () => get<Batch[]>("/imports", { limit: 20 }) });
+  const batches = useQuery({ queryKey: ["transactions", "imports"], queryFn: () => get<Batch[]>("/imports", { limit: 500 }) });
   const refresh = useLedgerRefresh();
-  const undo = useMutation({ mutationFn: (id: number) => del(`/imports/${id}`), onSuccess: () => (refresh(), onUndo()) });
-  if (!batches.data?.length) return null;
+  const [showUndone, setShowUndone] = useState(false);
+  const undo = useMutation({
+    mutationFn: async (ids: number[]) => {
+      for (const id of ids) await del(`/imports/${id}`);
+    },
+    onSuccess: () => (refresh(), onUndo()),
+    onError: () => refresh(),
+  });
+  const groups = groupBatches(batches.data ?? []);
+  if (!groups.length) return null;
+  const active = groups.filter((g) => g.active.length);
+  const undone = groups.filter((g) => !g.active.length);
+  const allActive = active.flatMap((g) => g.active);
   return (
     <Card>
-      <CardHeader title={<span className="flex items-center gap-2"><History className="size-4 text-muted" /> Recent imports</span>} />
-      <ul className="divide-y divide-line/60 pb-2">
-        {batches.data.map((b) => (
-          <li key={b.id} className={cx("flex items-center gap-3 px-5 py-2.5 text-sm", b.status === "undone" && "opacity-50")}>
+      <CardHeader
+        title={<span className="flex items-center gap-2"><History className="size-4 text-muted" /> Imports</span>}
+        action={
+          active.length > 1 ? (
+            <Button size="sm" variant="ghost" icon={Undo2} loading={undo.isPending && undo.variables?.length === allActive.length} onClick={() => confirm(`Delete the transactions from all ${active.length} imports?`) && undo.mutate(allActive)}>
+              Undo all
+            </Button>
+          ) : undefined
+        }
+      />
+      {!active.length && <p className="px-5 pb-2 text-sm text-muted">No active imports.</p>}
+      <ul className="divide-y divide-line/60">
+        {(showUndone ? groups : active).map((g) => (
+          <li key={g.key} className={cx("flex items-center gap-3 px-5 py-2.5 text-sm", !g.active.length && "opacity-50")}>
             <span className="min-w-0 flex-1">
-              <span className="block truncate">{b.filename ?? b.importer}</span>
+              <span className="block truncate">{g.filename}</span>
               <span className="text-xs text-muted">
-                {timeAgo(b.started_at)} · {b.importer} · {b.stats.created ?? 0} new, {b.stats.duplicates ?? 0} known
+                {timeAgo(g.started_at)} · {g.importer}{g.ids.length > 1 && ` · ${g.ids.length} accounts`} · {g.created} new, {g.duplicates} known
               </span>
             </span>
-            {b.status === "undone" ? (
-              <Badge>undone</Badge>
-            ) : (
-              <Button size="sm" variant="ghost" icon={Undo2} loading={undo.isPending && undo.variables === b.id} onClick={() => confirm("Delete the transactions from this import?") && undo.mutate(b.id)}>
+            {g.active.length ? (
+              <Button size="sm" variant="ghost" icon={Undo2} loading={undo.isPending && undo.variables?.[0] === g.active[0]} onClick={() => confirm("Delete the transactions from this import?") && undo.mutate(g.active)}>
                 Undo
               </Button>
+            ) : (
+              <Badge>undone</Badge>
             )}
           </li>
         ))}
       </ul>
+      {undone.length > 0 && (
+        <button type="button" className="px-5 pb-3 pt-1 text-xs text-muted hover:text-ink" onClick={() => setShowUndone(!showUndone)}>
+          {showUndone ? "Hide undone imports" : `Show ${undone.length} undone`}
+        </button>
+      )}
     </Card>
   );
 }

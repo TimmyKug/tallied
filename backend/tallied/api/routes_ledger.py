@@ -187,6 +187,65 @@ def delete_account(
     db.commit()
 
 
+@router.post("/accounts/{account_id}/reset")
+def reset_account(
+    account_id: int,
+    caller: Caller = Depends(require("write:transactions")),
+    db: Session = Depends(get_db),
+):
+    """Empty an account: delete every transaction touching it (whole bookings, so a transfer
+    also disappears from the other account), forget its imported rows so the same files can
+    be imported again, and clear its opening balance. The account itself stays."""
+    from sqlalchemy import delete, update
+
+    from tallied.db.models import ImportBatch, RawRecord
+
+    acct = _get_account(db, caller, account_id)
+    if acct.type not in OWN_ACCOUNT_TYPES:
+        raise HTTPException(422, "only your own accounts can be reset")
+    group_ids = set(
+        db.scalars(
+            select(Transaction.group_id).where(
+                Transaction.user_id == caller.user.id, ledger.touching(acct.id)
+            )
+        )
+    )
+    groups = (
+        db.scalars(select(TransactionGroup).where(TransactionGroup.id.in_(group_ids))).all()
+        if group_ids
+        else []
+    )
+    for g in groups:
+        db.delete(g)
+    db.flush()
+    db.execute(delete(RawRecord).where(RawRecord.account_id == acct.id))
+    # Rows other accounts imported that pointed at the deleted bookings are retried next time.
+    db.execute(
+        delete(RawRecord).where(
+            RawRecord.user_id == caller.user.id, RawRecord.transaction_id.is_(None)
+        )
+    )
+    db.execute(
+        update(ImportBatch)
+        .where(ImportBatch.account_id == acct.id, ImportBatch.status != "undone")
+        .values(status="undone")
+    )
+    before = {"opening_balance": str(acct.opening_balance), "opening_date": acct.opening_date}
+    acct.opening_balance = Decimal(0)
+    acct.opening_date = None
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="reset",
+        object_type="account",
+        object_id=acct.id,
+        before={**before, "deleted_groups": len(groups)},
+    )
+    db.commit()
+    return {"deleted": len(groups)}
+
+
 @router.post("/accounts/{account_id}/merge-into/{target_id}", response_model=AccountOut)
 def merge_account(
     account_id: int,

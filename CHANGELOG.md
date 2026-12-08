@@ -20,7 +20,12 @@ First version.
   the result shows whether Tallied's balance matches Finanzguru's. Transfers between the
   file's accounts become transfers (left out of income and spending) even without IBANs.
   Re-imports and overlaps with the bank sync never
-  create duplicates; every import can be undone.
+  create duplicates; every import can be undone. The import list shows every import that is
+  still active (a multi-account file is one entry with one Undo), plus "Undo all".
+- "Reset account" (account → Edit) deletes all of an account's transactions, forgets its
+  imports so the same files can be imported again, and clears the opening balance.
+- Adding a bank with the same bank code and login again reuses the existing connection
+  instead of creating another; leftover copies that never synced are removed.
 - Repeated transfers of the same amount between own accounts each count once (they used to
   collapse onto the first). Rows that failed in an earlier import are retried, not skipped
   as known.

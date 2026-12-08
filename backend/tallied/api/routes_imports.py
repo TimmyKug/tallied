@@ -697,6 +697,34 @@ def create_connection(
     db: Session = Depends(get_db),
 ):
     sync = _fints()
+    # Adding the same login at the same bank again (e.g. after the bank refused the first try)
+    # reuses that connection instead of piling up copies; copies that never synced go away.
+    same = db.scalars(
+        select(BankConnection)
+        .where(
+            BankConnection.user_id == caller.user.id,
+            BankConnection.blz == body.blz,
+            BankConnection.login == body.login,
+        )
+        .order_by(BankConnection.last_success_at.desc().nulls_last(), BankConnection.id)
+    ).all()
+    if same:
+        from tallied.importers.fints.sync import cancel_pending
+
+        c = same[0]
+        for extra in same[1:]:
+            if extra.last_success_at is None and not extra.account_map:
+                cancel_pending(extra.id)
+                db.delete(extra)
+        c.name = body.name
+        c.server_url = body.server_url
+        c.customer_id = body.customer_id or None
+        c.pin_encrypted = sync.encrypt_pin(body.pin)
+        c.client_state = None
+        if c.status == "error":
+            c.status, c.status_message = "new", None
+        db.commit()
+        return _conn_out(c)
     c = BankConnection(
         user_id=caller.user.id,
         name=body.name,

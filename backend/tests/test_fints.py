@@ -378,3 +378,33 @@ def test_product_id_set_in_the_app(client, token_client, db):
 def test_unregistered_product_is_explained():
     text = fsync._explain(ValueError("9078 Software nicht als FinTS-Produkt registriert"))
     assert "product ID" in text and "9078" in text
+
+
+def test_adding_the_same_login_again_reuses_the_connection(client, fints_on, db):
+    from tallied.db.models import BankConnection
+
+    first = _connect(client)
+    # Copies left behind by earlier attempts that never synced.
+    for _ in range(3):
+        db.add(
+            BankConnection(
+                user_id=first_user_id(db),
+                name="Testbank",
+                blz="12345678",
+                server_url="https://fints.example.org/",
+                login="user1",
+                account_map={},
+            )
+        )
+    db.commit()
+    again = _connect(client)
+    assert again["id"] == first["id"]
+    assert [c["id"] for c in client.get("/api/bank-connections").json()] == [first["id"]]
+
+
+def first_user_id(db):
+    from sqlalchemy import select
+
+    from tallied.db.models import User
+
+    return db.scalar(select(User.id).order_by(User.id))

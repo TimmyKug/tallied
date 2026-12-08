@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Archive, Pencil } from "lucide-react";
+import { ArrowLeft, Archive, Eraser, Pencil } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { BalanceArea } from "@/components/charts";
@@ -8,8 +8,8 @@ import { useToast } from "@/components/toast";
 import { TxRow } from "@/components/TxRow";
 import { TxSheet } from "@/components/TxSheet";
 import { Button, Card, CardHeader, Dialog, ErrorNote, Field, Input, Money, Skeleton } from "@/components/ui";
-import { get, patch } from "@/lib/api";
-import { cx, date, parseAmount, toNum } from "@/lib/format";
+import { get, patch, post } from "@/lib/api";
+import { cx, date, isOwn, parseAmount, toNum } from "@/lib/format";
 import { useLedgerRefresh } from "@/lib/queries";
 import type { Account, TxPage } from "@/lib/types";
 import { maskIban } from "./Accounts";
@@ -109,6 +109,10 @@ function EditAccount({ account, open, onClose }: { account: Account; open: boole
     mutationFn: (body: Record<string, unknown>) => patch(`/accounts/${account.id}`, body),
     onSuccess: () => (refresh(), toast.ok("Saved"), onClose()),
   });
+  const reset = useMutation({
+    mutationFn: () => post<{ deleted: number }>(`/accounts/${account.id}/reset`),
+    onSuccess: (r) => (refresh(), toast.ok(`Account reset: ${r.deleted} transactions deleted`), onClose()),
+  });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
   return (
     <Dialog open={open} onClose={onClose} title="Edit account">
@@ -125,13 +129,29 @@ function EditAccount({ account, open, onClose }: { account: Account; open: boole
           <Field label="Opening balance"><Input inputMode="decimal" value={f.opening_balance} onChange={set("opening_balance")} /></Field>
           <Field label="As of"><Input type="date" value={f.opening_date} onChange={set("opening_date")} /></Field>
         </div>
-        <ErrorNote error={save.error} />
+        <ErrorNote error={save.error ?? reset.error} />
         <div className="flex gap-2">
           <Button type="button" variant="danger" icon={Archive} onClick={() => save.mutate({ active: !account.active })}>
             {account.active ? "Close account" : "Reopen"}
           </Button>
           <Button variant="primary" className="flex-1" type="submit" loading={save.isPending}>Save</Button>
         </div>
+        {isOwn(account.type) && (
+          <div className="border-t border-line/60 pt-4">
+            <Button
+              type="button"
+              variant="ghost"
+              icon={Eraser}
+              loading={reset.isPending}
+              onClick={() =>
+                confirm(`Reset "${account.name}"? This deletes every transaction of this account (transfers also disappear from the other account), forgets its imports so the files can be imported again, and clears the opening balance. The account itself stays.`) && reset.mutate()
+              }
+            >
+              Reset account
+            </Button>
+            <p className="mt-1 text-xs text-muted">Deletes all its transactions so you can import from scratch.</p>
+          </div>
+        )}
       </form>
     </Dialog>
   );
