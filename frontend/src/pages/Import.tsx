@@ -37,6 +37,8 @@ const MAPPABLE: [string, string][] = [
   ["debit", "Debit (out)"],
   ["credit", "Credit (in)"],
   ["counterparty", "Payee / payer"],
+  ["payee", "Payee (money out)"],
+  ["payer", "Payer (money in)"],
   ["iban", "Counterparty IBAN"],
   ["description", "Description"],
   ["booking_text", "Booking text"],

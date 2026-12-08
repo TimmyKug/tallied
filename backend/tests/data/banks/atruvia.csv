@@ -1,0 +1,2 @@
+Bezeichnung Auftragskonto;IBAN Auftragskonto;BIC Auftragskonto;Bankname Auftragskonto;Buchungstag;Valutadatum;Name Zahlungsbeteiligter;IBAN Zahlungsbeteiligter;BIC (SWIFT-Code) Zahlungsbeteiligter;Buchungstext;Verwendungszweck;Betrag;Waehrung;Saldo nach Buchung;Bemerkung;Kategorie;Steuerrelevant;Glaeubiger ID;Mandatsreferenz
+Girokonto;DE00123456780000000000;GENODEXXXXX;Example Bank;03.11.2026;03.11.2026;REWE Markt GmbH;DE00999999990000000001;XXXXDEXX;Kartenzahlung;REWE SAGT DANKE 123;-23,45;EUR;1.234,56;;;;;

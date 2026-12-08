@@ -26,6 +26,8 @@ FIELDS = (
     "credit",
     "currency",
     "counterparty",
+    "payee",
+    "payer",
     "iban",
     "bic",
     "description",
@@ -68,10 +70,14 @@ HEADER_HINTS: list[tuple[str, tuple[str, ...]]] = [
             "account number",
             "iban zahlungsbeteiligter",
             "iban auftraggeber",
+            "partner iban",
             "gegenkonto",
         ),
     ),
     ("bic", ("bic", "bic (swift-code)", "swift")),
+    # Some banks (DKB) have one column for whom you paid and one for who paid you.
+    ("payee", ("zahlungsempfänger*in", "zahlungsempfaenger*in")),
+    ("payer", ("zahlungspflichtige*r",)),
     (
         "counterparty",
         (
@@ -82,6 +88,7 @@ HEADER_HINTS: list[tuple[str, tuple[str, ...]]] = [
             "auftraggeber",
             "name zahlungsbeteiligter",
             "auftraggeber/empfänger",
+            "partner name",
             "auftraggeber / begünstigter",
             "payee",
             "name",
@@ -163,25 +170,54 @@ def _norm_header(h: str) -> str:
     return re.sub(r"\s+", " ", h.strip().strip('"').lower())
 
 
+# Columns about the account the file belongs to, not the other party.
+_OWN_ACCOUNT = ("auftragskonto", "kontoname", "account name", "saldo", "kontostand", "balance")
+
+
 def _guess_columns(header: list[str]) -> tuple[dict[str, int], list[int]]:
     cols: dict[str, int] = {}
     names = [_norm_header(h) for h in header]
+
+    def free(i: int) -> bool:
+        return i not in cols.values()
+
+    # Exact names first (so "IBAN Zahlungsbeteiligter" beats a loose "konto" match), then
+    # "contains" matches for longer hints, never on columns describing the own account.
     for fld, hints in HEADER_HINTS:
         for i, name in enumerate(names):
-            if i in cols.values() or fld in cols:
-                continue
-            if any(name == h for h in hints) or any(
-                h in name for h in hints if len(h) > 4 and fld not in ("amount", "date")
+            if free(i) and name in hints:
+                cols[fld] = i
+                break
+    for fld, hints in HEADER_HINTS:
+        if fld in cols or fld in ("amount", "date"):
+            continue
+        for i, name in enumerate(names):
+            if (
+                free(i)
+                and not any(o in name for o in _OWN_ACCOUNT)
+                and any(h in name for h in hints if len(h) > 4)
             ):
                 cols[fld] = i
                 break
-    # Second pass for loose "contains" matches on date/amount.
+    # Last resort for date/amount: any column containing a hint.
     for fld in ("date", "amount"):
         if fld not in cols:
             for i, name in enumerate(names):
-                if i not in cols.values() and any(h in name for h in dict(HEADER_HINTS)[fld]):
+                if (
+                    free(i)
+                    and not any(o in name for o in _OWN_ACCOUNT)
+                    and any(h in name for h in dict(HEADER_HINTS)[fld])
+                ):
                     cols[fld] = i
                     break
+    if "description" not in cols:
+        # comdirect: "Vorgang" is the booking text, "Buchungstext" holds the details.
+        for i, name in enumerate(names):
+            if free(i) and name in dict(HEADER_HINTS)["booking_text"]:
+                cols["description"] = i
+                break
+    if "counterparty" in cols and ("payee" in cols or "payer" in cols):
+        del cols["counterparty"]
     desc = [cols["description"]] if "description" in cols else []
     return cols, desc
 
@@ -232,10 +268,12 @@ def sniff(data: bytes) -> dict[str, Any]:
     if not rows:
         raise ImportErrorMessage("the file is empty")
     # Header row: the first row with the modal column count and mostly non-numeric cells.
-    widths = [len(r) for r in rows if len(r) > 1]
+    widths = [len(r) for r in rows if len(r) > 2] or [len(r) for r in rows if len(r) > 1]
     if not widths:
         raise ImportErrorMessage("could not find columns in this file")
-    modal = max(set(widths), key=widths.count)
+    # The table is the most common width; on a tie (short files) the wider one, since
+    # preamble lines are "label;value" pairs.
+    modal = max(set(widths), key=lambda w: (widths.count(w), w))
     skip = 0
     for i, r in enumerate(rows):
         if len(r) == modal and sum(1 for c in r if c.strip() and not re.search(r"\d", c)) >= max(
@@ -324,13 +362,18 @@ def parse_csv(data: bytes, config: dict[str, Any]) -> tuple[list[Entry], list[st
                 " ".join(r[i].split()) for i in desc_cols if i < len(r) and r[i].strip()
             )
             value_date = col(r, "value_date")
+            counterparty = col(r, "counterparty")
+            if counterparty is None:
+                counterparty = col(r, "payee" if amount < 0 else "payer")
+            if counterparty is None:
+                counterparty = _counterparty_from_text(description)
             entries.append(
                 Entry(
                     booking_date=booking,
                     value_date=_parse_date(value_date, cfg.date_format) if value_date else None,
                     amount=amount,
                     currency=col(r, "currency") or "EUR",
-                    counterparty_name=col(r, "counterparty"),
+                    counterparty_name=counterparty,
                     counterparty_iban=col(r, "iban"),
                     counterparty_bic=col(r, "bic"),
                     purpose=description,
@@ -345,6 +388,18 @@ def parse_csv(data: bytes, config: dict[str, Any]) -> tuple[list[Entry], list[st
         except ValueError as e:
             errors.append(f"row {n}: {e}")
     return entries, errors
+
+
+_PARTY_IN_TEXT = re.compile(
+    r"\b(?:Auftraggeber|Empfänger|Empfaenger|Zahlungspflichtiger|Begünstigter):\s*(.+?)"
+    r"(?=\s+(?:Buchungstext|Kto/IBAN|IBAN|BLZ/BIC|Ref\.|Verwendungszweck):|$)"
+)
+
+
+def _counterparty_from_text(text: str) -> str | None:
+    """Banks that put everything into one column (comdirect): "Auftraggeber: X Buchungstext: …"."""
+    m = _PARTY_IN_TEXT.search(text)
+    return m.group(1).strip() or None if m else None
 
 
 def is_xlsx(data: bytes) -> bool:

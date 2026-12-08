@@ -1,0 +1,15 @@
+Umsatzanzeige;Datei erstellt am: 07.12.2026 10:00
+
+IBAN;DE00 1234
+Kontoname;Girokonto
+Bank;Example
+Kunde;Max Example
+Zeitraum;01.11.2026 - 07.12.2026
+Saldo;1.234,56;EUR
+
+Sortierung;Datum absteigend
+
+In der CSV-Datei finden Sie alle bereits gebuchten Umsätze.
+
+Buchung;Wertstellungsdatum;Auftraggeber/Empfänger;Buchungstext;Verwendungszweck;Saldo;Währung;Betrag;Währung
+03.11.2026;03.11.2026;REWE Markt GmbH;Lastschrift;REWE SAGT DANKE;1.234,56;EUR;-23,45;EUR

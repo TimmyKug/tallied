@@ -1,5 +1,8 @@
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
+
+import pytest
 
 from tallied.importers.camt import parse_camt
 from tallied.importers.csv_import import parse_csv, sniff
@@ -142,3 +145,21 @@ def test_xlsx_import_keeps_categories(client, checking):
     assert groceries["total"] == 1
     assert groceries["items"][0]["amount"] == "42.1700"
     assert client.get("/api/transactions", params={"q": "category:streaming"}).json()["total"] == 1
+
+
+# Header layouts of common German bank exports, with synthetic rows (tests/data/banks).
+BANK_EXPORTS = sorted(p.stem for p in (DATA / "banks").glob("*.csv"))
+
+
+@pytest.mark.parametrize("bank", BANK_EXPORTS)
+def test_sniff_common_bank_exports(bank):
+    data = (DATA / "banks" / f"{bank}.csv").read_bytes()
+    entries, errors = parse_csv(data, sniff(data)["config"])
+    assert not errors
+    [e] = entries
+    assert e.booking_date == date(2026, 11, 3)
+    assert e.amount == Decimal("-23.45")
+    assert e.counterparty_name == "REWE Markt GmbH"
+    assert "REWE SAGT DANKE" in e.purpose or bank == "n26"
+    # Never the account holder's own account as the other party's IBAN.
+    assert e.counterparty_iban in (None, "DE00999", "DE00999999990000000001")
