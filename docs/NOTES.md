@@ -74,5 +74,11 @@ UI that is pleasant to use. Records *and* budgeting.
   CI. Operator docs in `docs/`.
 - 2026-12-08: Excel (.xlsx) import through the CSV wizard (exports of other finance apps,
   categories carried over); smarter decimal-separator detection.
-- Next: OFX import, holdings (depot), piggy banks, passkeys, i18n (de),
+- 2026-12-08: security hardening (CSRF header check, login rate limit, CSP); declarative
+  users and notification channels in the NixOS module.
+- 2026-12-08: cold start and everyday use: known-merchant categorisation for a first
+  import, "file the payee's other transactions too" after categorising one, CSV exports of
+  six common German banks recognised as they are, monthly recap notification, CSV/JSON
+  export, savings goals UI, ZIP size limits on imports. 76 backend tests.
+- Next: OFX import, holdings (depot), passkeys, i18n (de), possible-duplicate hints,
   Android wrapper (see [`android.md`](android.md)).
