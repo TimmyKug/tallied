@@ -111,9 +111,11 @@ let
 in
 {
   imports = [
-    (lib.mkRemovedOptionModule [ "services" "tallied" "fintsProductIdFile" ]
-      "Enter the FinTS product ID in Tallied instead: Settings → Banks (admins)."
-    )
+    (lib.mkRemovedOptionModule [
+      "services"
+      "tallied"
+      "fintsProductIdFile"
+    ] "Enter the FinTS product ID in Tallied instead: Settings → Banks (admins).")
   ];
 
   options.services.tallied = {
@@ -464,8 +466,16 @@ in
             lib.mapAttrsToList (name: ch: ''
               ${tallied} set-channel ${lib.escapeShellArg ch.user} --name ${lib.escapeShellArg name} \
                 --kind ${ch.kind} --url ${lib.escapeShellArg ch.url} \
-                ${lib.optionalString (ch.tokenFile != null) "--token-file \"$CREDENTIALS_DIRECTORY/${credName "ntfy" name}\""} \
-                ${lib.optionalString (ch.secretFile != null) "--secret-file \"$CREDENTIALS_DIRECTORY/${credName "webhook" name}\""} \
+                ${
+                  lib.optionalString (
+                    ch.tokenFile != null
+                  ) "--token-file \"$CREDENTIALS_DIRECTORY/${credName "ntfy" name}\""
+                } \
+                ${
+                  lib.optionalString (
+                    ch.secretFile != null
+                  ) "--secret-file \"$CREDENTIALS_DIRECTORY/${credName "webhook" name}\""
+                } \
                 ${lib.optionalString (ch.priority != null) "--priority ${toString ch.priority}"} \
                 --events ${lib.escapeShellArg (lib.concatStringsSep "," ch.events)}
             '') cfg.notifications
@@ -526,7 +536,9 @@ in
       startLimitIntervalSec = 0;
       wantedBy = [ "multi-user.target" ];
       environment = environment // {
-        TALLIED_URL = "http://${if cfg.host == "0.0.0.0" then "127.0.0.1" else cfg.host}:${toString cfg.port}";
+        TALLIED_URL = "http://${
+          if cfg.host == "0.0.0.0" then "127.0.0.1" else cfg.host
+        }:${toString cfg.port}";
         TALLIED_TOKEN_FILE = "/var/lib/tallied/mcp/token";
       };
       serviceConfig = hardening // {
