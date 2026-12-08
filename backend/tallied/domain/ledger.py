@@ -142,6 +142,11 @@ def get_or_create_category(db: Session, user_id: int, name: str) -> Category:
         cat = db.scalar(stmt)
         if not cat:
             cat = Category(user_id=user_id, name=part, parent_id=parent.id if parent else None)
+            if parent is not None:  # a new subcategory looks like its parent
+                from tallied.domain.defaults import CHILD_ICONS
+
+                cat.icon = CHILD_ICONS.get(part, parent.icon)
+                cat.color, cat.kind = parent.color, parent.kind
             db.add(cat)
             db.flush()
         parent = cat

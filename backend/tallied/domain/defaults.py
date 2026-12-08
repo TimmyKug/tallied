@@ -41,6 +41,40 @@ DEFAULT_CATEGORIES: list[tuple[str, str, str, str, list[str]]] = [
 ]
 
 
+# Icons (lucide names) for the default subcategories; others inherit the parent's icon.
+CHILD_ICONS: dict[str, str] = {
+    "Salary": "briefcase",
+    "Refunds": "undo-2",
+    "Interest & dividends": "trending-up",
+    "Other income": "coins",
+    "Rent": "key-round",
+    "Utilities": "zap",
+    "Internet & phone": "wifi",
+    "Furniture": "sofa",
+    "Restaurants": "utensils",
+    "Takeaway": "package",
+    "Coffee": "coffee",
+    "Public transport": "train-front",
+    "Car": "car",
+    "Fuel": "fuel",
+    "Taxi & rides": "car-taxi-front",
+    "Clothing": "shirt",
+    "Electronics": "laptop",
+    "Household": "lamp",
+    "Pharmacy": "pill",
+    "Doctor": "stethoscope",
+    "Sport": "dumbbell",
+    "Streaming": "tv",
+    "Software": "app-window",
+    "Memberships": "id-card",
+    "Travel": "plane",
+    "Hobbies": "palette",
+    "Events": "ticket",
+    "Bank fees": "landmark",
+    "Taxes": "receipt",
+}
+
+
 def seed_user(db: Session, user: User) -> None:
     for name, icon, color, kind, children in DEFAULT_CATEGORIES:
         parent = Category(user_id=user.id, name=name, icon=icon, color=color, kind=kind)
@@ -48,6 +82,13 @@ def seed_user(db: Session, user: User) -> None:
         db.flush()
         for child in children:
             db.add(
-                Category(user_id=user.id, name=child, parent_id=parent.id, color=color, kind=kind)
+                Category(
+                    user_id=user.id,
+                    name=child,
+                    parent_id=parent.id,
+                    icon=CHILD_ICONS.get(child, icon),
+                    color=color,
+                    kind=kind,
+                )
             )
     db.flush()

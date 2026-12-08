@@ -13,6 +13,24 @@ from tallied.db import get_engine
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 CSRF_HEADER = "x-tallied-client"
+# Only our own scripts and connections. Inline styles stay allowed: React and the charts set
+# style attributes. Images may be data:/blob: (QR codes, chart exports).
+CSP = "; ".join(
+    [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        "connect-src 'self'",
+        "worker-src 'self'",
+        "manifest-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ]
+)
 
 
 def create_app() -> FastAPI:
@@ -76,6 +94,8 @@ def create_app() -> FastAPI:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "same-origin")
         response.headers.setdefault("X-Frame-Options", "DENY")
+        if not request.url.path.startswith(("/api/docs", "/api/redoc")):  # Swagger UI: CDN
+            response.headers.setdefault("Content-Security-Policy", CSP)
         return response
 
     frontend = Path(settings.frontend_dir) if settings.frontend_dir else None

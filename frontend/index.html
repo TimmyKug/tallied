@@ -8,14 +8,7 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>Tallied</title>
-    <script>
-      // Apply the saved theme before first paint.
-      try {
-        const t = localStorage.getItem("tallied-theme");
-        if (t === "light" || (!t && matchMedia("(prefers-color-scheme: light)").matches))
-          document.documentElement.classList.remove("dark");
-      } catch {}
-    </script>
+    <script src="/theme.js"></script>
   </head>
   <body>
     <div id="root"></div>
