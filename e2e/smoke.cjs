@@ -27,7 +27,7 @@ async function walk(browser, viewport, problems) {
   page.on("console", (m) => m.type() === "error" && problems.push(`${where()}: console: ${m.text()}`));
   try {
     await page.goto(`${base}/login`);
-    await page.fill("input[type=email]", "demo@example.org");
+    await page.fill("input[autocomplete=username]", "demo");
     await page.fill("input[type=password]", "demo-password");
     await page.click("button[type=submit]");
     await page.waitForURL(`${base}/`);

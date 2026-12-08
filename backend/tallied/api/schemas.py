@@ -17,15 +17,15 @@ class Orm(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
-_USERNAME = re.compile(r"[a-z0-9][a-z0-9._-]{1,63}")
+# Letters, digits and . _ - @ + (so older email-style logins stay valid), lowercase.
+_USERNAME = re.compile(r"[a-z0-9][a-z0-9._@+-]{1,99}")
 
 
 def check_login(v: str) -> str:
-    """A login is an email address or a username (letters, digits, . _ -), lowercase."""
+    """Normalise and check a username."""
     v = v.strip().lower()
-    if len(v) > 320 or not (_EMAIL.fullmatch(v) or _USERNAME.fullmatch(v)):
-        raise ValueError("use an email address or a username (letters, digits, . _ -)")
+    if not _USERNAME.fullmatch(v):
+        raise ValueError("a username is 2-100 letters, digits or . _ - (no spaces)")
     return v
 
 
@@ -33,25 +33,24 @@ def check_login(v: str) -> str:
 
 
 class SignupIn(BaseModel):
-    # The login: an email address or a plain username such as "timmy".
-    email: str
+    username: str
     password: str = Field(min_length=10, max_length=200)
     name: str = ""
 
-    @field_validator("email")
+    @field_validator("username")
     @classmethod
     def _login(cls, v: str) -> str:
         return check_login(v)
 
 
 class LoginIn(BaseModel):
-    email: str = Field(max_length=320)
+    username: str = Field(max_length=320)
     password: str
 
 
 class UserOut(Orm):
     id: int
-    email: str
+    username: str
     name: str
     is_admin: bool
     locale: str

@@ -28,7 +28,7 @@ def test_reset_deletes_finance_data_and_keeps_the_login(client, db):
     me = client.get("/api/auth/me").json()
 
     assert client.post("/api/auth/me/reset", json={"confirm": "nope"}).status_code == 400
-    r = client.post("/api/auth/me/reset", json={"confirm": me["email"].upper()})
+    r = client.post("/api/auth/me/reset", json={"confirm": me["username"].upper()})
     assert r.status_code == 200, r.text
 
     assert db.scalar(select(func.count()).select_from(Transaction)) == 0
@@ -49,9 +49,9 @@ def test_reset_works_on_a_full_demo_dataset(client, db):
     for table in Account.metadata.sorted_tables:
         if "user_id" in table.c and table.name not in ("sessions", "users"):
             db.execute(update(table).where(table.c.user_id == demo.id).values(user_id=me_id))
-    db.execute(update(User).where(User.id == demo.id).values(email="gone@example.org"))
+    db.execute(update(User).where(User.id == demo.id).values(username="gone@example.org"))
     db.commit()
-    email = client.get("/api/auth/me").json()["email"]
+    email = client.get("/api/auth/me").json()["username"]
     r = client.post("/api/auth/me/reset", json={"confirm": email})
     assert r.status_code == 200, r.text
     assert db.scalar(select(func.count()).select_from(Transaction)) == 0
@@ -63,9 +63,9 @@ def test_delete_my_account(client, db):
     me = client.get("/api/auth/me").json()
     client.post("/api/accounts", json={"name": "Giro"})
     assert client.post("/api/auth/me/delete", json={"confirm": "x"}).status_code == 400
-    r = client.post("/api/auth/me/delete", json={"confirm": me["email"], "password": "wrong-pw"})
+    r = client.post("/api/auth/me/delete", json={"confirm": me["username"], "password": "wrong-pw"})
     assert r.status_code == 400
-    r = client.post("/api/auth/me/delete", json={"confirm": me["email"], "password": PASSWORD})
+    r = client.post("/api/auth/me/delete", json={"confirm": me["username"], "password": PASSWORD})
     assert r.status_code == 204, r.text
     assert db.scalar(select(func.count()).select_from(User)) == 0
     assert client.get("/api/auth/me").status_code == 401
@@ -76,7 +76,7 @@ def test_only_admin_cannot_leave_others_without_one(client, db):
 
     main(["create-user", "other@example.org", "--no-password"])
     me = client.get("/api/auth/me").json()
-    r = client.post("/api/auth/me/delete", json={"confirm": me["email"], "password": PASSWORD})
+    r = client.post("/api/auth/me/delete", json={"confirm": me["username"], "password": PASSWORD})
     assert r.status_code == 409
 
 
@@ -86,4 +86,4 @@ def test_cli_delete_user(db):
 
     main(["create-user", "gone@example.org", "--no-password"])
     main(["delete-user", "gone@example.org", "--yes"])
-    assert not db.scalar(select(User).where(User.email == "gone@example.org"))
+    assert not db.scalar(select(User).where(User.username == "gone@example.org"))

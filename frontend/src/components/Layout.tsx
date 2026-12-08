@@ -180,7 +180,7 @@ export function Layout() {
             <Settings className="size-[18px]" /> Settings
           </NavLink>
           <div className="mt-3 flex items-center gap-2 px-3">
-            <span className="min-w-0 flex-1 truncate text-xs text-faint">{me?.email}</span>
+            <span className="min-w-0 flex-1 truncate text-xs text-faint">{me?.username}</span>
             <button onClick={toggle} aria-label="Toggle theme" className="rounded-lg p-1.5 text-muted hover:bg-surface-2">
               {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
             </button>

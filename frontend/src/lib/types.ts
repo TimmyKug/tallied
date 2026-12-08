@@ -6,7 +6,7 @@ export type TxType = "withdrawal" | "deposit" | "transfer" | "opening" | "reconc
 
 export interface User {
   id: number;
-  email: string;
+  username: string;
   name: string;
   is_admin: boolean;
   locale: string;

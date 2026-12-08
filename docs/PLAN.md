@@ -93,7 +93,7 @@ of the bookkeeping for free.
 
 | Entity | Key fields | Notes |
 |---|---|---|
-| `user` | email, passkeys, locale, timezone, default currency | Multi-user instance; each user has their own ledger. Household sharing later. |
+| `user` | username, passkeys, locale, timezone, default currency | Multi-user instance; each user has their own ledger. Household sharing later. |
 | `account` | type (`asset`, `expense`, `revenue`, `liability`, `cash`, `initial_balance`, `reconciliation`), subtype (`checking`, `savings`, `credit_card`, `depot`, `loan`...), name, IBAN/BIC, currency, opening balance, active, group | Asset/liability = yours; expense/revenue = counterparties, created automatically on import. |
 | `transaction_group` | title, created_by | One user-visible transaction; groups splits (e.g. supermarket receipt split into food + household). |
 | `transaction` (split) | type (`withdrawal`, `deposit`, `transfer`), date, booking/value dates, source → destination account, amount (`NUMERIC(20,4)`), currency, foreign amount/currency, description, category, budget, bill, notes, external refs (end-to-end ID, mandate ID, creditor ID, bank reference) | Amount is always positive; direction comes from source/destination. |

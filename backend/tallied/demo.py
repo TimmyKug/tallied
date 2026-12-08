@@ -1,6 +1,6 @@
 """Synthetic demo data: a believable year and a bit of personal finances.
 
-`tallied demo` creates the user demo@example.org (password "demo-password") with accounts,
+`tallied demo` creates the user demo (password "demo-password") with accounts,
 salary, rent, groceries, subscriptions, savings transfers, budgets and a rule. Everything is
 made up; names and IBANs are fictional or official test numbers. Useful for trying Tallied,
 screenshots and frontend development.
@@ -33,7 +33,7 @@ from tallied.domain.defaults import seed_user
 from tallied.domain.ledger import SplitSpec
 from tallied.security import hash_password
 
-DEMO_EMAIL = "demo@example.org"
+DEMO_USER = "demo"
 DEMO_PASSWORD = "demo-password"
 
 GROCERS = ["Corner Grocer", "FreshMarkt", "Biohof Lindenweg", "City Supermarket"]
@@ -77,10 +77,10 @@ def _demo_holdings(db: Session, depot: Account, start: date, today: date, rnd: r
 
 def create_demo(db: Session, months: int = 14, seed: int = 7) -> User:
     rnd = random.Random(seed)
-    if db.scalar(select(User).where(User.email == DEMO_EMAIL)):
-        raise SystemExit(f"{DEMO_EMAIL} exists already")
+    if db.scalar(select(User).where(User.username == DEMO_USER)):
+        raise SystemExit(f"{DEMO_USER} exists already")
     user = User(
-        email=DEMO_EMAIL,
+        username=DEMO_USER,
         name="Demo",
         password_hash=hash_password(DEMO_PASSWORD),
         is_admin=False,

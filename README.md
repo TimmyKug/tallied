@@ -95,7 +95,7 @@ TALLIED_COOKIE_SECURE=false uv run tallied serve &
 cd ../frontend && pnpm install && pnpm dev           # → http://localhost:5173
 ```
 
-Log in as `demo@example.org` / `demo-password`.
+Log in as `demo` / `demo-password`.
 
 ## Docs
 

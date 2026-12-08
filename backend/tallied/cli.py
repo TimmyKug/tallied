@@ -63,14 +63,14 @@ def cmd_gen_key(args: argparse.Namespace) -> None:
     print(generate_secret_key())
 
 
-def _user(db, email: str):
+def _user(db, username: str):
     from sqlalchemy import select
 
     from tallied.db.models import User
 
-    user = db.scalar(select(User).where(User.email == email.lower()))
+    user = db.scalar(select(User).where(User.username == username.lower()))
     if user is None:
-        sys.exit(f"no user with email {email}")
+        sys.exit(f"no user {username}")
     return user
 
 
@@ -90,17 +90,17 @@ def cmd_create_user(args: argparse.Namespace) -> None:
     from tallied.api.schemas import check_login
 
     try:
-        args.email = check_login(args.email)
+        args.username = check_login(args.username)
     except ValueError as e:
         sys.exit(str(e))
     with get_sessionmaker()() as db:
-        if db.scalar(select(User).where(User.email == args.email.lower())):
+        if db.scalar(select(User).where(User.username == args.username.lower())):
             if args.exist_ok:
-                print(f"user {args.email} exists")
+                print(f"user {args.username} exists")
                 return
-            sys.exit(f"user {args.email} exists")
+            sys.exit(f"user {args.username} exists")
         user = User(
-            email=args.email.lower(),
+            username=args.username.lower(),
             name=args.name or "",
             is_admin=args.admin,
             password_hash=hash_password(password) if password else None,
@@ -110,7 +110,7 @@ def cmd_create_user(args: argparse.Namespace) -> None:
         db.flush()
         seed_user(db, user)
         db.commit()
-        print(f"created user {user.email} (id {user.id})")
+        print(f"created user {user.username} (id {user.id})")
 
 
 def cmd_set_channel(args: argparse.Namespace) -> None:
@@ -133,7 +133,7 @@ def cmd_set_channel(args: argparse.Namespace) -> None:
     if args.priority:
         config["priority"] = args.priority
     with get_sessionmaker()() as db:
-        user = _user(db, args.email)
+        user = _user(db, args.username)
         ch = db.scalar(
             select(NotificationChannel).where(
                 NotificationChannel.user_id == user.id, NotificationChannel.name == args.name
@@ -147,11 +147,11 @@ def cmd_set_channel(args: argparse.Namespace) -> None:
         ch.events = events
         ch.enabled = not args.disabled
         db.commit()
-        print(f"channel {args.name!r} ({args.kind}) set for {user.email}")
+        print(f"channel {args.name!r} ({args.kind}) set for {user.username}")
 
 
 def cmd_rename_user(args: argparse.Namespace) -> None:
-    """Change a login (email or username). With --if-exists, a missing old login is fine."""
+    """Change a username. With --if-exists, a missing old login is fine."""
     from sqlalchemy import select
 
     from tallied.api.schemas import check_login
@@ -163,15 +163,15 @@ def cmd_rename_user(args: argparse.Namespace) -> None:
     except ValueError as e:
         sys.exit(str(e))
     with get_sessionmaker()() as db:
-        user = db.scalar(select(User).where(User.email == args.old.strip().lower()))
+        user = db.scalar(select(User).where(User.username == args.old.strip().lower()))
         if not user:
             if args.if_exists:
                 print(f"no user {args.old}; nothing to rename")
                 return
             sys.exit(f"no user {args.old}")
-        if db.scalar(select(User).where(User.email == new)):
+        if db.scalar(select(User).where(User.username == new)):
             sys.exit(f"{new} is taken")
-        user.email = new
+        user.username = new
         db.commit()
         print(f"renamed {args.old} to {new}")
 
@@ -183,12 +183,12 @@ def cmd_make_admin(args: argparse.Namespace) -> None:
     from tallied.db.models import User
 
     with get_sessionmaker()() as db:
-        user = db.scalar(select(User).where(User.email == args.email.strip().lower()))
+        user = db.scalar(select(User).where(User.username == args.username.strip().lower()))
         if not user:
-            sys.exit(f"no user {args.email}")
+            sys.exit(f"no user {args.username}")
         user.is_admin = not args.off
         db.commit()
-        print(f"{user.email} is {'an admin' if user.is_admin else 'no longer an admin'}")
+        print(f"{user.username} is {'an admin' if user.is_admin else 'no longer an admin'}")
 
 
 def cmd_delete_user(args: argparse.Namespace) -> None:
@@ -199,16 +199,18 @@ def cmd_delete_user(args: argparse.Namespace) -> None:
     from tallied.domain.wipe import delete_user
 
     with get_sessionmaker()() as db:
-        user = db.scalar(select(User).where(User.email == args.email.lower()))
+        user = db.scalar(select(User).where(User.username == args.username.lower()))
         if not user:
-            sys.exit(f"no user {args.email}")
+            sys.exit(f"no user {args.username}")
         if not args.yes:
-            answer = input(f"Delete {user.email} and all their data? Type the email to confirm: ")
-            if answer.strip().lower() != user.email:
+            answer = input(
+                f"Delete {user.username} and all their data? Type the username to confirm: "
+            )
+            if answer.strip().lower() != user.username:
                 sys.exit("not deleted")
         delete_user(db, user.id)
         db.commit()
-        print(f"deleted user {user.email}")
+        print(f"deleted user {user.username}")
 
 
 def cmd_create_token(args: argparse.Namespace) -> None:
@@ -224,7 +226,7 @@ def cmd_create_token(args: argparse.Namespace) -> None:
     if unknown:
         sys.exit(f"unknown scopes: {', '.join(unknown)} (known: {', '.join(SCOPES)})")
     with get_sessionmaker()() as db:
-        user = _user(db, args.email)
+        user = _user(db, args.username)
         existing = db.scalar(
             select(ApiToken).where(ApiToken.user_id == user.id, ApiToken.name == args.name)
         )
@@ -260,11 +262,11 @@ def cmd_create_token(args: argparse.Namespace) -> None:
 
 def cmd_demo(args: argparse.Namespace) -> None:
     from tallied.db import get_sessionmaker
-    from tallied.demo import DEMO_EMAIL, DEMO_PASSWORD, create_demo
+    from tallied.demo import DEMO_PASSWORD, DEMO_USER, create_demo
 
     with get_sessionmaker()() as db:
         create_demo(db, months=args.months)
-    print(f"demo data created: log in as {DEMO_EMAIL} / {DEMO_PASSWORD}")
+    print(f"demo data created: log in as {DEMO_USER} / {DEMO_PASSWORD}")
 
 
 def cmd_mcp(args: argparse.Namespace) -> None:
@@ -305,7 +307,7 @@ def main(argv: list[str] | None = None) -> None:
     s.set_defaults(func=cmd_gen_key)
 
     s = sub.add_parser("create-user", help="create a user")
-    s.add_argument("email")
+    s.add_argument("username")
     s.add_argument("--name")
     s.add_argument("--password", help="(or TALLIED_NEW_PASSWORD; prompted if missing)")
     s.add_argument(
@@ -318,7 +320,7 @@ def main(argv: list[str] | None = None) -> None:
     s.set_defaults(func=cmd_create_user)
 
     s = sub.add_parser("set-channel", help="create or update a notification channel (for IaC)")
-    s.add_argument("email")
+    s.add_argument("username")
     s.add_argument("--name", required=True, help="the channel is matched by user and name")
     s.add_argument("--kind", choices=["ntfy", "webhook"], required=True)
     s.add_argument("--url", required=True, help="ntfy: server/topic; webhook: endpoint")
@@ -329,24 +331,24 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--disabled", action="store_true")
     s.set_defaults(func=cmd_set_channel)
 
-    s = sub.add_parser("rename-user", help="change a user's login (email or username)")
+    s = sub.add_parser("rename-user", help="change a user's username")
     s.add_argument("old")
     s.add_argument("new")
     s.add_argument("--if-exists", action="store_true", help="succeed if OLD doesn't exist")
     s.set_defaults(func=cmd_rename_user)
 
     s = sub.add_parser("make-admin", help="make a user an admin (or not, with --off)")
-    s.add_argument("email")
+    s.add_argument("username")
     s.add_argument("--off", action="store_true")
     s.set_defaults(func=cmd_make_admin)
 
     s = sub.add_parser("delete-user", help="delete a user and all their data")
-    s.add_argument("email")
+    s.add_argument("username")
     s.add_argument("--yes", action="store_true", help="don't ask for confirmation")
     s.set_defaults(func=cmd_delete_user)
 
     s = sub.add_parser("create-token", help="create an API token for a user")
-    s.add_argument("email")
+    s.add_argument("username")
     s.add_argument("--name", required=True)
     s.add_argument("--scopes", default="read", help="comma-separated, e.g. read,write:annotations")
     s.add_argument("--output", help="write the token to this file instead of printing it")

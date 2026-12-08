@@ -193,7 +193,7 @@ def export_json(caller: Caller = Depends(require("read")), db: Session = Depends
         "version": 1,
         "app_version": __version__,
         "exported_at": datetime.now(UTC).isoformat(),
-        "user": {"email": caller.user.email, "currency": caller.user.currency},
+        "user": {"username": caller.user.username, "currency": caller.user.currency},
         "accounts": all_of(Account),
         "categories": all_of(Category),
         "tags": all_of(Tag),

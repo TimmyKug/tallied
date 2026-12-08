@@ -24,12 +24,13 @@ First version.
   still active (a multi-account file is one entry with one Undo), plus "Undo all".
 - "Start over" (Settings → Profile) deletes all your finance data (accounts, transactions,
   imports, budgets, subscriptions, rules, tags, bank connections; categories back to the
-  defaults) after you type your email address; login, tokens and notification settings stay.
-- Logins can be a plain username (e.g. `timmy`) instead of an email address.
-  `tallied rename-user OLD NEW` changes a login, `tallied make-admin LOGIN` makes an admin.
-- "Delete account" (Settings → Profile, with email and password) deletes the account and
+  defaults) after you type your username; login, tokens and notification settings stay.
+- Logins are usernames (e.g. `timmy`); Tallied never sends email, so it doesn't ask for one.
+  Existing logins keep working. `tallied rename-user OLD NEW` changes a username,
+  `tallied make-admin USERNAME` makes an admin.
+- "Delete account" (Settings → Profile, with username and password) deletes the account and
   everything in it; the only admin can't leave other users without one. Operators can
-  delete users with `tallied delete-user EMAIL`.
+  delete users with `tallied delete-user USERNAME`.
 - "Reset account" (account → Edit) deletes all of an account's transactions, forgets its
   imports so the same files can be imported again, and clears the opening balance.
 - Adding a bank with the same bank code and login again reuses the existing connection

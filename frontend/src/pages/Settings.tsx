@@ -93,7 +93,7 @@ function Profile() {
   return (
     <>
       <Card>
-        <CardHeader title="You" subtitle={me?.email} />
+        <CardHeader title="You" subtitle={me?.username} />
         <form className="grid gap-4 px-5 pb-5 sm:grid-cols-2" onSubmit={(e) => (e.preventDefault(), save.mutate())}>
           <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="Main currency"><Input value={currency} maxLength={3} onChange={(e) => setCurrency(e.target.value.toUpperCase())} /></Field>
@@ -123,15 +123,15 @@ function Profile() {
           <Button icon={Download} onClick={() => window.location.assign("/api/export/tallied.json")}>Everything (JSON)</Button>
         </div>
       </Card>
-      <ResetData email={me?.email ?? ""} />
-      <DeleteAccount email={me?.email ?? ""} />
+      <ResetData username={me?.username ?? ""} />
+      <DeleteAccount username={me?.username ?? ""} />
       <p className="text-center text-xs text-faint">Tallied {meta?.version} · <a className="hover:underline" href="/api/docs" target="_blank" rel="noreferrer">API docs</a></p>
     </>
   );
 }
 
 /** Delete all finance data and start over; the login stays. */
-function ResetData({ email }: { email: string }) {
+function ResetData({ username }: { username: string }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -154,12 +154,12 @@ function ResetData({ email }: { email: string }) {
       />
       {open && (
         <form className="space-y-3 px-5 pb-5" onSubmit={(e) => (e.preventDefault(), reset.mutate())}>
-          <Field label={`Type ${email} to confirm`} hint="This can't be undone. Download your data above first if you might want it back.">
+          <Field label={`Type ${username} to confirm`} hint="This can't be undone. Download your data above first if you might want it back.">
             <Input autoFocus autoComplete="off" spellCheck={false} value={confirmText} onChange={(e) => setConfirmText(e.target.value)} />
           </Field>
           <ErrorNote error={reset.error} />
           <div className="flex gap-2">
-            <Button type="submit" variant="danger" loading={reset.isPending} disabled={confirmText.trim().toLowerCase() !== email.toLowerCase()}>
+            <Button type="submit" variant="danger" loading={reset.isPending} disabled={confirmText.trim().toLowerCase() !== username.toLowerCase()}>
               Delete everything
             </Button>
             <Button type="button" variant="ghost" onClick={() => (setOpen(false), setConfirmText(""), reset.reset())}>Cancel</Button>
@@ -171,7 +171,7 @@ function ResetData({ email }: { email: string }) {
 }
 
 /** Delete the signed-in account and everything in it. */
-function DeleteAccount({ email }: { email: string }) {
+function DeleteAccount({ username }: { username: string }) {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ confirm: "", password: "" });
   const remove = useMutation({
@@ -187,7 +187,7 @@ function DeleteAccount({ email }: { email: string }) {
       />
       {open && (
         <form className="grid gap-4 px-5 pb-5 sm:grid-cols-2" onSubmit={(e) => (e.preventDefault(), remove.mutate())}>
-          <Field label={`Type ${email} to confirm`}>
+          <Field label={`Type ${username} to confirm`}>
             <Input autoComplete="off" spellCheck={false} value={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} />
           </Field>
           <Field label="Password">
@@ -196,7 +196,7 @@ function DeleteAccount({ email }: { email: string }) {
           <div className="sm:col-span-2">
             <ErrorNote error={remove.error} />
             <div className="flex gap-2">
-              <Button type="submit" variant="danger" loading={remove.isPending} disabled={f.confirm.trim().toLowerCase() !== email.toLowerCase()}>
+              <Button type="submit" variant="danger" loading={remove.isPending} disabled={f.confirm.trim().toLowerCase() !== username.toLowerCase()}>
                 Delete my account
               </Button>
               <Button type="button" variant="ghost" onClick={() => (setOpen(false), setF({ confirm: "", password: "" }), remove.reset())}>Cancel</Button>

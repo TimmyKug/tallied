@@ -12,7 +12,7 @@ export default function Login() {
     queryFn: () => get<{ has_users: boolean; signup_open: boolean }>("/auth/status"),
   });
   const signup = status.data?.signup_open ?? false;
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState<unknown>(null);
@@ -25,7 +25,7 @@ export default function Login() {
     setBusy(true);
     setError(null);
     try {
-      await post(signup ? "/auth/signup" : "/auth/login", signup ? { email, password, name } : { email, password });
+      await post(signup ? "/auth/signup" : "/auth/login", signup ? { username, password, name } : { username, password });
       await qc.invalidateQueries();
       navigate(signup ? "/import" : "/", { replace: true });
     } catch (err) {
@@ -71,8 +71,8 @@ export default function Login() {
               <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder="Optional" />
             </Field>
           )}
-          <Field label="Email or username">
-            <Input required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
+          <Field label="Username">
+            <Input required value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
           </Field>
           <Field label="Password" hint={signup ? "At least 10 characters." : undefined}>
             <Input

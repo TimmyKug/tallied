@@ -3,10 +3,10 @@ from tests.conftest import PASSWORD
 
 def test_status_and_signup_once(anon):
     assert anon.get("/api/auth/status").json()["signup_open"] is True
-    r = anon.post("/api/auth/signup", json={"email": "a@example.org", "password": PASSWORD})
+    r = anon.post("/api/auth/signup", json={"username": "a@example.org", "password": PASSWORD})
     assert r.status_code == 201
-    assert anon.get("/api/auth/me").json()["email"] == "a@example.org"
-    r = anon.post("/api/auth/signup", json={"email": "b@example.org", "password": PASSWORD})
+    assert anon.get("/api/auth/me").json()["username"] == "a@example.org"
+    r = anon.post("/api/auth/signup", json={"username": "b@example.org", "password": PASSWORD})
     assert r.status_code == 403
 
 
@@ -19,9 +19,11 @@ def test_signup_seeds_categories(client):
 def test_login_logout(client):
     client.post("/api/auth/logout")
     assert client.get("/api/auth/me").status_code == 401
-    bad = client.post("/api/auth/login", json={"email": "owner@example.org", "password": "nope"})
+    bad = client.post("/api/auth/login", json={"username": "owner@example.org", "password": "nope"})
     assert bad.status_code == 401
-    ok = client.post("/api/auth/login", json={"email": "owner@example.org", "password": PASSWORD})
+    ok = client.post(
+        "/api/auth/login", json={"username": "owner@example.org", "password": PASSWORD}
+    )
     assert ok.status_code == 200
     assert client.get("/api/auth/me").status_code == 200
 
@@ -77,11 +79,11 @@ def test_login_attempts_are_limited(client):
 
     routes_auth._limiter._fails.clear()
     client.post("/api/auth/logout")
-    bad = {"email": "owner@example.org", "password": "not the password"}
+    bad = {"username": "owner@example.org", "password": "not the password"}
     codes = [client.post("/api/auth/login", json=bad).status_code for _ in range(11)]
     assert codes[:10] == [401] * 10 and codes[10] == 429
     # Blocked even with the right password until the window passes.
-    good = {"email": "owner@example.org", "password": PASSWORD}
+    good = {"username": "owner@example.org", "password": PASSWORD}
     assert client.post("/api/auth/login", json=good).status_code == 429
     routes_auth._limiter._fails.clear()
     assert client.post("/api/auth/login", json=good).status_code == 200

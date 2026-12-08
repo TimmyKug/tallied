@@ -24,7 +24,7 @@ flake:
         cookieSecure = false;
         secretKeyFile = "/etc/tallied-key";
         notifications."my phone" = {
-          user = "owner@example.org";
+          user = "owner";
           url = "http://127.0.0.1:2586/money";
           tokenFile = "/etc/ntfy-token";
           priority = 4;
@@ -35,7 +35,7 @@ flake:
         };
         mcp = {
           enable = true;
-          user = "owner@example.org";
+          user = "owner";
           scopes = [
             "read"
             "write:annotations"
@@ -51,18 +51,18 @@ flake:
     machine.wait_for_open_port(8000)
 
     # Nobody is signed in by a proxy identity header.
-    machine.fail("curl -sf -H 'Tailscale-User-Login: owner@example.org' localhost:8000/api/auth/me")
+    machine.fail("curl -sf -H 'Tailscale-User-Login: owner' localhost:8000/api/auth/me")
 
     # Accounts are made with a password (the admin wrapper runs the CLI as the service user).
     machine.succeed(
         "TALLIED_NEW_PASSWORD=correct-horse-battery "
-        "tallied-admin create-user owner@example.org --admin --name Owner"
+        "tallied-admin create-user owner --admin --name Owner"
     )
     machine.succeed("curl -sf localhost:8000/api/meta | jq -e '.signup_open == false'")
     machine.fail("curl -sf localhost:8000/api/auth/me")
     machine.succeed(
         "curl -sf -c /tmp/jar -H 'content-type: application/json' -H 'X-Tallied-Client: web' "
-        "-d '{\"email\":\"owner@example.org\",\"password\":\"correct-horse-battery\"}' "
+        "-d '{\"username\":\"owner\",\"password\":\"correct-horse-battery\"}' "
         "localhost:8000/api/auth/login"
     )
     me = "-b /tmp/jar"
@@ -97,6 +97,6 @@ flake:
     machine.succeed("stat -c %a /var/lib/tallied/mcp/token | grep -qx 600")
 
     # The admin wrapper runs CLI commands as the service user with the service environment.
-    machine.succeed("tallied-admin create-token owner@example.org --name cli --scopes read")
+    machine.succeed("tallied-admin create-token owner --name cli --scopes read")
   '';
 }

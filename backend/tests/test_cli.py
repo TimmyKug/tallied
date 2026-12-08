@@ -15,7 +15,7 @@ def test_create_user_exist_ok(db):
     with pytest.raises(SystemExit):
         main(["create-user", "me@example.org", "--no-password"])
     main(["create-user", "me@example.org", "--no-password", "--exist-ok"])
-    user = db.scalar(select(User).where(User.email == "me@example.org"))
+    user = db.scalar(select(User).where(User.username == "me@example.org"))
     assert user is not None and user.is_admin and user.password_hash is None
 
 
@@ -96,7 +96,7 @@ def test_usernames_rename_and_admin(db, client, anon):
     main(["rename-user", "old@example.org", "Timmy"])
     main(["rename-user", "old@example.org", "xy", "--if-exists"])  # gone: fine
     main(["make-admin", "timmy"])
-    user = db.scalar(select(User).where(User.email == "timmy"))
+    user = db.scalar(select(User).where(User.username == "timmy"))
     db.refresh(user)
     assert user.is_admin
     with pytest.raises(SystemExit):
@@ -112,6 +112,6 @@ def test_usernames_rename_and_admin(db, client, anon):
     finally:
         del os.environ["TALLIED_NEW_PASSWORD"]
     client.cookies.clear()
-    r = client.post("/api/auth/login", json={"email": "Rita", "password": PASSWORD})
+    r = client.post("/api/auth/login", json={"username": "Rita", "password": PASSWORD})
     assert r.status_code == 200, r.text
-    assert client.get("/api/auth/me").json()["email"] == "rita"
+    assert client.get("/api/auth/me").json()["username"] == "rita"

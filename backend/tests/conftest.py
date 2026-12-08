@@ -70,7 +70,7 @@ def anon():
 def client(anon):
     r = anon.post(
         "/api/auth/signup",
-        json={"email": "owner@example.org", "password": PASSWORD, "name": "Test Owner"},
+        json={"username": "owner@example.org", "password": PASSWORD, "name": "Test Owner"},
     )
     assert r.status_code == 201, r.text
     return anon

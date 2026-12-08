@@ -119,7 +119,7 @@ in
       "trustedUserHeader"
     ] "Tallied no longer signs people in from a proxy header; everyone signs in with a password.")
     (lib.mkRemovedOptionModule [ "services" "tallied" "users" ]
-      "Create accounts with a password instead: `tallied-admin create-user EMAIL [--admin]`, or sign up in the browser."
+      "Create accounts with a password instead: `tallied-admin create-user USERNAME [--admin]`, or sign up in the browser."
     )
   ];
 
@@ -231,7 +231,7 @@ in
           options = {
             user = mkOption {
               type = types.str;
-              description = "Email of the account the channel belongs to.";
+              description = "Username of the account the channel belongs to.";
             };
             kind = mkOption {
               type = types.enum [
@@ -298,7 +298,7 @@ in
       user = mkOption {
         type = types.str;
         example = "me@example.org";
-        description = "Email of the Tallied account the MCP server acts for.";
+        description = "Username of the Tallied account the MCP server acts for.";
       };
       scopes = mkOption {
         type = types.listOf (

@@ -88,10 +88,10 @@ services.caddy.virtualHosts."money.example.org".extraConfig = "reverse_proxy 127
 
 Everyone signs in with a password. Tallied never signs anyone in from a proxy header (such
 as Tailscale's `Tailscale-User-Login`). Create accounts by signing up in the browser (first
-account only) or with `tallied-admin create-user EMAIL [--admin]`, which asks for a password.
-A login can be an email address or a plain username (`timmy`). Change one with
-`tallied-admin rename-user OLD NEW`, make someone admin with `tallied-admin make-admin LOGIN`.
-Remove one with `tallied-admin delete-user EMAIL` (deletes all their data; people can also
+account only) or with `tallied-admin create-user USERNAME [--admin]`, which asks for a
+password. Logins are usernames (Tallied never sends email). Change one with
+`tallied-admin rename-user OLD NEW`, make someone admin with `tallied-admin make-admin USERNAME`.
+Remove one with `tallied-admin delete-user USERNAME` (deletes all their data; people can also
 delete their own account under Settings → Profile).
 
 ## Docker Compose

@@ -68,7 +68,6 @@ python3Packages.buildPythonApplication {
       psycopg
       alembic
       pydantic
-      email-validator
       pydantic-settings
       argon2-cffi
       python-multipart

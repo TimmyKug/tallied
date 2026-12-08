@@ -55,7 +55,7 @@ def _start_session(
 
 
 class _FailureLimiter:
-    """Failed logins per key (IP, email) in a sliding window, in memory (one API process)."""
+    """Failed logins per key (IP, username) in a sliding window, in memory (one API process)."""
 
     def __init__(self, limit: int = 10, window: timedelta = timedelta(minutes=15)):
         self.limit, self.window = limit, window
@@ -104,7 +104,7 @@ def signup(
     if users > 0 or not settings.allow_signup:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "sign-up is closed")
     user = User(
-        email=body.email.lower(),
+        username=body.username.lower(),
         name=body.name,
         password_hash=hash_password(body.password),
         is_admin=True,
@@ -126,17 +126,17 @@ def login(
     settings: Settings = Depends(get_settings),
 ):
     ip = request.client.host if request.client else "?"
-    keys = (f"ip:{ip}", f"email:{body.email.lower()}")
+    keys = (f"ip:{ip}", f"user:{body.username.lower()}")
     if any(_limiter.blocked(k) for k in keys):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS, "too many failed attempts; try again in 15 minutes"
         )
-    user = db.scalar(select(User).where(User.email == body.email.lower()))
+    user = db.scalar(select(User).where(User.username == body.username.lower()))
     if not verify_password(body.password, user.password_hash if user else None) or not user:
         for k in keys:
             _limiter.fail(k)
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "wrong email or password")
-    _limiter.reset(f"email:{body.email.lower()}")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "wrong username or password")
+    _limiter.reset(f"user:{body.username.lower()}")
     _start_session(db, user, request, response, settings)
     return user
 
@@ -186,12 +186,12 @@ def reset_me(
     """Delete all of the user's finance data and start over with the default categories.
 
     Kept: the login itself, password, sessions, API tokens, notification channels, preferences
-    and the activity log. Confirmed by typing the account's email address."""
+    and the activity log. Confirmed by typing the username."""
     from tallied.domain.wipe import wipe_user_data
 
     user = db.merge(caller.user)
-    if body.confirm.strip().lower() != user.email.lower():
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "type your email address to confirm")
+    if body.confirm.strip().lower() != user.username.lower():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "type your username to confirm")
     counts = wipe_user_data(db, user.id)
     seed_user(db, user)
     audit.record(
@@ -224,8 +224,8 @@ def delete_me(
     from tallied.domain.wipe import delete_user
 
     user = db.merge(caller.user)
-    if body.confirm.strip().lower() != user.email.lower():
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "type your email address to confirm")
+    if body.confirm.strip().lower() != user.username.lower():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "type your username to confirm")
     if user.password_hash and not verify_password(body.password or "", user.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "password is wrong")
     others = db.scalar(select(func.count()).select_from(User).where(User.id != user.id))

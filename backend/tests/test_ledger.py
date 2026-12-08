@@ -126,7 +126,7 @@ def test_counterparties_sharing_an_iban(db):
     from tallied.db.models import AccountType, User
     from tallied.domain.ledger import get_or_create_counterparty, names_compatible
 
-    user = User(email="iban@example.org", name="I")
+    user = User(username="iban@example.org", name="I")
     db.add(user)
     db.flush()
     exp = AccountType.EXPENSE
