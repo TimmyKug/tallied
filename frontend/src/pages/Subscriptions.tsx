@@ -1,7 +1,8 @@
 import { useMutation } from "@tanstack/react-query";
-import { BellRing, Check, Repeat, ScanSearch, X } from "lucide-react";
+import { BellRing, Check, FileText, Repeat, ScanSearch, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { CancelLetter } from "@/components/CancelLetter";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardHeader, Empty, ErrorNote, Field, Initials, Input, Money, PageHeader, Sheet, Skeleton } from "@/components/ui";
 import { patch, post } from "@/lib/api";
@@ -16,7 +17,9 @@ export default function Subscriptions() {
   const params = useParams();
   const navigate = useNavigate();
   const [openId, setOpenId] = useState<number | null>(params.id ? Number(params.id) : null);
-  useEffect(() => setOpenId(params.id ? Number(params.id) : null), [params.id]);
+  useEffect(() => {
+    setOpenId(params.id ? Number(params.id) : null);
+  }, [params.id]);
   const refresh = useLedgerRefresh();
   const toast = useToast();
   const setStatus = useMutation({
@@ -121,6 +124,7 @@ function SubList({ title, subs, onOpen, muted }: { title: string; subs: Subscrip
 
 function SubSheet({ sub, onClose }: { sub: Subscription | null; onClose: () => void }) {
   const [f, setF] = useState({ notice_period_days: "", contract_end: "", notes: "" });
+  const [letter, setLetter] = useState(false);
   useEffect(() => {
     if (sub) setF({ notice_period_days: sub.notice_period_days?.toString() ?? "", contract_end: sub.contract_end ?? "", notes: sub.notes });
   }, [sub]);
@@ -167,10 +171,12 @@ function SubSheet({ sub, onClose }: { sub: Subscription | null; onClose: () => v
           </form>
           <div className="flex flex-wrap gap-2">
             {sub.status !== "active" && <Button icon={Check} onClick={() => save.mutate({ status: "active" })}>Mark active</Button>}
+            {sub.status !== "cancelled" && <Button icon={FileText} onClick={() => setLetter(true)}>Cancellation letter</Button>}
             {sub.status !== "cancelled" && <Button onClick={() => save.mutate({ status: "cancelled" })}>I cancelled it</Button>}
             {sub.status !== "dismissed" && <Button variant="ghost" onClick={() => (save.mutate({ status: "dismissed" }), onClose())}>Not a subscription</Button>}
           </div>
           <Link to={`/transactions?q=subscription:${sub.id}`} className="block text-sm text-accent hover:underline">See all payments →</Link>
+          {letter && <CancelLetter sub={sub} open onClose={() => setLetter(false)} />}
         </div>
       )}
     </Sheet>

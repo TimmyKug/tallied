@@ -28,7 +28,8 @@ First version.
   one tap.
 - Subscription and contract detection with price-change, missed-payment and
   cancellation-deadline alerts (after the minimum term, the next payment date still
-  reachable with the notice period).
+  reachable with the notice period), and a cancellation letter (German or English) to copy
+  or e-mail.
 
 **Planning and insight**
 - Budgets (week to year, rollover), savings goals with the monthly amount needed, balance
