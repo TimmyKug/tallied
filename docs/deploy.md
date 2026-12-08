@@ -139,6 +139,8 @@ All settings are environment variables. Secrets also accept a `*_FILE` variant h
 | `TALLIED_FINTS_PRODUCT_ID` / `_FILE` | | enables FinTS |
 | `TALLIED_FINTS_SYNC_INTERVAL_MINUTES` | `360` | unattended sync interval |
 | `TALLIED_TRUSTED_USER_HEADER` | | e.g. `Tailscale-User-Login` |
+| `TALLIED_PAPERLESS_URL`, `TALLIED_PAPERLESS_TOKEN` / `_FILE` | | Paperless-ngx API address and token: transactions show matching documents |
+| `TALLIED_PAPERLESS_PUBLIC_URL` | `TALLIED_PAPERLESS_URL` | Paperless address for links in the browser |
 
 ## Notifications
 

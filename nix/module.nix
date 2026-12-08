@@ -49,12 +49,22 @@ let
   // optionalAttrs (cfg.database.passwordFile != null) {
     PGPASSFILE = "%d/pgpass";
   }
+  // optionalAttrs (cfg.paperless.url != null) {
+    TALLIED_PAPERLESS_URL = cfg.paperless.url;
+  }
+  // optionalAttrs (cfg.paperless.publicUrl != null) {
+    TALLIED_PAPERLESS_PUBLIC_URL = cfg.paperless.publicUrl;
+  }
+  // optionalAttrs (cfg.paperless.tokenFile != null) {
+    TALLIED_PAPERLESS_TOKEN_FILE = "%d/paperless_token";
+  }
   // cfg.environment;
 
   credentials =
     lib.optional (cfg.secretKeyFile != null) "secret_key:${cfg.secretKeyFile}"
     ++ lib.optional (cfg.fintsProductIdFile != null) "fints_product_id:${cfg.fintsProductIdFile}"
-    ++ lib.optional (cfg.database.passwordFile != null) "pgpass:${cfg.database.passwordFile}";
+    ++ lib.optional (cfg.database.passwordFile != null) "pgpass:${cfg.database.passwordFile}"
+    ++ lib.optional (cfg.paperless.tokenFile != null) "paperless_token:${cfg.paperless.tokenFile}";
 
   hardening = {
     User = "tallied";
@@ -162,6 +172,28 @@ in
         File with your FinTS product registration number. Without it, bank sync via FinTS is
         disabled; file imports still work. See docs/fints.md.
       '';
+    };
+
+    paperless = {
+      url = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "http://127.0.0.1:28981";
+        description = ''
+          Paperless-ngx API address as Tallied reaches it. With `tokenFile`, a transaction
+          shows matching documents (invoices, receipts). Read-only, owner's session only.
+        '';
+      };
+      publicUrl = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "Paperless address for links in the browser (default: `url`).";
+      };
+      tokenFile = mkOption {
+        type = types.nullOr types.path;
+        default = null;
+        description = "File with a Paperless API token (Profile → API auth token).";
+      };
     };
 
     database = {
@@ -353,6 +385,7 @@ in
             removeAttrs environment [
               "TALLIED_SECRET_KEY_FILE"
               "TALLIED_FINTS_PRODUCT_ID_FILE"
+              "TALLIED_PAPERLESS_TOKEN_FILE"
               "PGPASSFILE"
             ]
           )

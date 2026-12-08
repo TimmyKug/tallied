@@ -38,6 +38,9 @@ First version.
   twice?" alert for matching recent payments to the same payee.
 
 **Everything else**
+- Paperless-ngx link: a transaction shows the documents that probably belong to it
+  (payee name, dates around the booking), searchable. Only in your own session; API tokens
+  can't reach Paperless through Tallied.
 - REST API with scoped tokens and an MCP server for AI assistants (never moves money).
 - CSV and JSON export; German or English number format.
 - PWA, light and dark theme, command palette.

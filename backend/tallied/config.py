@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     # Minimum minutes between unattended syncs of one connection (PSD2: ~4/day).
     fints_sync_interval_minutes: int = 360
 
+    # Paperless-ngx: show matching documents (invoices, receipts) on a transaction. API base
+    # as Tallied reaches it, and optionally the address your browser uses for links.
+    paperless_url: str | None = None
+    paperless_public_url: str | None = None
+    paperless_token: str | None = None
+    paperless_token_file: str | None = None
+
     # Trusted reverse-proxy header carrying the user's email (e.g. Tailscale-User-Login).
     # Only set this when the app is reachable exclusively through that proxy.
     trusted_user_header: str | None = None
@@ -54,6 +61,8 @@ class Settings(BaseSettings):
             self.secret_key = _read_secret(self.secret_key_file)
         if not self.fints_product_id:
             self.fints_product_id = _read_secret(self.fints_product_id_file)
+        if not self.paperless_token:
+            self.paperless_token = _read_secret(self.paperless_token_file)
         return self
 
 

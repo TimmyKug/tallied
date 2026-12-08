@@ -246,6 +246,7 @@ export interface Meta {
   name: string;
   version: string;
   fints_enabled: boolean;
+  paperless_enabled: boolean;
   signup_open: boolean;
   scopes: Record<string, string>;
   event_types: Record<string, string>;

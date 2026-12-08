@@ -25,12 +25,14 @@ router = APIRouter(prefix="/api", tags=["system"])
 def meta(db: Session = Depends(get_db)):
     """Public facts about this instance (no login needed): used by the login screen."""
     from tallied.importers.fints.sync import fints_enabled
+    from tallied.integrations import paperless
 
     s = get_settings()
     return {
         "name": "Tallied",
         "version": __version__,
         "fints_enabled": fints_enabled(),
+        "paperless_enabled": paperless.enabled(),
         "signup_open": s.allow_signup and not db.scalar(select(func.count()).select_from(User)),
         "scopes": SCOPES,
         "event_types": notify.EVENT_TYPES,

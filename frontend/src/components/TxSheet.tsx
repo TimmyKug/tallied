@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { get, post } from "@/lib/api";
 import { counterparty, cx, date, money, signedAmount } from "@/lib/format";
-import { categoryIndex, useCategories, useDeleteSplit, useLedgerRefresh, useUpdateSplit } from "@/lib/queries";
+import { categoryIndex, useCategories, useDeleteSplit, useLedgerRefresh, useMeta, useUpdateSplit } from "@/lib/queries";
 import type { Category, Group } from "@/lib/types";
+import { Documents } from "./Documents";
 import { useToast } from "./toast";
 import { Badge, Button, CategoryDot, Sheet, Spinner } from "./ui";
 
@@ -158,6 +159,7 @@ export function TxSheet({ id, onClose }: { id: number | null; onClose: () => voi
   const navigate = useNavigate();
   const [picking, setPicking] = useState(false);
   const [notes, setNotes] = useState("");
+  const meta = useMeta().data;
   // After a category is set by hand: other uncategorised payments from the same payee.
   const [offer, setOffer] = useState<{ ids: number[]; payee: string; categoryId: number; category: string } | null>(null);
   const [filing, setFiling] = useState(false);
@@ -330,6 +332,8 @@ export function TxSheet({ id, onClose }: { id: number | null; onClose: () => voi
             {typeof s.extra?.booking_text === "string" && <Row label="Bank text">{s.extra.booking_text}</Row>}
             <Row label="Added by">{by(group.created_by) ?? group.created_by}</Row>
           </div>
+
+          {meta?.paperless_enabled && <Documents txId={s.id} />}
 
           <div className="flex flex-wrap gap-2">
             <Button

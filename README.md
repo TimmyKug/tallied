@@ -43,6 +43,7 @@ code path in Tallied can move money.
 - **Budgets** per category and week, month, quarter or year, with warnings before you run over.
 - **Forecast** of your balance over the coming weeks, from known subscriptions and income.
 - **Reports**: money flow (Sankey), spending by category, cash flow, top payees, net worth.
+- **Paperless-ngx**: each transaction lists the invoices and receipts that match it.
 - **Depots**: securities from the bank sync (or typed in), valued at market price, with
   gains and the depot's value over time; net worth uses the market value.
 - **Notifications** via [ntfy](https://ntfy.sh) (no Google services needed) or webhooks.
