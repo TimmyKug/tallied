@@ -34,6 +34,9 @@ code path in Tallied can move money.
 - **Rules** in the spirit of Firefly III ("if payee contains … set category …"), with a
   dry-run preview against your history; create one straight from a transaction. Rules and
   assistants never overwrite what you set by hand.
+- **Categorises itself**: remembers the category you chose per payee, learns from your history
+  (a small local classifier, no cloud) and knows common German and European chains out of the
+  box, so even a first import of years of history arrives mostly sorted.
 - **Subscriptions and contracts**: detected from recurring payments, with price-change and
   missed-payment alerts and cancellation deadlines.
 - **Budgets** per category and week, month, quarter or year, with warnings before you run over.

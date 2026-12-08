@@ -139,6 +139,7 @@ function by(source: string | undefined) {
   if (source.startsWith("rule:")) return "a rule";
   if (source === "memory") return "category memory";
   if (source === "ml") return "auto-categorisation";
+  if (source === "known") return "known merchant";
   if (source.startsWith("token:")) return source.slice(6);
   if (source.startsWith("import:")) return "the bank";
   return source;

@@ -1,4 +1,5 @@
-"""What happens to every new transaction: rules → payee memory → classifier → events."""
+"""What happens to every new transaction: rules → payee memory → classifier → known
+merchants → events."""
 
 from __future__ import annotations
 
@@ -38,6 +39,9 @@ def process_new(
         suggest_categories(db, user_id, [tx for tx in txs if tx.category_id is None])
     except ImportError:  # pragma: no cover - classifier is optional
         pass
+    from tallied.automation.known import apply_known
+
+    apply_known(db, user_id, txs)
     db.flush()
     if notify:
         from tallied.notify.events import transactions_imported

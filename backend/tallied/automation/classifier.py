@@ -93,7 +93,7 @@ def train(db: Session, user_id: int, limit: int = 5000) -> Model:
         (features(tx), tx.category_id)
         for tx in rows
         if tx.category_id is not None
-        and (tx.provenance or {}).get("category_id", {}).get("by") != "ml"
+        and (tx.provenance or {}).get("category_id", {}).get("by") not in ("ml", "known")
     ]
     return Model().fit(examples)
 

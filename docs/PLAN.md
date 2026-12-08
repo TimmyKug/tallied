@@ -192,9 +192,11 @@ are replaced by the booked entry.
 2. **Payee memory**: last confirmed category for this counterparty/creditor ID.
 3. **Classifier**: TF-IDF over payee + purpose + amount bucket + weekday → linear model,
    retrained nightly per user; only applied above a confidence threshold, otherwise left
-   as a suggestion.
-4. **Assistant** (optional, via API/MCP) for what's still uncategorised.
-5. The user.
+   as a suggestion. (Built: pure-Python Naive Bayes, `automation/classifier.py`.)
+4. **Known merchants** (`automation/known.py`): a built-in list of common chains mapped to
+   the default categories, for the cold start; skipped if the category was renamed.
+5. **Assistant** (optional, via API/MCP) for what's still uncategorised.
+6. The user.
 
 ### 7.3 Provenance and "user edits win"
 Every automatically set field records who set it. A field the user changed is locked:
