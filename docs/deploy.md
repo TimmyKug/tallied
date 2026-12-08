@@ -31,9 +31,9 @@ Add the flake and enable the module:
 services.tallied = {
   enable = true;
   baseUrl = "https://money.example.org";
-  secretKeyFile = config.age.secrets.tallied-key.path;            # `tallied gen-key`
-  fintsProductIdFile = config.age.secrets.fints-product-id.path;  # optional, docs/fints.md
+  secretKeyFile = config.age.secrets.tallied-key.path;  # `tallied gen-key`
 };
+# Bank sync: enter the FinTS product ID in the app, Settings → Banks (docs/fints.md).
 ```
 
 This creates a local PostgreSQL database, runs migrations (`tallied-migrate.service`), then
@@ -51,7 +51,6 @@ more people with `sudo tallied-admin create-user other@example.org`.
 | `host`, `port` | `127.0.0.1`, `8000` | where the web app listens |
 | `baseUrl` | (required) | public URL, used in notification links |
 | `secretKeyFile` | `null` | encrypts bank PINs; required for bank connections |
-| `fintsProductIdFile` | `null` | enables FinTS bank sync |
 | `trustedUserHeader` | `null` | sign in via a reverse-proxy header (see below) |
 | `cookieSecure` | `true` | set `false` only for plain HTTP |
 | `allowSignup` | `true` | allow creating the first account in the browser |
@@ -136,7 +135,6 @@ All settings are environment variables. Secrets also accept a `*_FILE` variant h
 | `TALLIED_SESSION_DAYS` | `30` | how long a login lasts |
 | `TALLIED_ALLOW_SIGNUP` | `true` | first account via the browser |
 | `TALLIED_SECRET_KEY` / `_FILE` | | 32-byte base64 key, `tallied gen-key` |
-| `TALLIED_FINTS_PRODUCT_ID` / `_FILE` | | enables FinTS |
 | `TALLIED_FINTS_SYNC_INTERVAL_MINUTES` | `360` | unattended sync interval |
 | `TALLIED_TRUSTED_USER_HEADER` | | e.g. `Tailscale-User-Login` |
 | `TALLIED_PAPERLESS_URL`, `TALLIED_PAPERLESS_TOKEN` / `_FILE` | | Paperless-ngx API address and token: transactions show matching documents |

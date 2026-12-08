@@ -15,7 +15,6 @@ import pytest
 from fints.client import NeedTANResponse
 from fints.segments.base import FinTS3Segment
 
-from tallied.config import get_settings
 from tallied.importers.fints import guard
 from tallied.importers.fints import sync as fsync
 
@@ -123,8 +122,9 @@ class FakeBank:
 
 
 @pytest.fixture
-def fints_on(monkeypatch):
-    monkeypatch.setattr(get_settings(), "fints_product_id", "TESTPRODUCT")
+def fints_on(db):
+    fsync.set_product_id(db, "TESTPRODUCT1", user_id=None)
+    db.commit()
     yield
 
 
@@ -344,11 +344,10 @@ def test_bank_refusal_reason_reaches_the_user():
     assert "system_id" not in text  # library jargon stays in the log
 
 
-def test_product_id_set_in_the_app(client, token_client, db, monkeypatch):
-    """The first account (an admin) can set the product ID in the app; it wins over config."""
+def test_product_id_set_in_the_app(client, token_client, db):
+    """The first account (an admin) enters the product ID in the app; that enables bank sync."""
     assert client.get("/api/meta").json()["fints_enabled"] is False
-    r = client.get("/api/fints/product-id").json()
-    assert r == {"set": False, "source": None, "config_set": False, "hint": None, "length": 0}
+    assert client.get("/api/fints/product-id").json() == {"set": False, "hint": None, "length": 0}
 
     bad = client.put("/api/fints/product-id", json={"product_id": "not valid!"})
     assert bad.status_code == 422
@@ -356,13 +355,7 @@ def test_product_id_set_in_the_app(client, token_client, db, monkeypatch):
     # Pasted with spaces (as printed on the registration letter): stored without them.
     r = client.put("/api/fints/product-id", json={"product_id": " ABCDEF0123 456789ABCDEF012 "})
     assert r.status_code == 200, r.text
-    assert r.json() == {
-        "set": True,
-        "source": "app",
-        "config_set": False,
-        "hint": "…F012",
-        "length": 25,
-    }
+    assert r.json() == {"set": True, "hint": "…F012", "length": 25}
     assert client.get("/api/meta").json()["fints_enabled"] is True
     assert fsync.product_id(db) == "ABCDEF0123456789ABCDEF012"
     # Stored encrypted, never in plain text.
@@ -371,16 +364,11 @@ def test_product_id_set_in_the_app(client, token_client, db, monkeypatch):
     row = db.get(AppSetting, fsync.PRODUCT_ID_KEY)
     assert b"ABCDEF0123" not in row.secret
 
-    # The app's value wins over the server config.
-    monkeypatch.setattr(get_settings(), "fints_product_id", "CONFIGVALUE123")
-    assert fsync.product_id_status(db)["source"] == "app"
+    # Removing it turns bank sync off again.
     client.put("/api/fints/product-id", json={"product_id": ""})
     db.expire_all()
-    assert fsync.product_id_status(db) == {
-        "value": "CONFIGVALUE123",
-        "source": "config",
-        "config_set": True,
-    }
+    assert fsync.product_id(db) is None
+    assert client.get("/api/meta").json()["fints_enabled"] is False
 
     # Tokens can't touch it.
     t = token_client("read", "write:annotations", "write:rules")

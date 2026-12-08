@@ -16,7 +16,6 @@ TEST_DB = os.environ.get(
 os.environ["TALLIED_DATABASE_URL"] = TEST_DB
 os.environ["TALLIED_COOKIE_SECURE"] = "false"
 os.environ.setdefault("TALLIED_SECRET_KEY", "dGVzdC1rZXktdGVzdC1rZXktdGVzdC1rZXktdGVzdCE=")
-os.environ.pop("TALLIED_FINTS_PRODUCT_ID", None)
 
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402

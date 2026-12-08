@@ -262,9 +262,9 @@ function Banks() {
   );
 }
 
-type ProductStatus = { set: boolean; source: "app" | "config" | null; config_set: boolean; hint: string | null; length: number };
+type ProductStatus = { set: boolean; hint: string | null; length: number };
 
-/** The FinTS product registration ID: set in the app (wins over the server config) by an admin. */
+/** The FinTS product registration ID, entered by an admin. */
 function ProductId() {
   const qc = useQueryClient();
   const { data: me } = useMe();
@@ -281,14 +281,13 @@ function ProductId() {
     },
   });
   const s = st.data;
-  const where = s?.source === "app" ? "saved in Tallied" : s?.source === "config" ? "from the server config" : null;
   return (
     <Card>
       <CardHeader
         title="FinTS product ID"
         subtitle={
           s?.set
-            ? `Set (${s.length} characters, ending ${s.hint}), ${where}.`
+            ? `Set: ${s.length} characters, ending ${s.hint}. Compare with your registration letter.`
             : "Not set. Banks only talk to registered software; the registration is free."
         }
         action={
@@ -306,9 +305,9 @@ function ProductId() {
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="primary" loading={save.isPending}>Save</Button>
             <Button type="button" variant="ghost" onClick={() => (setEditing(false), save.reset())}>Cancel</Button>
-            {s?.source === "app" && (
+            {s?.set && (
               <Button type="button" variant="ghost" className="ml-auto" onClick={() => save.mutate("")}>
-                {s.config_set ? "Use the server config instead" : "Remove"}
+                Remove
               </Button>
             )}
           </div>

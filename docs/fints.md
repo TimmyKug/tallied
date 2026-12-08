@@ -34,20 +34,19 @@ Tallied needs two settings:
 
 | Setting | What | How |
 |---|---|---|
-| FinTS product ID | the number from step 1 | **Settings → Banks → FinTS product ID** (admins), or `TALLIED_FINTS_PRODUCT_ID` (or `_FILE`) from your secret store |
+| FinTS product ID | the number from step 1 | an admin enters it in the app: **Settings → Banks → FinTS product ID** |
 | `TALLIED_SECRET_KEY` (or `_FILE`) | encrypts your banking PIN (and a product ID entered in the app) at rest | `tallied gen-key` |
 
-A product ID entered in the app is stored encrypted and wins over the server config, so a
-typo can be fixed without a redeploy; "Use the server config instead" removes it again. The
-app only ever shows its length and last four characters, to compare with your letter.
+The product ID is stored encrypted with the secret key. The app only ever shows its length
+and last four characters, to compare with your letter.
 
-- **NixOS**: `services.tallied.fintsProductIdFile` and `services.tallied.secretKeyFile`
-  (point them at agenix or sops-nix secrets). See [`deploy.md`](deploy.md).
-- **Docker**: `TALLIED_FINTS_PRODUCT_ID` and `TALLIED_SECRET_KEY` in `deploy/.env`.
+The secret key comes from the server config:
 
-After changing the config, restart Tallied (not needed when entering the ID in the app).
-**Settings → Banks** now shows "Connect a bank" instead of the hint about
-the missing product ID.
+- **NixOS**: `services.tallied.secretKeyFile` (point it at an agenix or sops-nix secret).
+  See [`deploy.md`](deploy.md).
+- **Docker**: `TALLIED_SECRET_KEY` in `deploy/.env`.
+
+Once the product ID is saved, **Settings → Banks** shows "Connect a bank"; no restart needed.
 
 ## 3. Connect your bank
 

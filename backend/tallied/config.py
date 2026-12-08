@@ -39,8 +39,6 @@ class Settings(BaseSettings):
 
     # FinTS: product registration number from the Deutsche Kreditwirtschaft. Without it, the
     # FinTS importer is disabled; everything else works.
-    fints_product_id: str | None = None
-    fints_product_id_file: str | None = None
     # Minimum minutes between unattended syncs of one connection (PSD2: ~4/day).
     fints_sync_interval_minutes: int = 360
 
@@ -59,8 +57,6 @@ class Settings(BaseSettings):
     def _load_secret_files(self) -> "Settings":
         if not self.secret_key:
             self.secret_key = _read_secret(self.secret_key_file)
-        if not self.fints_product_id:
-            self.fints_product_id = _read_secret(self.fints_product_id_file)
         if not self.paperless_token:
             self.paperless_token = _read_secret(self.paperless_token_file)
         return self

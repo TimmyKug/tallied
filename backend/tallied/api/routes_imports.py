@@ -402,16 +402,9 @@ class ProductIdIn(BaseModel):
     product_id: str | None = Field(default=None, max_length=100)
 
 
-def _product_out(st: dict[str, Any]) -> dict[str, Any]:
-    v = st["value"]
+def _product_out(v: str | None) -> dict[str, Any]:
     # Never sent back in full: the registration terms ask not to pass the ID on.
-    return {
-        "set": bool(v),
-        "source": st["source"],
-        "config_set": st["config_set"],
-        "hint": f"…{v[-4:]}" if v else None,
-        "length": len(v) if v else 0,
-    }
+    return {"set": bool(v), "hint": f"…{v[-4:]}" if v else None, "length": len(v) if v else 0}
 
 
 def _admin(caller: Caller) -> None:
@@ -425,7 +418,7 @@ def get_product_id(
 ):
     from tallied.importers.fints import sync
 
-    return _product_out(sync.product_id_status(db))
+    return _product_out(sync.product_id(db))
 
 
 @router.put("/fints/product-id")
@@ -434,7 +427,7 @@ def put_product_id(
     caller: Caller = Depends(require_session_or_admin),
     db: Session = Depends(get_db),
 ):
-    """Save the FinTS product ID in the app (wins over the server config); empty removes it."""
+    """Save the FinTS product ID (empty removes it)."""
     from tallied.importers.fints import sync
 
     _admin(caller)
@@ -454,7 +447,7 @@ def put_product_id(
         after={"set": bool(value)},
     )
     db.commit()
-    return _product_out(sync.product_id_status(db))
+    return _product_out(sync.product_id(db))
 
 
 @router.get("/bank-connections")

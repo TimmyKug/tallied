@@ -7,8 +7,9 @@
 #     enable = true;
 #     baseUrl = "https://money.example.org";
 #     secretKeyFile = "/run/secrets/tallied-key";    # `tallied gen-key`
-#     fintsProductIdFile = "/run/secrets/fints-id";  # optional, enables bank sync
 #   };
+#
+# Bank sync starts once an admin enters the FinTS product ID in the app (Settings → Banks).
 flake:
 {
   config,
@@ -43,9 +44,6 @@ let
   // optionalAttrs (cfg.secretKeyFile != null) {
     TALLIED_SECRET_KEY_FILE = "%d/secret_key";
   }
-  // optionalAttrs (cfg.fintsProductIdFile != null) {
-    TALLIED_FINTS_PRODUCT_ID_FILE = "%d/fints_product_id";
-  }
   // optionalAttrs (cfg.database.passwordFile != null) {
     PGPASSFILE = "%d/pgpass";
   }
@@ -73,7 +71,6 @@ let
 
   credentials =
     lib.optional (cfg.secretKeyFile != null) "secret_key:${cfg.secretKeyFile}"
-    ++ lib.optional (cfg.fintsProductIdFile != null) "fints_product_id:${cfg.fintsProductIdFile}"
     ++ lib.optional (cfg.database.passwordFile != null) "pgpass:${cfg.database.passwordFile}"
     ++ lib.optional (cfg.paperless.tokenFile != null) "paperless_token:${cfg.paperless.tokenFile}";
 
@@ -113,6 +110,12 @@ let
   tallied = lib.getExe cfg.package;
 in
 {
+  imports = [
+    (lib.mkRemovedOptionModule [ "services" "tallied" "fintsProductIdFile" ]
+      "Enter the FinTS product ID in Tallied instead: Settings → Banks (admins)."
+    )
+  ];
+
   options.services.tallied = {
     enable = mkEnableOption "Tallied, a self-hosted personal finance app";
 
@@ -173,15 +176,6 @@ in
       description = ''
         File with the key that encrypts bank PINs at rest (`tallied gen-key`). Required for
         bank connections. Keep it out of the Nix store (agenix, sops-nix, ...).
-      '';
-    };
-
-    fintsProductIdFile = mkOption {
-      type = types.nullOr types.path;
-      default = null;
-      description = ''
-        File with your FinTS product registration number. Without it, bank sync via FinTS is
-        disabled; file imports still work. See docs/fints.md.
       '';
     };
 
@@ -395,16 +389,12 @@ in
           lib.mapAttrsToList (k: v: "${k}=${lib.escapeShellArg (lib.replaceStrings [ "%d/" ] [ "" ] v)}") (
             removeAttrs environment [
               "TALLIED_SECRET_KEY_FILE"
-              "TALLIED_FINTS_PRODUCT_ID_FILE"
               "TALLIED_PAPERLESS_TOKEN_FILE"
               "PGPASSFILE"
             ]
           )
         )}
         ${lib.optionalString (cfg.secretKeyFile != null) "TALLIED_SECRET_KEY_FILE=${cfg.secretKeyFile}"}
-        ${lib.optionalString (
-          cfg.fintsProductIdFile != null
-        ) "TALLIED_FINTS_PRODUCT_ID_FILE=${cfg.fintsProductIdFile}"}
         ${lib.optionalString (cfg.database.passwordFile != null) "PGPASSFILE=${cfg.database.passwordFile}"}
         set +a
         cd /var/lib/tallied

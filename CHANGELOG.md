@@ -20,8 +20,9 @@ First version.
 - When the bank refuses a connection, the error says why in plain words (e.g. product ID
   not accepted, wrong PIN) with the bank's own code and text, and the half-made connection
   is removed.
-- The FinTS product ID can be entered in Settings → Banks (admins; stored encrypted, wins
-  over the server config).
+- The FinTS product ID is entered in the app, Settings → Banks (admins; stored encrypted).
+  It is no longer a server setting: `TALLIED_FINTS_PRODUCT_ID(_FILE)` and the NixOS option
+  `fintsProductIdFile` are gone (the option now fails with a pointer to the app).
 - Depot holdings: fetched over FinTS where the bank offers it (HKWPD), or entered by hand.
   Depots count at market value in balances and net worth, with gains on the purchase
   price and the value over time; the cash forecast leaves them out.

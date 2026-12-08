@@ -176,27 +176,15 @@ def _stored_product_id(db: Session) -> str | None:
         return None
 
 
-def product_id_status(db: Session | None = None) -> dict[str, Any]:
-    """Which product ID is used and where it comes from. A value saved in the app wins over
-    the server config, so it can be corrected without a redeploy."""
+def product_id(db: Session | None = None) -> str | None:
+    """The FinTS product ID, entered by an admin in Settings → Banks."""
     if db is None:
         with get_sessionmaker()() as session:
-            return product_id_status(session)
-    stored = _stored_product_id(db)
-    configured = get_settings().fints_product_id
-    value = stored or configured
-    return {
-        "value": value,
-        "source": "app" if stored else ("config" if configured else None),
-        "config_set": bool(configured),
-    }
+            return _stored_product_id(session)
+    return _stored_product_id(db)
 
 
-def product_id(db: Session | None = None) -> str | None:
-    return product_id_status(db)["value"]
-
-
-def set_product_id(db: Session, value: str | None, user_id: int) -> None:
+def set_product_id(db: Session, value: str | None, user_id: int | None) -> None:
     """Save (or with None, remove) the product ID made in the app."""
     row = db.get(AppSetting, PRODUCT_ID_KEY)
     if value is None:
@@ -231,7 +219,7 @@ def make_client(conn: BankConnection) -> Any:
     product = product_id()
     if not product:
         raise FintsUnavailable(
-            "No FinTS product ID set (Settings → Banks, or TALLIED_FINTS_PRODUCT_ID). "
+            "No FinTS product ID set: an admin enters it in Settings → Banks. "
             "See docs/fints.md for how to register one."
         )
     guard.install()
