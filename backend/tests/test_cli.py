@@ -84,3 +84,34 @@ def test_set_channel_upserts(db, tmp_path):
     assert ch.events == []
     with pytest.raises(SystemExit):
         main([*args, "--events", "no.such_event"])
+
+
+def test_usernames_rename_and_admin(db, client, anon):
+    from sqlalchemy import select
+
+    from tallied.db.models import User
+    from tests.conftest import PASSWORD
+
+    main(["create-user", "old@example.org", "--no-password"])
+    main(["rename-user", "old@example.org", "Timmy"])
+    main(["rename-user", "old@example.org", "xy", "--if-exists"])  # gone: fine
+    main(["make-admin", "timmy"])
+    user = db.scalar(select(User).where(User.email == "timmy"))
+    db.refresh(user)
+    assert user.is_admin
+    with pytest.raises(SystemExit):
+        main(["create-user", "not a login", "--no-password"])
+    with pytest.raises(SystemExit):
+        main(["rename-user", "timmy", "owner@example.org"])  # taken
+
+    import os
+
+    os.environ["TALLIED_NEW_PASSWORD"] = PASSWORD
+    try:
+        main(["create-user", "rita", "--exist-ok"])
+    finally:
+        del os.environ["TALLIED_NEW_PASSWORD"]
+    client.cookies.clear()
+    r = client.post("/api/auth/login", json={"email": "Rita", "password": PASSWORD})
+    assert r.status_code == 200, r.text
+    assert client.get("/api/auth/me").json()["email"] == "rita"

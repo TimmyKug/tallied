@@ -87,6 +87,12 @@ def cmd_create_user(args: argparse.Namespace) -> None:
         password = getpass.getpass("Password (min. 10 characters): ")
     if password is not None and len(password) < 10:
         sys.exit("password too short")
+    from tallied.api.schemas import check_login
+
+    try:
+        args.email = check_login(args.email)
+    except ValueError as e:
+        sys.exit(str(e))
     with get_sessionmaker()() as db:
         if db.scalar(select(User).where(User.email == args.email.lower())):
             if args.exist_ok:
@@ -142,6 +148,47 @@ def cmd_set_channel(args: argparse.Namespace) -> None:
         ch.enabled = not args.disabled
         db.commit()
         print(f"channel {args.name!r} ({args.kind}) set for {user.email}")
+
+
+def cmd_rename_user(args: argparse.Namespace) -> None:
+    """Change a login (email or username). With --if-exists, a missing old login is fine."""
+    from sqlalchemy import select
+
+    from tallied.api.schemas import check_login
+    from tallied.db import get_sessionmaker
+    from tallied.db.models import User
+
+    try:
+        new = check_login(args.new)
+    except ValueError as e:
+        sys.exit(str(e))
+    with get_sessionmaker()() as db:
+        user = db.scalar(select(User).where(User.email == args.old.strip().lower()))
+        if not user:
+            if args.if_exists:
+                print(f"no user {args.old}; nothing to rename")
+                return
+            sys.exit(f"no user {args.old}")
+        if db.scalar(select(User).where(User.email == new)):
+            sys.exit(f"{new} is taken")
+        user.email = new
+        db.commit()
+        print(f"renamed {args.old} to {new}")
+
+
+def cmd_make_admin(args: argparse.Namespace) -> None:
+    from sqlalchemy import select
+
+    from tallied.db import get_sessionmaker
+    from tallied.db.models import User
+
+    with get_sessionmaker()() as db:
+        user = db.scalar(select(User).where(User.email == args.email.strip().lower()))
+        if not user:
+            sys.exit(f"no user {args.email}")
+        user.is_admin = not args.off
+        db.commit()
+        print(f"{user.email} is {'an admin' if user.is_admin else 'no longer an admin'}")
 
 
 def cmd_delete_user(args: argparse.Namespace) -> None:
@@ -281,6 +328,17 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--events", default="", help="comma-separated event types; empty: all")
     s.add_argument("--disabled", action="store_true")
     s.set_defaults(func=cmd_set_channel)
+
+    s = sub.add_parser("rename-user", help="change a user's login (email or username)")
+    s.add_argument("old")
+    s.add_argument("new")
+    s.add_argument("--if-exists", action="store_true", help="succeed if OLD doesn't exist")
+    s.set_defaults(func=cmd_rename_user)
+
+    s = sub.add_parser("make-admin", help="make a user an admin (or not, with --off)")
+    s.add_argument("email")
+    s.add_argument("--off", action="store_true")
+    s.set_defaults(func=cmd_make_admin)
 
     s = sub.add_parser("delete-user", help="delete a user and all their data")
     s.add_argument("email")

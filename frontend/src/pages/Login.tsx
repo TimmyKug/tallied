@@ -71,8 +71,8 @@ export default function Login() {
               <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder="Optional" />
             </Field>
           )}
-          <Field label="Email">
-            <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoFocus />
+          <Field label="Email or username">
+            <Input required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
           </Field>
           <Field label="Password" hint={signup ? "At least 10 characters." : undefined}>
             <Input

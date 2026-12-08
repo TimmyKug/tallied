@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from tallied.db.models import AccountRole, AccountType, SubscriptionStatus, TransactionType
 
@@ -16,17 +17,35 @@ class Orm(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+_USERNAME = re.compile(r"[a-z0-9][a-z0-9._-]{1,63}")
+
+
+def check_login(v: str) -> str:
+    """A login is an email address or a username (letters, digits, . _ -), lowercase."""
+    v = v.strip().lower()
+    if len(v) > 320 or not (_EMAIL.fullmatch(v) or _USERNAME.fullmatch(v)):
+        raise ValueError("use an email address or a username (letters, digits, . _ -)")
+    return v
+
+
 # --- auth ------------------------------------------------------------------------------------
 
 
 class SignupIn(BaseModel):
-    email: EmailStr
+    # The login: an email address or a plain username such as "timmy".
+    email: str
     password: str = Field(min_length=10, max_length=200)
     name: str = ""
 
+    @field_validator("email")
+    @classmethod
+    def _login(cls, v: str) -> str:
+        return check_login(v)
+
 
 class LoginIn(BaseModel):
-    email: EmailStr
+    email: str = Field(max_length=320)
     password: str
 
 
