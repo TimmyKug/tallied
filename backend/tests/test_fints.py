@@ -299,3 +299,45 @@ def test_sync_stores_depot_holdings(client, fints_on, monkeypatch):
     client.post(f"/api/bank-connections/{conn['id']}/sync")
     h = client.get(f"/api/accounts/{depot['account_id']}/holdings").json()
     assert len(h["positions"]) == 2 and len(h["history"]) == 1
+
+
+def test_bank_refusal_reason_reaches_the_user():
+    """python-fints hides the bank's replies to its setup messages; we surface them."""
+    from types import SimpleNamespace
+
+    from fints.segments.dialog import HIRMG2
+
+    class Msg:
+        def __init__(self, responses):
+            self.responses = responses
+
+        def find_segments(self, cls):
+            if cls is HIRMG2:
+                return [SimpleNamespace(responses=self.responses)]
+            return []
+
+    class Client:
+        def process_response_message(self, dialog, message, internal_send=True):
+            return None
+
+        def fetch_tan_mechanisms(self):
+            self.process_response_message(
+                None,
+                Msg(
+                    [
+                        SimpleNamespace(code="9800", text="Dialog abgebrochen"),
+                        SimpleNamespace(code="9078", text="Produkt nicht zugelassen"),
+                        SimpleNamespace(code="0010", text="Nachricht entgegengenommen"),
+                    ]
+                ),
+            )
+            raise ValueError("Could not find system_id")
+
+    c = Client()
+    fsync._record_bank_messages(c)
+    with pytest.raises(ValueError) as exc:
+        c.fetch_tan_mechanisms()
+    text = fsync._explain(exc.value, c)
+    assert "9078 Produkt nicht zugelassen" in text
+    assert "0010" not in text  # only warnings and errors
+    assert "Could not find system_id" in text

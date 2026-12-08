@@ -17,6 +17,8 @@ First version.
   camt.052/053 (also zipped) and MT940. Re-imports and overlaps with the bank sync never
   create duplicates; every import can be undone.
 - Payees sharing a payment provider's IBAN stay separate.
+- When the bank refuses a connection, the error shows the bank's own reason (code and
+  text), and the half-made connection is removed.
 - Depot holdings: fetched over FinTS where the bank offers it (HKWPD), or entered by hand.
   Depots count at market value in balances and net worth, with gains on the purchase
   price and the value over time; the cash forecast leaves them out.

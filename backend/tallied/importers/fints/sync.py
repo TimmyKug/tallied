@@ -192,11 +192,48 @@ def make_client(conn: BankConnection) -> Any:
         product_id=settings.fints_product_id,
         from_data=state,
     )
+    _record_bank_messages(client)
     if conn.tan_mechanism and not state:
         client.set_tan_mechanism(conn.tan_mechanism)
     if conn.tan_medium:
         client.selected_tan_medium = conn.tan_medium
     return client
+
+
+def _record_bank_messages(client: Any) -> None:
+    """Keep the bank's status messages (code + text) on the client and log them.
+
+    python-fints neither logs nor raises on the bank's replies to its own setup messages
+    (e.g. the system-ID sync), so a refusal there only surfaced as "Could not find
+    system_id". With this, errors carry the bank's own reason (see :func:`_explain`).
+    """
+    from fints.segments.dialog import HIRMG2, HIRMS2
+
+    client.tallied_bank_messages = []
+    original = client.process_response_message
+
+    def process(dialog: Any, message: Any, internal_send: bool = True) -> Any:
+        for seg in [*message.find_segments(HIRMG2), *message.find_segments(HIRMS2)]:
+            for r in seg.responses:
+                code, text = str(r.code), str(r.text or "")
+                client.tallied_bank_messages.append((code, text))
+                level = logging.INFO if code[:1] in ("0", "1") else logging.WARNING
+                log.log(level, "bank says: %s %s", code, text)
+        return original(dialog, message, internal_send=internal_send)
+
+    client.process_response_message = process
+
+
+def _bank_reason(client: Any) -> str:
+    """The bank's warnings and errors from this session, for the user."""
+    msgs = getattr(client, "tallied_bank_messages", None) or []
+    seen: list[str] = []
+    for code, text in msgs:
+        if code[:1] in ("3", "9"):
+            line = f"{code} {text}".strip()
+            if line not in seen:
+                seen.append(line)
+    return "; ".join(seen)
 
 
 def _save_state(conn: BankConnection, client: Any) -> None:
@@ -228,7 +265,7 @@ def list_tan_mechanisms(db: Session, conn: BankConnection) -> list[dict[str, Any
         client.fetch_tan_mechanisms()
         mechanisms = client.get_tan_mechanisms()
     except Exception as e:
-        raise FintsError(_explain(e)) from e
+        raise FintsError(_explain(e, client)) from e
     _save_state(conn, client)
     out = []
     for sf, p in mechanisms.items():
@@ -262,7 +299,7 @@ def list_tan_media(db: Session, conn: BankConnection) -> list[str]:
         with client:
             _usage, media = client.get_tan_media()
     except Exception as e:
-        raise FintsError(_explain(e)) from e
+        raise FintsError(_explain(e, client)) from e
     _save_state(conn, client)
     db.flush()
     return [m.tan_medium_name for m in media if getattr(m, "tan_medium_name", None)]
@@ -501,8 +538,11 @@ def _align_opening_balance(db: Session, acct: Account, bank_balance: Decimal) ->
     db.flush()
 
 
-def _explain(e: Exception) -> str:
+def _explain(e: Exception, client: Any = None) -> str:
     text = str(e) or type(e).__name__
+    reason = _bank_reason(client) if client is not None else ""
+    if reason:
+        text = f"{text}. The bank said: {reason}"
     lowered = text.lower()
     if "9910" in text or ("pin" in lowered and "falsch" in lowered):
         return "The bank rejected the login or PIN."
@@ -620,9 +660,9 @@ def sync_connection(
         raise
     except Exception as e:
         log.exception("FinTS sync of connection %s failed", connection_id)
-        _fail(db, conn, _explain(e), interactive)
+        _fail(db, conn, _explain(e, client), interactive)
         if interactive:
-            raise FintsError(_explain(e)) from e
+            raise FintsError(_explain(e, client)) from e
         return None
 
 
@@ -680,8 +720,8 @@ def submit_tan(
         with _lock:
             _pending.pop(connection_id, None)
         log.exception("FinTS TAN step for connection %s failed", connection_id)
-        _fail(db, conn, _explain(e), True)
-        raise FintsError(_explain(e)) from e
+        _fail(db, conn, _explain(e, client), True)
+        raise FintsError(_explain(e, client)) from e
 
 
 def cancel_pending(connection_id: int) -> None:

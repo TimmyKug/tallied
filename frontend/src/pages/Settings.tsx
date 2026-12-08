@@ -275,8 +275,16 @@ function AddBank({ open, onClose, onCreated }: { open: boolean; onClose: () => v
   const create = useMutation({
     mutationFn: async () => {
       const c = await post<Conn>("/bank-connections", { ...f, customer_id: f.customer_id || null });
+      let m: { id: string; name: string; decoupled: boolean }[];
+      try {
+        m = await get(`/bank-connections/${c.id}/tan-mechanisms`);
+      } catch (e) {
+        // The bank refused (wrong login, product not registered yet…): don't leave a broken
+        // connection behind for every attempt.
+        await del(`/bank-connections/${c.id}`).catch(() => undefined);
+        throw e;
+      }
       setConn(c);
-      const m = await get<{ id: string; name: string; decoupled: boolean }[]>(`/bank-connections/${c.id}/tan-mechanisms`);
       setMechs(m);
       setMech(m.find((x) => x.decoupled)?.id ?? m[0]?.id ?? "");
       setStep("mechanism");
