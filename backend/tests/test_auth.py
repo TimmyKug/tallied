@@ -85,3 +85,14 @@ def test_login_attempts_are_limited(client):
     assert client.post("/api/auth/login", json=good).status_code == 429
     routes_auth._limiter._fails.clear()
     assert client.post("/api/auth/login", json=good).status_code == 200
+
+
+def test_numeric_settings_validated_and_clearable(client):
+    r = client.patch("/api/auth/me", json={"settings": {"forecast_min_balance": "250,50"}})
+    assert r.status_code == 200, r.text
+    assert r.json()["settings"]["forecast_min_balance"] == "250.50"
+    for bad in ("lots", "NaN", "Infinity"):
+        r = client.patch("/api/auth/me", json={"settings": {"notify_min_amount": bad}})
+        assert r.status_code == 422, bad
+    r = client.patch("/api/auth/me", json={"settings": {"forecast_min_balance": None}})
+    assert r.json()["settings"]["forecast_min_balance"] is None

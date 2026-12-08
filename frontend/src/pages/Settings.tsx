@@ -90,6 +90,7 @@ function Profile() {
           <div className="sm:col-span-2"><Button variant="primary" type="submit" loading={save.isPending}>Save</Button></div>
         </form>
       </Card>
+      <Alerts />
       <Card>
         <CardHeader title="Password" />
         <form className="grid gap-4 px-5 pb-5 sm:grid-cols-2" onSubmit={(e) => (e.preventDefault(), changePw.mutate())}>
@@ -107,6 +108,45 @@ function Profile() {
       </Card>
       <p className="text-center text-xs text-faint">Tallied {meta?.version} · <a className="hover:underline" href="/api/docs" target="_blank" rel="noreferrer">API docs</a></p>
     </>
+  );
+}
+
+/** Thresholds the server's checks read from the user's settings. */
+function Alerts() {
+  const { data: me } = useMe();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [f, setF] = useState({ forecast_min_balance: "", notify_min_amount: "" });
+  useEffect(() => {
+    if (me)
+      setF({
+        forecast_min_balance: (me.settings.forecast_min_balance as string | null) ?? "",
+        notify_min_amount: (me.settings.notify_min_amount as string | null) ?? "",
+      });
+  }, [me]);
+  const save = useMutation({
+    mutationFn: () =>
+      patch("/auth/me", {
+        settings: {
+          forecast_min_balance: f.forecast_min_balance.trim() || null,
+          notify_min_amount: f.notify_min_amount.trim() || null,
+        },
+      }),
+    onSuccess: () => (qc.invalidateQueries({ queryKey: ["me"] }), toast.ok("Saved")),
+  });
+  return (
+    <Card>
+      <CardHeader title="Alerts" subtitle="Where notifications go is set under Notifications." />
+      <form className="grid gap-4 px-5 pb-5 sm:grid-cols-2" onSubmit={(e) => (e.preventDefault(), save.mutate())}>
+        <Field label="Warn when my balance may drop below" hint="Checked daily against the 30-day forecast. Empty: off.">
+          <Input inputMode="decimal" placeholder="e.g. 200" value={f.forecast_min_balance} onChange={(e) => setF({ ...f, forecast_min_balance: e.target.value })} />
+        </Field>
+        <Field label="Notify about transactions from" hint="Smaller ones are not announced (they still appear in Transactions). Empty: all.">
+          <Input inputMode="decimal" placeholder="e.g. 50" value={f.notify_min_amount} onChange={(e) => setF({ ...f, notify_min_amount: e.target.value })} />
+        </Field>
+        <div className="sm:col-span-2"><ErrorNote error={save.error} /><Button variant="primary" type="submit" loading={save.isPending}>Save</Button></div>
+      </form>
+    </Card>
   );
 }
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
@@ -41,12 +41,30 @@ class UserOut(Orm):
     settings: dict[str, Any]
 
 
+# Settings the server reads; each must be a number (or null to clear it).
+NUMERIC_SETTINGS = ("forecast_min_balance", "notify_min_amount")
+
+
 class UserUpdate(BaseModel):
     name: str | None = None
     locale: str | None = None
     timezone: str | None = None
     currency: str | None = Field(None, min_length=3, max_length=3)
     settings: dict[str, Any] | None = None
+
+    @field_validator("settings")
+    @classmethod
+    def _numbers(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        for key in NUMERIC_SETTINGS:
+            if v and v.get(key) is not None:
+                try:
+                    n = Decimal(str(v[key]).replace(",", "."))
+                except InvalidOperation:
+                    n = Decimal("NaN")
+                if not n.is_finite():
+                    raise ValueError(f"{key} must be a number")
+                v[key] = str(n)
+        return v
 
 
 class PasswordChange(BaseModel):

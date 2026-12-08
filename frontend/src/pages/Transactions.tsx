@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { CheckCheck, CircleHelp, Download, Plus, Search, Tag as TagIcon, Tags, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { useToast } from "@/components/toast";
 import { TxRow } from "@/components/TxRow";
 import { CategoryPicker, TxSheet } from "@/components/TxSheet";
@@ -58,7 +58,15 @@ export default function Transactions() {
     return [...m.entries()];
   }, [items]);
 
-  const [open, setOpen] = useState<number | null>(null);
+  // /transactions/:id (links in notifications) opens that transaction's sheet.
+  const linked = Number(useParams().id) || null;
+  const navigate = useNavigate();
+  const [open, setOpenState] = useState<number | null>(linked);
+  useEffect(() => setOpenState(linked), [linked]);
+  const setOpen = (id: number | null) => {
+    setOpenState(id);
+    if (id === null && linked) navigate("/transactions", { replace: true });
+  };
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [adding, setAdding] = useState(false);
   const [help, setHelp] = useState(false);

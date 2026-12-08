@@ -155,7 +155,7 @@ def run_daily_checks(db: Session, user_id: int, today: date | None = None) -> No
                     f"Balance may drop to {fmt_money(low, cur, loc)}",
                     f"Around {date.fromisoformat(fc['lowest']['date']):%d %b}, below your "
                     f"minimum of {fmt_money(Decimal(str(minimum)), cur, loc)}.",
-                    link="/forecast",
+                    link="/",
                     data={"key": key},
                 )
 
@@ -173,6 +173,6 @@ def run_daily_checks(db: Session, user_id: int, today: date | None = None) -> No
                     "bank.sca_due",
                     f"{conn.name}: approval needed soon",
                     f"Renew access by {conn.sca_valid_until:%d %b} to keep syncing.",
-                    link=f"/connections/{conn.id}",
+                    link="/settings/banks",
                     data={"key": key, "connection_id": conn.id},
                 )

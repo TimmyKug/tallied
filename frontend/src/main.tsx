@@ -50,6 +50,7 @@ function App() {
         <Route element={<RequireAuth />}>
           <Route index element={<Dashboard />} />
           <Route path="transactions" element={<Transactions />} />
+          <Route path="transactions/:id" element={<Transactions />} />
           <Route path="accounts" element={<Accounts />} />
           <Route path="accounts/:id" element={<AccountDetail />} />
           <Route path="budgets" element={<Budgets />} />

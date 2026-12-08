@@ -69,7 +69,7 @@ def transactions_imported(db: Session, user_id: int, txs: Iterable[Transaction])
     if user is None:
         return
     settings = user.settings or {}
-    threshold = Decimal(str(settings.get("notify_min_amount", "0")))
+    threshold = Decimal(str(settings.get("notify_min_amount") or "0"))
     txs = [t for t in txs if not t.pending]
     worthy = [t for t in txs if Decimal(t.amount) >= threshold]
     if len(worthy) > 5:
