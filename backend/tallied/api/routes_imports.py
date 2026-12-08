@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
+from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from tallied import audit
@@ -21,6 +23,7 @@ from tallied.db.models import (
     ImportBatch,
     ImportProfile,
     RawRecord,
+    Transaction,
     TransactionGroup,
 )
 from tallied.domain import ledger
@@ -301,6 +304,39 @@ async def run_import(
     return {"batch_id": batch.id, **stats.as_dict()}
 
 
+def _reconcile(db: Session, user_id: int, acct: Account, fg: Any) -> dict[str, Any]:
+    """Use Finanzguru's running balance: set the opening balance (if nothing older is in the
+    account), then compare Tallied's balance with Finanzguru's latest one."""
+    out: dict[str, Any] = {"account_id": acct.id, "account": acct.name}
+    rng = fg.balance_range()
+    if rng is None:
+        return out
+    opening, closing, closing_date = rng
+    first = min(e.booking_date for e in fg.entries)
+    older = db.scalar(
+        select(func.count())
+        .select_from(Transaction)
+        .where(
+            Transaction.user_id == user_id,
+            Transaction.date < first,
+            or_(Transaction.source_id == acct.id, Transaction.destination_id == acct.id),
+        )
+    )
+    if not older and Decimal(acct.opening_balance or 0) != opening:
+        out["opening_set"] = {"from": str(acct.opening_balance or 0), "to": str(opening)}
+        acct.opening_balance = opening
+        acct.opening_date = first - timedelta(days=1)
+        db.flush()
+    tallied = ledger.balances(db, user_id, [acct.id], at=closing_date)[acct.id]
+    out.update(
+        date=closing_date.isoformat(),
+        finanzguru=str(closing),
+        tallied=str(tallied),
+        matches=tallied == closing,
+    )
+    return out
+
+
 def _import_finanzguru(
     db: Session, caller: Caller, data: bytes, mapping: dict[str, Any], filename: str | None
 ) -> dict[str, Any]:
@@ -309,6 +345,7 @@ def _import_finanzguru(
     mapping: Finanzguru account key → Tallied account ID, "new" (create one) or "skip".
     """
     fg = _parse_fg(data)
+    checks: list[dict[str, Any]] = []
     totals = ImportStats()
     totals.errors = list(fg.errors)
     batches: list[dict[str, Any]] = []
@@ -341,6 +378,7 @@ def _import_finanzguru(
             db, caller.user.id, acct, a.entries, source="finanzguru", filename=filename
         )
         batch.stats = stats.as_dict()
+        checks.append(_reconcile(db, caller.user.id, acct, a))
         audit.record(
             db,
             user_id=caller.user.id,
@@ -358,7 +396,12 @@ def _import_finanzguru(
     if not batches:
         raise HTTPException(422, "choose an account for at least one Finanzguru account")
     db.commit()
-    return {"batch_id": batches[0]["batch_id"], "batches": batches, **totals.as_dict()}
+    return {
+        "batch_id": batches[0]["batch_id"],
+        "batches": batches,
+        "balances": checks,
+        **totals.as_dict(),
+    }
 
 
 @router.get("/imports")

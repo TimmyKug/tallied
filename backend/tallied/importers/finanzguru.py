@@ -66,6 +66,20 @@ class FinanzguruAccount:
     name: str
     iban: str | None
     entries: list[Entry] = field(default_factory=list)
+    # (date, amount, balance after the booking), in file order, for rows with a balance.
+    points: list[tuple[date, Decimal, Decimal]] = field(default_factory=list)
+
+    def balance_range(self) -> tuple[Decimal, Decimal, date] | None:
+        """(balance before the first booking, balance after the last, date of the last),
+        from Finanzguru's running balance. The export is newest first; within a day the
+        file order is kept."""
+        if not self.points:
+            return None
+        newest_first = self.points[0][0] >= self.points[-1][0]
+        chrono = list(reversed(self.points)) if newest_first else list(self.points)
+        chrono.sort(key=lambda p: p[0])  # stable: keeps the order within a day
+        first, last = chrono[0], chrono[-1]
+        return first[2] - first[1], last[2], last[0]
 
 
 @dataclass
@@ -223,4 +237,10 @@ def parse_finanzguru(data: bytes) -> FinanzguruFile:
                 key=key, name=get(r, "account_name") or key, iban=normalize_iban(key)
             )
         acct.entries.append(entry)
+        try:
+            bal = get(r, "balance")
+            if bal:
+                acct.points.append((booked, amount, _amount(bal)))
+        except ValueError:
+            pass  # the balance is only a check; the booking itself is fine
     return FinanzguruFile(list(accounts.values()), errors, skipped)

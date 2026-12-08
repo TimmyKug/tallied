@@ -16,9 +16,11 @@ CARD = "11111111-2222-3333-4444-555555555555"  # Finanzguru's own ID, not an IBA
 GIRO = "DE89370400440532013000"  # official example IBAN
 
 
-def row(d, acct, name, amount, party, iban, purpose, main, sub, transfer, kind, bid, parent=""):
+def row(
+    d, acct, name, amount, party, iban, purpose, main, sub, transfer, kind, bid, parent="", bal=""
+):
     return (
-        f'{d};{acct};{name};{amount};"1,000.00";EUR;"{party}";{iban};"{purpose}";;;;{main};{sub};'
+        f'{d};{acct};{name};{amount};"{bal}";EUR;"{party}";{iban};"{purpose}";;;;{main};{sub};'
         f'no;;;{transfer};no;{kind};{amount};2026-50;2026-12;2026-Q4;2026;"{bid}";{parent};;;'
     )
 
@@ -40,6 +42,7 @@ FILE = "\n".join(
             "no",
             "Card payment",
             "\nb1",
+            bal="4.72",
         ),
         row(
             "12/3/26",
@@ -54,6 +57,7 @@ FILE = "\n".join(
             "yes",
             "Other",
             "b2",
+            bal="28.61",
         ),
         row(
             "12/2/26",
@@ -68,6 +72,7 @@ FILE = "\n".join(
             "no",
             "Other",
             "b3",
+            bal="1,289.49",
         ),
         # A split booking: the original (b4) and its two parts.
         row(
@@ -83,6 +88,7 @@ FILE = "\n".join(
             "no",
             "Card payment",
             "b4",
+            bal="1,000.00",
         ),
         row(
             "11/28/26",
@@ -273,3 +279,27 @@ def test_booking_against_its_own_iban(client):
     ).json()
     assert r["created"] == 2 and r["errors"] == [], r
     assert Decimal(client.get(f"/api/accounts/{giro['id']}").json()["balance"]) == 0
+
+
+def test_opening_balance_and_check_from_finanzguru_balances(client):
+    """The export covers a period: the account's opening balance comes from Finanzguru's
+    running balance, and the result compares Tallied's balance with Finanzguru's."""
+    det = client.post("/api/imports/detect", files={"file": ("export.csv", FILE)}).json()
+    mapping = "{" + ", ".join(f'"{a["key"]}": "new"' for a in det["accounts"]) + "}"
+    r = client.post(
+        "/api/imports",
+        files={"file": ("export.csv", FILE)},
+        data={"format": "finanzguru", "accounts": mapping},
+    ).json()
+    checks = {c["account"]: c for c in r["balances"]}
+    assert checks["Card account"]["opening_set"]["to"] == "43.61"
+    assert checks["Card account"]["finanzguru"] == "4.72"
+    assert checks["Giro"]["opening_set"]["to"] == "1100.00"
+    assert all(c["matches"] for c in checks.values()), checks
+    balances = {
+        a["name"]: Decimal(a["balance"])
+        for a in client.get("/api/accounts").json()
+        if a["balance"] is not None
+    }
+    assert balances["Card account"] == Decimal("4.72")
+    assert balances["Giro"] == Decimal("1289.49")

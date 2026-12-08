@@ -16,7 +16,8 @@ First version.
   ING, comdirect and N26 recognised as they are, including the file's own account),
   camt.052/053 (also zipped) and MT940. Finanzguru exports (Excel or CSV) are imported
   account by account, with Finanzguru's categories, contracts, tags and notes; split
-  bookings count once. Re-imports and overlaps with the bank sync never
+  bookings count once; the opening balance comes from Finanzguru's running balance, and
+  the result shows whether Tallied's balance matches Finanzguru's. Re-imports and overlaps with the bank sync never
   create duplicates; every import can be undone.
 - Payees sharing a payment provider's IBAN stay separate. Values that aren't IBANs (e.g. an
   app's internal IDs in an IBAN column) are never stored as IBANs.

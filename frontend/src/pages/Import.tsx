@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, CheckCircle2, FileSpreadsheet, FileUp, History, Undo2, Upload } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, FileSpreadsheet, FileUp, History, Undo2, Upload } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { useToast } from "@/components/toast";
@@ -30,7 +30,8 @@ type Detect = {
   header_key?: string;
   profile_id?: number;
 };
-type Result = { batch_id: number; total: number; created: number; duplicates: number; transfers_matched: number; pending_replaced: number; errors: string[] };
+type BalanceCheck = { account_id: number; account: string; date?: string; finanzguru?: string; tallied?: string; matches?: boolean; opening_set?: { from: string; to: string } };
+type Result = { batch_id: number; total: number; created: number; duplicates: number; transfers_matched: number; pending_replaced: number; errors: string[]; balances?: BalanceCheck[] };
 type Batch = { id: number; importer: string; filename: string | null; started_at: string; status: string; stats: Partial<Result> };
 
 const MAPPABLE: [string, string][] = [
@@ -157,6 +158,31 @@ export default function Import() {
             categorised automatically where possible.
           </p>
           {result.errors.length > 0 && <ErrorNote error={`${result.errors.length} rows skipped: ${result.errors.slice(0, 3).join("; ")}`} />}
+          {result.balances?.some((b) => b.finanzguru) && (
+            <ul className="mx-auto mt-5 max-w-md space-y-1.5 text-left text-sm">
+              {result.balances.filter((b) => b.finanzguru).map((b) => (
+                <li key={b.account_id} className="flex items-start gap-2">
+                  {b.matches ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-accent" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn" />}
+                  <span>
+                    <span className="font-medium">{b.account}</span>:{" "}
+                    {b.matches ? (
+                      <>balance <Money value={b.tallied!} /> matches Finanzguru on {date(b.date!)}.</>
+                    ) : (
+                      <>
+                        Tallied has <Money value={b.tallied!} />, Finanzguru <Money value={b.finanzguru!} /> on {date(b.date!)}. Older transactions in this account from
+                        another import, or a missing one, can cause this.
+                      </>
+                    )}
+                    {b.opening_set && (
+                      <span className="block text-xs text-muted">
+                        Opening balance set to <Money value={b.opening_set.to} /> (the balance before the first booking in the file).
+                      </span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="mt-6 flex justify-center gap-2">
             <Button onClick={reset} icon={FileUp}>Import another</Button>
             <Link to="/transactions?q=is:uncategorized"><Button variant="primary">Review transactions</Button></Link>
