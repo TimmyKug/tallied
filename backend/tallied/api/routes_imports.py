@@ -392,10 +392,69 @@ def _fints():
     if not sync.fints_enabled():
         raise HTTPException(
             503,
-            "FinTS is not configured on this server (product ID and "
-            "secret key are needed; see docs/fints.md)",
+            "Bank sync needs a FinTS product ID (Settings → Banks) and the server's "
+            "secret key; see docs/fints.md",
         )
     return sync
+
+
+class ProductIdIn(BaseModel):
+    product_id: str | None = Field(default=None, max_length=100)
+
+
+def _product_out(st: dict[str, Any]) -> dict[str, Any]:
+    v = st["value"]
+    # Never sent back in full: the registration terms ask not to pass the ID on.
+    return {
+        "set": bool(v),
+        "source": st["source"],
+        "config_set": st["config_set"],
+        "hint": f"…{v[-4:]}" if v else None,
+        "length": len(v) if v else 0,
+    }
+
+
+def _admin(caller: Caller) -> None:
+    if not caller.user.is_admin:
+        raise HTTPException(403, "only an admin may change the FinTS product ID")
+
+
+@router.get("/fints/product-id")
+def get_product_id(
+    caller: Caller = Depends(require_session_or_admin), db: Session = Depends(get_db)
+):
+    from tallied.importers.fints import sync
+
+    return _product_out(sync.product_id_status(db))
+
+
+@router.put("/fints/product-id")
+def put_product_id(
+    body: ProductIdIn,
+    caller: Caller = Depends(require_session_or_admin),
+    db: Session = Depends(get_db),
+):
+    """Save the FinTS product ID in the app (wins over the server config); empty removes it."""
+    from tallied.importers.fints import sync
+
+    _admin(caller)
+    value = (body.product_id or "").strip() or None
+    try:
+        sync.set_product_id(db, value, caller.user.id)
+    except sync.FintsError as e:
+        raise HTTPException(422, str(e)) from e
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="update" if value else "delete",
+        object_type="fints_product_id",
+        object_id=None,
+        before=None,
+        after={"set": bool(value)},
+    )
+    db.commit()
+    return _product_out(sync.product_id_status(db))
 
 
 @router.get("/bank-connections")

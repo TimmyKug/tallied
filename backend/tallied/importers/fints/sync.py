@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import re
 import secrets
 import threading
 from collections.abc import Callable
@@ -36,10 +37,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tallied.config import get_settings
+from tallied.db import get_sessionmaker
 from tallied.db.models import (
     Account,
     AccountRole,
     AccountType,
+    AppSetting,
     BankConnection,
     Transaction,
 )
@@ -158,9 +161,65 @@ def _box() -> SecretBox:
     return SecretBox(key)
 
 
-def fints_enabled() -> bool:
-    s = get_settings()
-    return bool(s.fints_product_id and s.secret_key)
+PRODUCT_ID_KEY = "fints_product_id"
+_PRODUCT_ID_RE = re.compile(r"[0-9A-Za-z]{8,30}")
+
+
+def _stored_product_id(db: Session) -> str | None:
+    row = db.get(AppSetting, PRODUCT_ID_KEY)
+    if row is None or not row.secret or not get_settings().secret_key:
+        return None
+    try:
+        return _box().decrypt(row.secret).decode()
+    except Exception:  # secret key changed: the stored value is unusable
+        log.warning("stored FinTS product ID can't be decrypted (secret key changed?)")
+        return None
+
+
+def product_id_status(db: Session | None = None) -> dict[str, Any]:
+    """Which product ID is used and where it comes from. A value saved in the app wins over
+    the server config, so it can be corrected without a redeploy."""
+    if db is None:
+        with get_sessionmaker()() as session:
+            return product_id_status(session)
+    stored = _stored_product_id(db)
+    configured = get_settings().fints_product_id
+    value = stored or configured
+    return {
+        "value": value,
+        "source": "app" if stored else ("config" if configured else None),
+        "config_set": bool(configured),
+    }
+
+
+def product_id(db: Session | None = None) -> str | None:
+    return product_id_status(db)["value"]
+
+
+def set_product_id(db: Session, value: str | None, user_id: int) -> None:
+    """Save (or with None, remove) the product ID made in the app."""
+    row = db.get(AppSetting, PRODUCT_ID_KEY)
+    if value is None:
+        if row is not None:
+            db.delete(row)
+        db.flush()
+        return
+    value = "".join(value.split())
+    if not _PRODUCT_ID_RE.fullmatch(value):
+        raise FintsError(
+            "That doesn't look like a FinTS product ID: it should be the registration number "
+            "from the Deutsche Kreditwirtschaft (letters and digits, usually 25 characters)."
+        )
+    if row is None:
+        row = AppSetting(key=PRODUCT_ID_KEY)
+        db.add(row)
+    row.secret = _box().encrypt(value.encode())
+    row.updated_by = user_id
+    db.flush()
+
+
+def fints_enabled(db: Session | None = None) -> bool:
+    return bool(get_settings().secret_key and product_id(db))
 
 
 def encrypt_pin(pin: str) -> bytes:
@@ -169,10 +228,10 @@ def encrypt_pin(pin: str) -> bytes:
 
 def make_client(conn: BankConnection) -> Any:
     """A python-fints client for this connection, with the read-only guard installed."""
-    settings = get_settings()
-    if not settings.fints_product_id:
+    product = product_id()
+    if not product:
         raise FintsUnavailable(
-            "No FinTS product ID configured (TALLIED_FINTS_PRODUCT_ID). "
+            "No FinTS product ID set (Settings → Banks, or TALLIED_FINTS_PRODUCT_ID). "
             "See docs/fints.md for how to register one."
         )
     guard.install()
@@ -189,7 +248,7 @@ def make_client(conn: BankConnection) -> Any:
         pin,
         conn.server_url,
         customer_id=conn.customer_id or None,
-        product_id=settings.fints_product_id,
+        product_id=product,
         from_data=state,
     )
     _record_bank_messages(client)
@@ -539,15 +598,27 @@ def _align_opening_balance(db: Session, acct: Account, bank_balance: Decimal) ->
 
 
 def _explain(e: Exception, client: Any = None) -> str:
+    """A message for the user. When the bank gave a reason, that leads; the library's own
+    error (e.g. "Could not find system_id") only goes to the log."""
     text = str(e) or type(e).__name__
     reason = _bank_reason(client) if client is not None else ""
+    seen = f"{reason} {text}"
+    lowered = seen.lower()
+    if "9078" in seen:
+        return (
+            "The bank refused Tallied's FinTS product ID (9078: software not registered). "
+            "Check that it matches your registration exactly (Settings → Banks → FinTS "
+            "product ID); a new registration can also take a while before banks accept it."
+            + (f" The bank said: {reason}" if reason else "")
+        )
+    if "9910" in seen or "9931" in seen or ("pin" in lowered and "falsch" in lowered):
+        return "The bank refused the login or PIN." + (
+            f" The bank said: {reason}" if reason else ""
+        )
     if reason:
-        text = f"{text}. The bank said: {reason}"
-    lowered = text.lower()
-    if "9910" in text or ("pin" in lowered and "falsch" in lowered):
-        return "The bank rejected the login or PIN."
+        return f"The bank refused the request. It said: {reason}"[:500]
     if "9800" in text or "dialog abgebrochen" in lowered:
-        return f"The bank ended the dialog: {text}"
+        return f"The bank ended the dialog: {text}"[:500]
     return text[:500]
 
 

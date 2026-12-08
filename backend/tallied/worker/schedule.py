@@ -7,6 +7,7 @@ from sqlalchemy import select
 from tallied.config import get_settings
 from tallied.db import get_sessionmaker
 from tallied.db.models import BankConnection, User
+from tallied.importers.fints.sync import fints_enabled
 from tallied.worker.queue import enqueue
 
 
@@ -14,7 +15,7 @@ def tick() -> None:
     settings = get_settings()
     now = datetime.now(UTC)
     with get_sessionmaker()() as db:
-        if settings.fints_product_id:
+        if fints_enabled(db):
             interval = timedelta(minutes=settings.fints_sync_interval_minutes)
             for conn in db.scalars(
                 select(BankConnection).where(

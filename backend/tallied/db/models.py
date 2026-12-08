@@ -529,6 +529,20 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class AppSetting(Base):
+    """Instance-wide settings made in the app (e.g. the FinTS product ID). Secrets are
+    encrypted with the instance's secret key, like bank PINs."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    secret: Mapped[bytes | None] = mapped_column(LargeBinary)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class Job(Base):
     """Background job queue (worker picks jobs with SELECT ... FOR UPDATE SKIP LOCKED)."""
 

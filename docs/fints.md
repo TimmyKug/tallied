@@ -34,14 +34,19 @@ Tallied needs two settings:
 
 | Setting | What | How |
 |---|---|---|
-| `TALLIED_FINTS_PRODUCT_ID` (or `_FILE`) | the number from step 1 | from your secret store |
-| `TALLIED_SECRET_KEY` (or `_FILE`) | encrypts your banking PIN at rest | `tallied gen-key` |
+| FinTS product ID | the number from step 1 | **Settings → Banks → FinTS product ID** (admins), or `TALLIED_FINTS_PRODUCT_ID` (or `_FILE`) from your secret store |
+| `TALLIED_SECRET_KEY` (or `_FILE`) | encrypts your banking PIN (and a product ID entered in the app) at rest | `tallied gen-key` |
+
+A product ID entered in the app is stored encrypted and wins over the server config, so a
+typo can be fixed without a redeploy; "Use the server config instead" removes it again. The
+app only ever shows its length and last four characters, to compare with your letter.
 
 - **NixOS**: `services.tallied.fintsProductIdFile` and `services.tallied.secretKeyFile`
   (point them at agenix or sops-nix secrets). See [`deploy.md`](deploy.md).
 - **Docker**: `TALLIED_FINTS_PRODUCT_ID` and `TALLIED_SECRET_KEY` in `deploy/.env`.
 
-Restart Tallied. **Settings → Banks** now shows "Connect a bank" instead of the hint about
+After changing the config, restart Tallied (not needed when entering the ID in the app).
+**Settings → Banks** now shows "Connect a bank" instead of the hint about
 the missing product ID.
 
 ## 3. Connect your bank
@@ -92,8 +97,8 @@ recognised as the same one (same account, amount, date and payee IBAN).
 
 | Symptom | Likely cause |
 |---|---|
-| "FinTS is not configured" | `TALLIED_FINTS_PRODUCT_ID` missing or empty after a restart |
-| "Product ID unknown" / 9078 / 9800 from the bank | registration not active yet, or a typo in the ID |
+| "Bank sync isn't set up yet" | no product ID (Settings → Banks) or no `TALLIED_SECRET_KEY` |
+| "The bank refused Tallied's FinTS product ID" (9078, often with 9050/9800) | a typo in the ID (compare length and last four characters in Settings → Banks with your letter), or the registration isn't active at your bank yet |
 | PIN errors (9910, 9931) | wrong PIN or login name. Stop after two attempts: three wrong PINs usually lock online banking |
 | TAN method list is empty | wrong login name or server URL |
 | "Bank does not support this" | the bank lacks the segment (e.g. camt statements); Tallied falls back to MT940 automatically |

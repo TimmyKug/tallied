@@ -340,4 +340,53 @@ def test_bank_refusal_reason_reaches_the_user():
     text = fsync._explain(exc.value, c)
     assert "9078 Produkt nicht zugelassen" in text
     assert "0010" not in text  # only warnings and errors
-    assert "Could not find system_id" in text
+    assert text.startswith("The bank refused Tallied's FinTS product ID")
+    assert "system_id" not in text  # library jargon stays in the log
+
+
+def test_product_id_set_in_the_app(client, token_client, db, monkeypatch):
+    """The first account (an admin) can set the product ID in the app; it wins over config."""
+    assert client.get("/api/meta").json()["fints_enabled"] is False
+    r = client.get("/api/fints/product-id").json()
+    assert r == {"set": False, "source": None, "config_set": False, "hint": None, "length": 0}
+
+    bad = client.put("/api/fints/product-id", json={"product_id": "not valid!"})
+    assert bad.status_code == 422
+
+    # Pasted with spaces (as printed on the registration letter): stored without them.
+    r = client.put("/api/fints/product-id", json={"product_id": " ABCDEF0123 456789ABCDEF012 "})
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "set": True,
+        "source": "app",
+        "config_set": False,
+        "hint": "…F012",
+        "length": 25,
+    }
+    assert client.get("/api/meta").json()["fints_enabled"] is True
+    assert fsync.product_id(db) == "ABCDEF0123456789ABCDEF012"
+    # Stored encrypted, never in plain text.
+    from tallied.db.models import AppSetting
+
+    row = db.get(AppSetting, fsync.PRODUCT_ID_KEY)
+    assert b"ABCDEF0123" not in row.secret
+
+    # The app's value wins over the server config.
+    monkeypatch.setattr(get_settings(), "fints_product_id", "CONFIGVALUE123")
+    assert fsync.product_id_status(db)["source"] == "app"
+    client.put("/api/fints/product-id", json={"product_id": ""})
+    db.expire_all()
+    assert fsync.product_id_status(db) == {
+        "value": "CONFIGVALUE123",
+        "source": "config",
+        "config_set": True,
+    }
+
+    # Tokens can't touch it.
+    t = token_client("read", "write:annotations", "write:rules")
+    assert t.put("/api/fints/product-id", json={"product_id": "ABCDEFGH1234"}).status_code == 403
+
+
+def test_unregistered_product_is_explained():
+    text = fsync._explain(ValueError("9078 Software nicht als FinTS-Produkt registriert"))
+    assert "product ID" in text and "9078" in text

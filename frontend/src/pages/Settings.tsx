@@ -202,12 +202,15 @@ function Banks() {
   const [syncing, setSyncing] = useState<Conn | null>(null);
   if (meta && !meta.fints_enabled) {
     return (
-      <Card>
-        <Empty icon={Building2} title="Bank sync isn't set up on this server">
-          Automatic sync with German banks uses FinTS. The server admin needs a free FinTS product registration and a secret key; see the FinTS guide in the docs.
-          Until then, import statements by file.
-        </Empty>
-      </Card>
+      <>
+        <Card>
+          <Empty icon={Building2} title="Bank sync isn't set up yet">
+            Automatic sync with German banks uses FinTS, which needs a free product registration from the Deutsche Kreditwirtschaft (see the FinTS guide in the
+            docs). Enter its ID below. Until then, import statements by file.
+          </Empty>
+        </Card>
+        <ProductId />
+      </>
     );
   }
   return (
@@ -252,9 +255,66 @@ function Banks() {
           Banks ask you to approve access in your banking app every 90 days or so; Tallied reminds you when that's due.
         </p>
       </Card>
+      <ProductId />
       <AddBank open={adding} onClose={() => setAdding(false)} onCreated={(c) => (setAdding(false), setSyncing(c))} />
       <SyncDialog conn={syncing} onClose={() => (setSyncing(null), conns.refetch())} />
     </>
+  );
+}
+
+type ProductStatus = { set: boolean; source: "app" | "config" | null; config_set: boolean; hint: string | null; length: number };
+
+/** The FinTS product registration ID: set in the app (wins over the server config) by an admin. */
+function ProductId() {
+  const qc = useQueryClient();
+  const { data: me } = useMe();
+  const st = useQuery({ queryKey: ["fints-product-id"], queryFn: () => get<ProductStatus>("/fints/product-id") });
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+  const save = useMutation({
+    mutationFn: (product_id: string) => put<ProductStatus>("/fints/product-id", { product_id }),
+    onSuccess: (data) => {
+      qc.setQueryData(["fints-product-id"], data);
+      qc.invalidateQueries({ queryKey: ["meta"] });
+      setEditing(false);
+      setValue("");
+    },
+  });
+  const s = st.data;
+  const where = s?.source === "app" ? "saved in Tallied" : s?.source === "config" ? "from the server config" : null;
+  return (
+    <Card>
+      <CardHeader
+        title="FinTS product ID"
+        subtitle={
+          s?.set
+            ? `Set (${s.length} characters, ending ${s.hint}), ${where}.`
+            : "Not set. Banks only talk to registered software; the registration is free."
+        }
+        action={
+          me?.is_admin && !editing ? (
+            <Button size="sm" onClick={() => setEditing(true)}>{s?.set ? "Change" : "Enter ID"}</Button>
+          ) : undefined
+        }
+      />
+      {editing && (
+        <form className="space-y-3 px-5 pb-5" onSubmit={(e) => (e.preventDefault(), save.mutate(value))}>
+          <Field label="Registration ID" hint="Exactly as in the registration email or letter; spaces are ignored. It's stored encrypted and never shown again.">
+            <Input required autoFocus autoComplete="off" spellCheck={false} value={value} onChange={(e) => setValue(e.target.value)} className="font-mono" />
+          </Field>
+          <ErrorNote error={save.error} />
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant="primary" loading={save.isPending}>Save</Button>
+            <Button type="button" variant="ghost" onClick={() => (setEditing(false), save.reset())}>Cancel</Button>
+            {s?.source === "app" && (
+              <Button type="button" variant="ghost" className="ml-auto" onClick={() => save.mutate("")}>
+                {s.config_set ? "Use the server config instead" : "Remove"}
+              </Button>
+            )}
+          </div>
+        </form>
+      )}
+    </Card>
   );
 }
 
