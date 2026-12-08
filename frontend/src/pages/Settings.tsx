@@ -7,12 +7,14 @@ import {
   Download,
   History,
   KeyRound,
+  Pencil,
   Plus,
   RefreshCw,
   ShieldCheck,
   Smartphone,
   Trash2,
   User as UserIcon,
+  Users,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { NavLink, useParams } from "react-router";
@@ -28,16 +30,18 @@ const SECTIONS = [
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "tokens", label: "API & assistants", icon: KeyRound },
   { id: "audit", label: "Activity log", icon: History },
+  { id: "users", label: "Users", icon: Users, admin: true },
 ];
 
 export default function Settings() {
   const section = useParams().section ?? "";
+  const { data: me } = useMe();
   return (
     <div>
       <PageHeader title="Settings" />
       <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
         <nav className="-mx-1 flex gap-1 overflow-x-auto lg:mx-0 lg:flex-col">
-          {SECTIONS.map((s) => (
+          {SECTIONS.filter((s) => !s.admin || me?.is_admin).map((s) => (
             <NavLink
               key={s.id}
               to={`/settings${s.id ? `/${s.id}` : ""}`}
@@ -56,6 +60,7 @@ export default function Settings() {
           {section === "notifications" && <Notifications />}
           {section === "tokens" && <Tokens />}
           {section === "audit" && <Audit />}
+          {section === "users" && me?.is_admin && <UsersAdmin meId={me.id} />}
         </div>
       </div>
     </div>
@@ -696,6 +701,98 @@ function Notifications() {
 // --- tokens ------------------------------------------------------------------------------------
 
 type Token = { id: number; name: string; prefix: string; scopes: string[]; created_at: string; last_used_at: string | null };
+
+type UserRow = { id: number; username: string; name: string; is_admin: boolean; has_password: boolean; created_at: string; last_seen: string | null };
+
+/** Admins: the accounts on this Tallied. */
+function UsersAdmin({ meId }: { meId: number }) {
+  const users = useQuery({ queryKey: ["users"], queryFn: () => get<UserRow[]>("/users") });
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<UserRow | null>(null);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["users"] });
+  const remove = useMutation({
+    mutationFn: (id: number) => del(`/users/${id}`),
+    onSuccess: () => (refresh(), toast.ok("User deleted")),
+    onError: (e) => toast.error(e),
+  });
+  return (
+    <Card>
+      <CardHeader
+        title="Users"
+        subtitle="Everyone has their own, separate finances. Admins can manage users, the FinTS product ID and this list."
+        action={<Button size="sm" variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add user</Button>}
+      />
+      <ul className="divide-y divide-line/60 pb-2">
+        {users.data?.map((u) => (
+          <li key={u.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+            <UserIcon className="size-4 text-muted" />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2 text-sm font-medium">
+                {u.username}
+                {u.name && <span className="font-normal text-muted">{u.name}</span>}
+                {u.is_admin && <Badge tone="pos">admin</Badge>}
+                {u.id === meId && <Badge>you</Badge>}
+                {!u.has_password && <Badge tone="warn">no password</Badge>}
+              </span>
+              <span className="block text-xs text-muted">
+                created {date(u.created_at)} · {u.last_seen ? `last signed in ${timeAgo(u.last_seen)}` : "never signed in"}
+              </span>
+            </span>
+            <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditing(u)}>Edit</Button>
+            {u.id !== meId && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={Trash2}
+                aria-label={`Delete ${u.username}`}
+                loading={remove.isPending && remove.variables === u.id}
+                onClick={() => confirm(`Delete ${u.username} and all their data? This can't be undone.`) && remove.mutate(u.id)}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+      <UserDialog open={adding} onClose={() => setAdding(false)} onDone={refresh} />
+      {editing && <UserDialog user={editing} self={editing.id === meId} open onClose={() => setEditing(null)} onDone={refresh} />}
+    </Card>
+  );
+}
+
+function UserDialog({ user, self, open, onClose, onDone }: { user?: UserRow; self?: boolean; open: boolean; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [f, setF] = useState({ username: user?.username ?? "", name: user?.name ?? "", password: "", is_admin: user?.is_admin ?? false });
+  useEffect(() => {
+    if (open) setF({ username: user?.username ?? "", name: user?.name ?? "", password: "", is_admin: user?.is_admin ?? false });
+  }, [open, user]);
+  const save = useMutation({
+    mutationFn: () =>
+      user
+        ? patch(`/users/${user.id}`, { username: f.username, name: f.name, is_admin: f.is_admin, ...(f.password ? { password: f.password } : {}) })
+        : post("/users", f),
+    onSuccess: () => (onDone(), toast.ok(user ? "Saved" : "User added"), onClose()),
+  });
+  return (
+    <Dialog open={open} onClose={onClose} title={user ? `Edit ${user.username}` : "Add user"}>
+      <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), save.mutate())}>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Username"><Input required autoComplete="off" autoCapitalize="none" spellCheck={false} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} /></Field>
+          <Field label="Name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+        </div>
+        <Field label={user ? "New password" : "Password"} hint={user ? (self ? "Empty: keep it." : "Empty: keep it. Setting one signs them out everywhere.") : "At least 10 characters. They can change it under Settings → Profile."}>
+          <Input type="password" autoComplete="new-password" required={!user} minLength={10} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+        </Field>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={f.is_admin} onChange={(e) => setF({ ...f, is_admin: e.target.checked })} />
+          Admin (manages users and the FinTS product ID)
+        </label>
+        <ErrorNote error={save.error} />
+        <Button variant="primary" type="submit" className="w-full" loading={save.isPending}>{user ? "Save" : "Add user"}</Button>
+      </form>
+    </Dialog>
+  );
+}
 
 function Tokens() {
   const { data: meta } = useMeta();

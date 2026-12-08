@@ -53,6 +53,7 @@ def create_app() -> FastAPI:
         routes_ledger,
         routes_planning,
         routes_system,
+        routes_users,
     )
 
     for module in (
@@ -64,6 +65,7 @@ def create_app() -> FastAPI:
         routes_imports,
         routes_export,
         routes_system,
+        routes_users,
     ):
         app.include_router(module.router)
 

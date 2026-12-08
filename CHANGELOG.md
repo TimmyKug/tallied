@@ -28,6 +28,8 @@ First version.
 - Logins are usernames (e.g. `timmy`); Tallied never sends email, so it doesn't ask for one.
   Existing logins keep working. `tallied rename-user OLD NEW` changes a username,
   `tallied make-admin USERNAME` makes an admin.
+- Settings → Users (admins): list accounts, add one with a password, rename, make admin,
+  set a new password (signs them out), delete. The last admin always stays.
 - "Delete account" (Settings → Profile, with username and password) deletes the account and
   everything in it; the only admin can't leave other users without one. Operators can
   delete users with `tallied delete-user USERNAME`.

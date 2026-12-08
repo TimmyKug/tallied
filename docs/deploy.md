@@ -91,7 +91,8 @@ as Tailscale's `Tailscale-User-Login`). Create accounts by signing up in the bro
 account only) or with `tallied-admin create-user USERNAME [--admin]`, which asks for a
 password. Logins are usernames (Tallied never sends email). Change one with
 `tallied-admin rename-user OLD NEW`, make someone admin with `tallied-admin make-admin USERNAME`.
-Remove one with `tallied-admin delete-user USERNAME` (deletes all their data; people can also
+Admins can do all of this in the app too (Settings → Users). Remove one with
+`tallied-admin delete-user USERNAME` (deletes all their data; people can also
 delete their own account under Settings → Profile).
 
 ## Docker Compose

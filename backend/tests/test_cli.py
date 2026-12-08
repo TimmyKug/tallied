@@ -108,10 +108,10 @@ def test_usernames_rename_and_admin(db, client, anon):
 
     os.environ["TALLIED_NEW_PASSWORD"] = PASSWORD
     try:
-        main(["create-user", "rita", "--exist-ok"])
+        main(["create-user", "sam", "--exist-ok"])
     finally:
         del os.environ["TALLIED_NEW_PASSWORD"]
     client.cookies.clear()
-    r = client.post("/api/auth/login", json={"username": "Rita", "password": PASSWORD})
+    r = client.post("/api/auth/login", json={"username": "Sam", "password": PASSWORD})
     assert r.status_code == 200, r.text
-    assert client.get("/api/auth/me").json()["username"] == "rita"
+    assert client.get("/api/auth/me").json()["username"] == "sam"
