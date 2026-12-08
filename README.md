@@ -27,7 +27,8 @@ code path in Tallied can move money.
 - **Imports** for everything else: CSV and Excel (exports of Sparkasse, Volksbanks, DKB, ING,
   comdirect and N26 are recognised as they are; a column-mapping wizard handles the rest,
   remembers each format and carries over categories from other apps), camt.052/053 and
-  MT940. Re-imports never create duplicates, and every import can be undone.
+  MT940. Re-imports never create duplicates, nor does importing a period the bank sync
+  already fetched, and every import can be undone.
 - **A real ledger**: double-entry accounts (checking, savings, cards, cash, loans), split
   transactions, transfers between your own accounts, categories with subcategories, tags,
   notes. Your raw bank data is kept unchanged next to your edits.

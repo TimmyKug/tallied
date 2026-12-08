@@ -180,3 +180,47 @@ def test_zip_bomb_and_damaged_zip_rejected(monkeypatch):
         parse_camt(buf.getvalue())
     with pytest.raises(ImportErrorMessage, match="damaged"):
         parse_camt(b"PK\x03\x04 not really a zip")
+
+
+def test_bank_sync_and_csv_export_of_the_same_booking_merge(client, checking, db):
+    from tallied.db.models import Account, Transaction
+    from tallied.importers.base import Entry
+    from tallied.importers.pipeline import import_entries
+
+    acct = db.get(Account, checking["id"])
+    assert acct is not None
+
+    def coffee(purpose: str, e2e: str | None = None) -> Entry:
+        return Entry(
+            booking_date=date(2026, 3, 3),
+            amount=Decimal("-3.20"),
+            counterparty_name="Corner Cafe",
+            counterparty_iban="DE02120300000000202051",
+            purpose=purpose,
+            end_to_end_id=e2e,
+        )
+
+    synced = [
+        coffee("KARTENZAHLUNG 03.03 Corner Cafe", "E2E-1"),
+        coffee("KARTENZAHLUNG 03.03 Corner Cafe", "E2E-2"),
+    ]
+    _, s1 = import_entries(db, acct.user_id, acct, synced, source="fints-camt", notify=False)
+    assert s1.created == 2
+    # The same two coffees from a CSV export (different purpose text, no references),
+    # plus a third that the sync didn't have.
+    exported = [coffee("Kartenzahlung Corner Cafe") for _ in range(3)]
+    _, s2 = import_entries(db, acct.user_id, acct, exported, source="csv", notify=False)
+    assert (s2.duplicates, s2.created) == (2, 1)
+    # Within one source, identical bookings are never merged by this rule.
+    _, s3 = import_entries(
+        db,
+        acct.user_id,
+        acct,
+        [coffee("Kartenzahlung Corner Cafe extra")],
+        source="csv",
+        notify=False,
+    )
+    assert s3.created == 1
+    db.commit()
+    n = db.query(Transaction).filter(Transaction.source_id == acct.id).count()
+    assert n == 4

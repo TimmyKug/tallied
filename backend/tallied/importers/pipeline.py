@@ -16,6 +16,7 @@ from tallied.db.models import (
     ImportBatch,
     RawRecord,
     Transaction,
+    TransactionGroup,
     TransactionType,
 )
 from tallied.domain import ledger
@@ -89,6 +90,66 @@ def _find_transfer_mirror(
     )
 
 
+def _family(source: str) -> str:
+    """ "fints-camt" and "fints-mt940" are one source; "csv", "camt", "mt940" are others."""
+    return source.split("-", 1)[0]
+
+
+def _find_cross_source_duplicate(
+    db: Session, account: Account, e: Entry, source: str, taken: set[int]
+) -> Transaction | None:
+    """The same booking, already imported from another kind of source.
+
+    Bank sync and a CSV export of the same account describe one booking differently
+    (purpose formatting, references), so their hashes differ. Match on what both agree
+    on: the account, the signed amount, the booking date (±1 day) and the other party's
+    IBAN when both have it. Only transactions that came from a different source and have
+    no record from this source yet qualify, so genuine repeats (two coffees) stay two.
+    """
+    amount = abs(Decimal(e.amount))
+    side = Transaction.source_id if e.amount < 0 else Transaction.destination_id
+    candidates = db.scalars(
+        select(Transaction)
+        .join(TransactionGroup, TransactionGroup.id == Transaction.group_id)
+        .where(
+            Transaction.user_id == account.user_id,
+            Transaction.pending.is_(False),
+            side == account.id,
+            Transaction.amount == amount,
+            Transaction.date >= e.booking_date - timedelta(days=1),
+            Transaction.date <= e.booking_date + timedelta(days=1),
+            TransactionGroup.created_by.like("import:%"),
+        )
+        .order_by(Transaction.date, Transaction.id)
+    ).all()
+    if not candidates:
+        return None
+    # Transactions that already have a record from this kind of source are spoken for
+    # (matched by an earlier import), whatever their own origin.
+    linked = {
+        tid
+        for tid, src in db.execute(
+            select(RawRecord.transaction_id, RawRecord.source).where(
+                RawRecord.transaction_id.in_([t.id for t in candidates])
+            )
+        )
+        if _family(src) == _family(source)
+    }
+    iban = (e.counterparty_iban or "").replace(" ", "").upper()
+    exact_day = sorted(candidates, key=lambda t: t.date != e.booking_date)
+    for tx in exact_day:
+        if tx.id in taken or tx.id in linked:
+            continue
+        created_by = tx.group.created_by.removeprefix("import:")
+        if _family(created_by) == _family(source):
+            continue
+        other = (tx.counterparty_iban or "").replace(" ", "").upper()
+        if iban and other and iban != other:
+            continue
+        return tx
+    return None
+
+
 def import_entries(
     db: Session,
     user_id: int,
@@ -112,6 +173,7 @@ def import_entries(
         )
     )
     new_txs: list[Transaction] = []
+    taken: set[int] = set()
     for e, h in zip(entries, hashes, strict=True):
         if h in existing:
             stats.duplicates += 1
@@ -172,6 +234,13 @@ def import_entries(
                 if mirror is not None:
                     raw.transaction_id = mirror.id
                     stats.transfers_matched += 1
+                    continue
+            if not e.pending:
+                twin = _find_cross_source_duplicate(db, account, e, source, taken)
+                if twin is not None:
+                    raw.transaction_id = twin.id
+                    taken.add(twin.id)
+                    stats.duplicates += 1
                     continue
             out = Decimal(e.amount) < 0
             name = e.counterparty_name or e.booking_text or (e.purpose or "")[:60] or None
