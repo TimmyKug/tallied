@@ -227,3 +227,49 @@ def test_timestamps_with_fractions():
     fg = parse_finanzguru(data)
     assert fg.errors == []
     assert [str(e.booking_date) for e in fg.accounts[1].entries] == ["2026-12-02", "2026-11-28"]
+
+
+def test_booking_against_its_own_iban(client):
+    """Out and back in on the same account (sub-accounts sharing an IBAN, or a reversal):
+    two normal bookings, not a transfer from the account to itself."""
+    data = "\n".join(
+        [
+            HEADER,
+            row(
+                "3/3/25",
+                GIRO,
+                "Giro",
+                "-6.14",
+                "Me",
+                GIRO,
+                "to sub-account",
+                "Other",
+                "Other",
+                "yes",
+                "Other",
+                "s1",
+            ),
+            row(
+                "3/3/25",
+                GIRO,
+                "Giro",
+                "6.14",
+                "Me",
+                GIRO,
+                "from sub-account",
+                "Other",
+                "Other",
+                "yes",
+                "Other",
+                "s2",
+            ),
+        ]
+    ).encode()
+    giro = client.post("/api/accounts", json={"name": "My Giro", "iban": GIRO}).json()
+    r = client.post(
+        "/api/imports",
+        files={"file": ("export.csv", data)},
+        data={"format": "finanzguru", "accounts": f'{{"{GIRO}": {giro["id"]}}}'},
+    ).json()
+    assert r["created"] == 2 and r["errors"] == [], r
+    assert Decimal(client.get(f"/api/accounts/{giro['id']}").json()["balance"]) == 0

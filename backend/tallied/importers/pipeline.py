@@ -228,8 +228,13 @@ def import_entries(
                     raw.transaction_id = pending.id
                     stats.pending_replaced += 1
                     continue
-            other = ledger.find_own_account_by_iban(db, user_id, e.counterparty_iban)
-            if other is not None and other.id != account.id:
+            cp_iban = e.counterparty_iban
+            other = ledger.find_own_account_by_iban(db, user_id, cp_iban)
+            if other is not None and other.id == account.id:
+                # Money out and back in on the same account (sub-accounts sharing an IBAN, or
+                # a booking and its reversal): a normal booking, not a transfer to itself.
+                other = cp_iban = None
+            if other is not None:
                 mirror = _find_transfer_mirror(db, account, other, e)
                 if mirror is not None:
                     raw.transaction_id = mirror.id
@@ -254,7 +259,7 @@ def import_entries(
                 destination_id=(other.id if other else None) if out else account.id,
                 source_name=None if out else name,
                 destination_name=name if out else None,
-                counterparty_iban=e.counterparty_iban if other is None else None,
+                counterparty_iban=cp_iban if other is None else None,
                 counterparty_name=e.counterparty_name,
                 category_name=e.category_hint,
                 pending=e.pending,
