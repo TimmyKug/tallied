@@ -37,8 +37,13 @@ async function walk(browser, viewport, problems) {
       if (await link.count()) await link.first().click();
       else await page.goto(`${base}${path}`);
       await page.waitForLoadState("networkidle");
-      const text = (await page.locator("main").innerText({ timeout: 5000 }).catch(() => "")).trim();
-      if (!text) problems.push(`${where()}: ${label} rendered nothing`);
+      // Pages load their code lazily: wait for content rather than checking once.
+      const rendered = await page
+        .locator("main")
+        .filter({ hasText: /\S/ })
+        .waitFor({ timeout: 10000 })
+        .then(() => true, () => false);
+      if (!rendered) problems.push(`${where()}: ${label} rendered nothing`);
     }
 
     // Sheets and detail pages, again by clicking.

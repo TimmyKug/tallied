@@ -8,7 +8,7 @@ import { categoryIndex, useCategories, useDeleteSplit, useLedgerRefresh, useMeta
 import type { Category, Group } from "@/lib/types";
 import { Documents } from "./Documents";
 import { useToast } from "./toast";
-import { Badge, Button, CategoryDot, Sheet, Spinner } from "./ui";
+import { Badge, Button, CategoryDot, Sheet, Spinner, Textarea } from "./ui";
 
 /** Searchable category list. Typing a new "Parent / Child" name offers to create it. */
 export function CategoryPicker({
@@ -310,13 +310,13 @@ export function TxSheet({ id, onClose }: { id: number | null; onClose: () => voi
 
           <div>
             <span className="mb-1.5 block text-[13px] font-medium text-muted">Notes</span>
-            <textarea
+            <Textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               onBlur={() => notes !== s.notes && save({ notes }, "Note saved")}
               rows={2}
               placeholder="Anything to remember…"
-              className="w-full resize-none rounded-xl border border-line bg-surface-2 px-3 py-2 text-sm outline-none focus:border-accent"
+              className="resize-none"
             />
           </div>
 
