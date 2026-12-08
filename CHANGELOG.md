@@ -22,6 +22,9 @@ First version.
   Re-imports and overlaps with the bank sync never
   create duplicates; every import can be undone. The import list shows every import that is
   still active (a multi-account file is one entry with one Undo), plus "Undo all".
+- "Start over" (Settings → Profile) deletes all your finance data (accounts, transactions,
+  imports, budgets, subscriptions, rules, tags, bank connections; categories back to the
+  defaults) after you type your email address; login, tokens and notification settings stay.
 - "Reset account" (account → Edit) deletes all of an account's transactions, forgets its
   imports so the same files can be imported again, and clears the opening balance.
 - Adding a bank with the same bank code and login again reuses the existing connection

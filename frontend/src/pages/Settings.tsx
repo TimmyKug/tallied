@@ -123,8 +123,49 @@ function Profile() {
           <Button icon={Download} onClick={() => window.location.assign("/api/export/tallied.json")}>Everything (JSON)</Button>
         </div>
       </Card>
+      <ResetData email={me?.email ?? ""} />
       <p className="text-center text-xs text-faint">Tallied {meta?.version} · <a className="hover:underline" href="/api/docs" target="_blank" rel="noreferrer">API docs</a></p>
     </>
+  );
+}
+
+/** Delete all finance data and start over; the login stays. */
+function ResetData({ email }: { email: string }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState("");
+  const reset = useMutation({
+    mutationFn: () => post("/auth/me/reset", { confirm: confirmText }),
+    onSuccess: () => {
+      qc.invalidateQueries();
+      setOpen(false);
+      setConfirmText("");
+      toast.ok("All data deleted. You're starting fresh.");
+    },
+  });
+  return (
+    <Card>
+      <CardHeader
+        title="Start over"
+        subtitle="Deletes all accounts, transactions, imports, budgets, subscriptions, rules, tags and bank connections, and resets categories to the defaults. Your login, password, API tokens and notification settings stay."
+        action={!open ? <Button size="sm" variant="danger" icon={Trash2} onClick={() => setOpen(true)}>Reset all data</Button> : undefined}
+      />
+      {open && (
+        <form className="space-y-3 px-5 pb-5" onSubmit={(e) => (e.preventDefault(), reset.mutate())}>
+          <Field label={`Type ${email} to confirm`} hint="This can't be undone. Download your data above first if you might want it back.">
+            <Input autoFocus autoComplete="off" spellCheck={false} value={confirmText} onChange={(e) => setConfirmText(e.target.value)} />
+          </Field>
+          <ErrorNote error={reset.error} />
+          <div className="flex gap-2">
+            <Button type="submit" variant="danger" loading={reset.isPending} disabled={confirmText.trim().toLowerCase() !== email.toLowerCase()}>
+              Delete everything
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => (setOpen(false), setConfirmText(""), reset.reset())}>Cancel</Button>
+          </div>
+        </form>
+      )}
+    </Card>
   );
 }
 

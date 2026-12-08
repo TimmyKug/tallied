@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -170,6 +171,66 @@ def update_me(
             setattr(user, key, value)
     db.commit()
     return user
+
+
+class ResetIn(BaseModel):
+    confirm: str
+
+
+@router.post("/me/reset")
+def reset_me(
+    body: ResetIn,
+    caller: Caller = Depends(require_session_or_admin),
+    db: Session = Depends(get_db),
+):
+    """Delete all of the user's finance data and start over with the default categories.
+
+    Kept: the login itself, password, sessions, API tokens, notification channels, preferences
+    and the activity log. Confirmed by typing the account's email address."""
+    from sqlalchemy import delete
+
+    from tallied.db import models as m
+    from tallied.importers.fints.sync import cancel_pending
+
+    user = db.merge(caller.user)
+    if body.confirm.strip().lower() != user.email.lower():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "type your email address to confirm")
+    for cid in db.scalars(select(m.BankConnection.id).where(m.BankConnection.user_id == user.id)):
+        cancel_pending(cid)
+    counts = {}
+    # Order matters: bookings before the accounts, categories, budgets… they point at.
+    for model in (
+        m.RawRecord,
+        m.TransactionGroup,  # its transactions and their tag links go with it
+        m.ImportBatch,
+        m.ImportProfile,
+        m.Holding,
+        m.PiggyBank,
+        m.Subscription,
+        m.Budget,
+        m.Rule,
+        m.Tag,
+        m.BankConnection,
+        m.Event,
+        m.Category,
+        m.Account,
+    ):
+        counts[model.__tablename__] = db.execute(
+            delete(model).where(model.user_id == user.id)
+        ).rowcount
+    seed_user(db, user)
+    audit.record(
+        db,
+        user_id=user.id,
+        actor=caller.actor,
+        action="reset",
+        object_type="user",
+        object_id=user.id,
+        before=counts,
+        after=None,
+    )
+    db.commit()
+    return {"deleted": counts}
 
 
 @router.post("/password", status_code=204)
