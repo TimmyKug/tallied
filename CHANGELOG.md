@@ -24,7 +24,8 @@ First version.
 - After categorising one transaction by hand, file the payee's other uncategorised ones in
   one tap.
 - Subscription and contract detection with price-change, missed-payment and
-  cancellation-deadline alerts.
+  cancellation-deadline alerts (after the minimum term, the next payment date still
+  reachable with the notice period).
 
 **Planning and insight**
 - Budgets (week to year, rollover), savings goals with the monthly amount needed, balance

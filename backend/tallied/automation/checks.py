@@ -115,7 +115,7 @@ def run_daily_checks(db: Session, user_id: int, today: date | None = None) -> No
             Subscription.user_id == user_id, Subscription.status == SubscriptionStatus.ACTIVE
         )
     ):
-        deadline = cancellation_deadline(s)
+        deadline = cancellation_deadline(s, today)
         if deadline and today <= deadline <= today + timedelta(days=14):
             key = f"deadline:{s.id}:{deadline.isoformat()}"
             if not _already(db, user_id, "subscription.deadline", key):

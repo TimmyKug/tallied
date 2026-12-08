@@ -257,7 +257,7 @@ function Welcome() {
         <Link to="/import" className="group rounded-3xl border border-line bg-surface p-6 shadow-card transition hover:border-accent">
           <Upload className="size-6 text-accent" />
           <h2 className="mt-4 font-semibold">Import a statement</h2>
-          <p className="mt-1 text-sm text-muted">CSV, camt.053 or MT940 from any bank. We figure out the columns.</p>
+          <p className="mt-1 text-sm text-muted">CSV, Excel, camt.053 or MT940 from any bank. We figure out the columns.</p>
           <span className="mt-4 inline-flex items-center gap-1 text-sm text-accent">Start <ArrowRight className="size-4 transition group-hover:translate-x-0.5" /></span>
         </Link>
         <Link to="/settings/banks" className="group rounded-3xl border border-line bg-surface p-6 shadow-card transition hover:border-accent">

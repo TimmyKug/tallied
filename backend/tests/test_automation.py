@@ -235,3 +235,20 @@ def test_month_recap(client, checking, db):
     # Mid-month: nothing.
     run_daily_checks(db, user_id, date(2026, 12, 15))
     assert db.query(Event).filter(Event.type == "month.recap").count() == 1
+
+
+def test_cancellation_deadline_after_minimum_term():
+    from tallied.automation.subscriptions import cancellation_deadline
+    from tallied.db.models import Subscription
+
+    sub = Subscription(
+        notice_period_days=30,
+        contract_end=date(2026, 6, 30),
+        next_date=date(2026, 12, 20),
+        interval="month",
+    )
+    assert cancellation_deadline(sub, date(2026, 3, 1)) == date(2026, 5, 31)
+    # Minimum term over: it can end at a payment date. 20 Dec is too close for 30 days'
+    # notice, so the first reachable one is 20 Jan.
+    assert cancellation_deadline(sub, date(2026, 11, 1)) == date(2026, 11, 20)
+    assert cancellation_deadline(sub, date(2026, 12, 1)) == date(2026, 12, 21)

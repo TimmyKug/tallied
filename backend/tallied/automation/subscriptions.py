@@ -235,10 +235,26 @@ def monthly_cost(sub: Subscription) -> Decimal:
     return (avg * PER_MONTH[sub.interval]).quantize(Decimal("0.01"))
 
 
-def cancellation_deadline(sub: Subscription) -> date | None:
+def cancellation_deadline(sub: Subscription, today: date | None = None) -> date | None:
+    """Last day to give notice that can still be met.
+
+    Before the minimum term (contract_end) ends, that's contract_end minus the notice period.
+    After it, the contract has renewed and can end at a payment date (German consumer
+    contracts since 2022): the first one still reachable with the notice period."""
     if not sub.notice_period_days:
         return None
-    end = sub.contract_end or sub.next_date
+    today = today or date.today()
+    if sub.contract_end and sub.contract_end - timedelta(days=sub.notice_period_days) >= today:
+        return sub.contract_end - timedelta(days=sub.notice_period_days)
+    end = sub.next_date
+    if end and sub.interval:
+        from tallied.domain.planning import add_interval
+
+        # The first payment date that can still be reached with the notice period.
+        for _ in range(60):
+            if end - timedelta(days=sub.notice_period_days) >= today:
+                break
+            end = add_interval(end, sub.interval)
     if not end:
         return None
     return end - timedelta(days=sub.notice_period_days)
