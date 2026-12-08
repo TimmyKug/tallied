@@ -1,13 +1,24 @@
 // Formatting helpers. Money arrives as decimal strings; we only convert to number for display.
 
-const locale = navigator.language || "en";
+// Words (weekdays, months, "in 3 days") follow the UI language; numbers follow the user's
+// chosen format (Settings → Profile), or the browser's region until they choose.
+export const uiLocale = "en-GB";
+const NUMBER_KEY = "tallied-number-locale";
+export const numberLocale = localStorage.getItem(NUMBER_KEY) || navigator.language || "en";
+
+/** "de" / "en", or null for the browser's default. Takes effect on the next page load. */
+export function setNumberLocale(l: string | null) {
+  if (l) localStorage.setItem(NUMBER_KEY, l);
+  else localStorage.removeItem(NUMBER_KEY);
+}
+export const numberLocaleChoice = () => localStorage.getItem(NUMBER_KEY);
 
 const moneyFmt = new Map<string, Intl.NumberFormat>();
 function fmt(currency: string, compact: boolean) {
   const key = `${currency}:${compact}`;
   let f = moneyFmt.get(key);
   if (!f) {
-    f = new Intl.NumberFormat(locale, {
+    f = new Intl.NumberFormat(numberLocale, {
       style: "currency",
       currency,
       ...(compact
@@ -30,18 +41,20 @@ export function money(
   return opts.sign && n > 0 ? `+${s}` : s;
 }
 
+export const count = (n: number) => n.toLocaleString(numberLocale);
+
 export const toNum = (v: string | number | null | undefined) => (v == null ? 0 : Number(v));
 
 export function date(iso: string | null | undefined, style: "short" | "long" | "day" = "short") {
   if (!iso) return "–";
   const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
-  if (style === "day") return d.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
-  if (style === "long") return d.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" });
-  return d.toLocaleDateString(locale, { day: "numeric", month: "short" });
+  if (style === "day") return d.toLocaleDateString(uiLocale, { weekday: "long", day: "numeric", month: "long" });
+  if (style === "long") return d.toLocaleDateString(uiLocale, { day: "numeric", month: "long", year: "numeric" });
+  return d.toLocaleDateString(uiLocale, { day: "numeric", month: "short" });
 }
 
 export function monthLabel(iso: string, long = false) {
-  return new Date(`${iso.slice(0, 7)}-15T12:00:00`).toLocaleDateString(locale, {
+  return new Date(`${iso.slice(0, 7)}-15T12:00:00`).toLocaleDateString(uiLocale, {
     month: long ? "long" : "short",
     ...(long ? { year: "numeric" } : {}),
   });
@@ -52,7 +65,7 @@ export function relDays(iso: string): string {
   today.setHours(12, 0, 0, 0);
   const d = new Date(`${iso}T12:00:00`);
   const days = Math.round((d.getTime() - today.getTime()) / 86400000);
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  const rtf = new Intl.RelativeTimeFormat(uiLocale, { numeric: "auto" });
   if (Math.abs(days) < 14) return rtf.format(days, "day");
   if (Math.abs(days) < 60) return rtf.format(Math.round(days / 7), "week");
   return rtf.format(Math.round(days / 30), "month");
@@ -60,7 +73,7 @@ export function relDays(iso: string): string {
 
 export function timeAgo(iso: string): string {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  const rtf = new Intl.RelativeTimeFormat(uiLocale, { numeric: "auto" });
   if (s < 60) return rtf.format(-Math.round(s), "second");
   if (s < 3600) return rtf.format(-Math.round(s / 60), "minute");
   if (s < 86400) return rtf.format(-Math.round(s / 3600), "hour");

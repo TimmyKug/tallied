@@ -7,7 +7,7 @@ import { TxRow } from "@/components/TxRow";
 import { CategoryPicker, TxSheet } from "@/components/TxSheet";
 import { Button, Card, Dialog, Empty, ErrorNote, Field, Input, Money, PageHeader, Select, Skeleton } from "@/components/ui";
 import { get, post } from "@/lib/api";
-import { cx, date, isOwn, signedAmount, todayIso } from "@/lib/format";
+import { count, cx, date, isOwn, signedAmount, todayIso } from "@/lib/format";
 import { useAccounts, useLedgerRefresh } from "@/lib/queries";
 import type { Split, TxPage } from "@/lib/types";
 
@@ -83,7 +83,7 @@ export default function Transactions() {
     <div>
       <PageHeader
         title="Transactions"
-        subtitle={first ? `${first.total.toLocaleString()} transactions` : " "}
+        subtitle={first ? `${count(first.total)} transactions` : " "}
         actions={
           <>
             <Button

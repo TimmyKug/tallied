@@ -19,7 +19,7 @@ import { NavLink, useParams } from "react-router";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardHeader, Dialog, Empty, ErrorNote, Field, Input, PageHeader, Select, Spinner, Toggle } from "@/components/ui";
 import { ApiError, del, get, patch, post, put } from "@/lib/api";
-import { cx, date, relDays, timeAgo } from "@/lib/format";
+import { cx, date, numberLocaleChoice, relDays, setNumberLocale, timeAgo } from "@/lib/format";
 import { useLedgerRefresh, useMe, useMeta } from "@/lib/queries";
 
 const SECTIONS = [
@@ -71,13 +71,23 @@ function Profile() {
   const toast = useToast();
   const [name, setName] = useState("");
   const [currency, setCurrency] = useState("EUR");
+  const [numbers, setNumbers] = useState(numberLocaleChoice() ?? "");
   useEffect(() => {
     if (me) {
       setName(me.name);
       setCurrency(me.currency);
     }
   }, [me]);
-  const save = useMutation({ mutationFn: () => patch("/auth/me", { name, currency }), onSuccess: () => (qc.invalidateQueries({ queryKey: ["me"] }), toast.ok("Saved")) });
+  const save = useMutation({
+    // The number format also sets the locale the server uses for push notifications.
+    mutationFn: () => patch("/auth/me", { name, currency, locale: (numbers || navigator.language).startsWith("de") ? "de" : "en" }),
+    onSuccess: () => {
+      const changed = numbers !== (numberLocaleChoice() ?? "");
+      setNumberLocale(numbers || null);
+      if (changed) window.location.reload();
+      else (qc.invalidateQueries({ queryKey: ["me"] }), toast.ok("Saved"));
+    },
+  });
   const [pw, setPw] = useState({ current_password: "", new_password: "" });
   const changePw = useMutation({ mutationFn: () => post("/auth/password", pw), onSuccess: () => (setPw({ current_password: "", new_password: "" }), toast.ok("Password changed")) });
   return (
@@ -87,6 +97,13 @@ function Profile() {
         <form className="grid gap-4 px-5 pb-5 sm:grid-cols-2" onSubmit={(e) => (e.preventDefault(), save.mutate())}>
           <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="Main currency"><Input value={currency} maxLength={3} onChange={(e) => setCurrency(e.target.value.toUpperCase())} /></Field>
+          <Field label="Number format">
+            <Select value={numbers} onChange={(e) => setNumbers(e.target.value)}>
+              <option value="">Automatic (this browser: {new Intl.NumberFormat(navigator.language, { style: "currency", currency: currency.length === 3 ? currency : "EUR" }).format(1234.56)})</option>
+              <option value="de-DE">1.234,56 € (German)</option>
+              <option value="en-IE">€1,234.56 (English)</option>
+            </Select>
+          </Field>
           <div className="sm:col-span-2"><Button variant="primary" type="submit" loading={save.isPending}>Save</Button></div>
         </form>
       </Card>

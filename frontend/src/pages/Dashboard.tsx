@@ -7,7 +7,7 @@ import { TxRow } from "@/components/TxRow";
 import { TxSheet } from "@/components/TxSheet";
 import { Badge, Card, CardHeader, CategoryDot, Empty, Money, Progress, Skeleton } from "@/components/ui";
 import { get } from "@/lib/api";
-import { cx, date, money, relDays, toNum } from "@/lib/format";
+import { cx, date, money, relDays, toNum, uiLocale } from "@/lib/format";
 import { useDashboard, useMe } from "@/lib/queries";
 import type { CashFlowPoint } from "@/lib/types";
 
@@ -187,7 +187,7 @@ export default function Dashboard() {
             {d.upcoming.slice(0, 6).map((u) => (
               <li key={`${u.subscription_id}-${u.date}`} className="flex items-center gap-3 rounded-xl px-3 py-2">
                 <span className="inline-flex size-9 flex-col items-center justify-center rounded-xl bg-surface-2 leading-none">
-                  <span className="text-[9px] text-faint uppercase">{new Date(`${u.date}T12:00`).toLocaleDateString(undefined, { month: "short" })}</span>
+                  <span className="text-[9px] text-faint uppercase">{new Date(`${u.date}T12:00`).toLocaleDateString(uiLocale, { month: "short" })}</span>
                   <span className="num text-sm font-semibold">{u.date.slice(8)}</span>
                 </span>
                 <span className="min-w-0 flex-1">
