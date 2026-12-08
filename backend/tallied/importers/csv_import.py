@@ -38,6 +38,7 @@ FIELDS = (
     "reference",
     "category",
     "direction",
+    "own_iban",
 )
 
 # Header keywords (lowercase, without punctuation) → field. First match wins.
@@ -115,6 +116,8 @@ HEADER_HINTS: list[tuple[str, tuple[str, ...]]] = [
     ("mandate_id", ("mandatsreferenz", "mandate reference", "mref")),
     ("creditor_id", ("gläubiger-id", "glaeubiger id", "gläubiger id", "creditor id", "cred")),
     ("category", ("kategorie", "category", "hauptkategorie")),
+    # The account the file belongs to (exact names only: see _OWN_ACCOUNT).
+    ("own_iban", ("iban auftragskonto", "auftragskonto")),
 ]
 
 DATE_FORMATS = (
@@ -400,6 +403,23 @@ def _counterparty_from_text(text: str) -> str | None:
     """Banks that put everything into one column (comdirect): "Auftraggeber: X Buchungstext: …"."""
     m = _PARTY_IN_TEXT.search(text)
     return m.group(1).strip() or None if m else None
+
+
+_IBAN = re.compile(r"^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$")
+
+
+def statement_iban(data: bytes, config: dict[str, Any]) -> str | None:
+    """The file's own account IBAN, from the column mapped as own_iban (first valid value)."""
+    cfg = CsvConfig.from_dict(config)
+    i = cfg.columns.get("own_iban")
+    if i is None:
+        return None
+    text, _ = decode(data, cfg.encoding)
+    for r in _rows(text, cfg.delimiter)[cfg.skip_rows + 1 :]:
+        v = r[i].replace(" ", "").upper() if i < len(r) else ""
+        if _IBAN.match(v):
+            return v
+    return None
 
 
 def is_xlsx(data: bytes) -> bool:

@@ -45,7 +45,9 @@ const MAPPABLE: [string, string][] = [
   ["currency", "Currency"],
   ["category", "Category"],
   ["direction", "Debit/credit marker"],
+  ["own_iban", "Your account's IBAN"],
 ];
+const PREVIEW_ROWS = 15;
 const FORMAT_LABEL = { csv: "CSV", camt: "camt (ISO 20022)", mt940: "MT940" };
 
 export default function Import() {
@@ -226,13 +228,19 @@ export default function Import() {
             <Card>
               <CardHeader title="Preview" subtitle={shown?.errors?.length ? `${shown.errors.length} rows can't be read` : "First rows as Tallied will see them"} />
               <div className="overflow-x-auto pb-2">
-                <table className="w-full text-sm">
+                <table className="w-full table-fixed text-sm">
+                  <colgroup>
+                    <col className="w-20" />
+                    <col className="w-[38%]" />
+                    <col />
+                    <col className="w-32" />
+                  </colgroup>
                   <tbody className="divide-y divide-line/60">
-                    {shown?.preview.map((p, i) => (
+                    {shown?.preview.slice(0, PREVIEW_ROWS).map((p, i) => (
                       <tr key={i}>
                         <td className="py-2 pr-3 pl-5 whitespace-nowrap text-muted">{date(p.date)}</td>
-                        <td className="max-w-[16rem] truncate py-2 pr-3 font-medium">{p.counterparty ?? "–"}</td>
-                        <td className="max-w-[18rem] truncate py-2 pr-3 text-muted">{p.description}</td>
+                        <td className="truncate py-2 pr-3 font-medium">{p.counterparty ?? "–"}</td>
+                        <td className="truncate py-2 pr-3 text-muted">{p.description}</td>
                         <td className="py-2 pr-5 text-right whitespace-nowrap">
                           <Money value={p.amount} currency={p.currency} signed className={cx(Number(p.amount) > 0 && "text-pos")} />
                           {p.pending && <span className="ml-1 text-xs text-warn">pending</span>}
@@ -241,6 +249,9 @@ export default function Import() {
                     ))}
                   </tbody>
                 </table>
+                {(shown?.count ?? 0) > PREVIEW_ROWS && (
+                  <p className="px-5 pt-2 text-xs text-faint">The first {PREVIEW_ROWS} of {shown!.count} rows.</p>
+                )}
                 {shown?.errors?.length ? <p className="px-5 pt-2 text-xs text-neg">{shown.errors.slice(0, 3).join(" · ")}</p> : null}
               </div>
             </Card>

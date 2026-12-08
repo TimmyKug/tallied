@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from tallied.importers.camt import parse_camt
-from tallied.importers.csv_import import parse_csv, sniff
+from tallied.importers.csv_import import parse_csv, sniff, statement_iban
 from tallied.importers.mt940_import import parse_mt940
 
 DATA = Path(__file__).parent / "data"
@@ -161,6 +161,8 @@ def test_sniff_common_bank_exports(bank):
     assert e.amount == Decimal("-23.45")
     assert e.counterparty_name == "REWE Markt GmbH"
     assert "REWE SAGT DANKE" in e.purpose or bank == "n26"
+    if bank == "atruvia":
+        assert statement_iban(data, sniff(data)["config"]) == "DE00123456780000000000"
     # Never the account holder's own account as the other party's IBAN.
     assert e.counterparty_iban in (None, "DE00999", "DE00999999990000000001")
 

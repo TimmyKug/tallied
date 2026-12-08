@@ -25,7 +25,7 @@ from tallied.db.models import (
 from tallied.domain import ledger
 from tallied.importers.base import Entry, ImportErrorMessage
 from tallied.importers.camt import parse_camt
-from tallied.importers.csv_import import is_xlsx, parse_csv, sniff, xlsx_to_csv
+from tallied.importers.csv_import import is_xlsx, parse_csv, sniff, statement_iban, xlsx_to_csv
 from tallied.importers.mt940_import import parse_mt940
 from tallied.importers.pipeline import import_entries
 
@@ -72,8 +72,9 @@ def _entries(
             st = parse_mt940(data)
             return st.entries, [], st.account_iban
         if fmt == "csv":
-            entries, errors = parse_csv(data, config or sniff(data)["config"])
-            return entries, errors, None
+            cfg = config or sniff(data)["config"]
+            entries, errors = parse_csv(data, cfg)
+            return entries, errors, statement_iban(data, cfg)
     except ImportErrorMessage as e:
         raise HTTPException(422, str(e)) from e
     raise HTTPException(422, f"unknown format {fmt!r}")
