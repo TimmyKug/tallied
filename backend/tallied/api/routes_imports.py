@@ -437,7 +437,14 @@ def _import_finanzguru(
             after={"account_id": acct.id, "format": "finanzguru", **stats.as_dict()},
         )
         batches.append({"batch_id": batch.id, "account_id": acct.id, "account": acct.name})
-        for k in ("total", "created", "duplicates", "transfers_matched", "pending_replaced"):
+        for k in (
+            "total",
+            "created",
+            "duplicates",
+            "transfers_matched",
+            "pending_replaced",
+            "annotated",
+        ):
             setattr(totals, k, getattr(totals, k) + getattr(stats, k))
         totals.errors += [f"{acct.name}: {err}" for err in stats.errors]
     # After all accounts: a transfer touches two of them.

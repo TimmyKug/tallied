@@ -2,6 +2,8 @@
 
 from decimal import Decimal
 
+from sqlalchemy import func
+
 from tallied.importers.finanzguru import is_finanzguru, parse_finanzguru
 
 HEADER = (
@@ -17,11 +19,27 @@ GIRO = "DE89370400440532013000"  # official example IBAN
 
 
 def row(
-    d, acct, name, amount, party, iban, purpose, main, sub, transfer, kind, bid, parent="", bal=""
+    d,
+    acct,
+    name,
+    amount,
+    party,
+    iban,
+    purpose,
+    main,
+    sub,
+    transfer,
+    kind,
+    bid,
+    parent="",
+    bal="",
+    tags="",
+    note="",
 ):
     return (
         f'{d};{acct};{name};{amount};"{bal}";EUR;"{party}";{iban};"{purpose}";;;;{main};{sub};'
-        f'no;;;{transfer};no;{kind};{amount};2026-50;2026-12;2026-Q4;2026;"{bid}";{parent};;;'
+        f'no;;;{transfer};no;{kind};{amount};2026-50;2026-12;2026-Q4;2026;"{bid}";{parent};;'
+        f'"{tags}";"{note}"'
     )
 
 
@@ -520,3 +538,116 @@ def test_reset_account(client, db):
     expense = client.get("/api/accounts").json()
     other = next(a for a in expense if a["type"] not in ("asset", "liability", "cash"))
     assert client.post(f"/api/accounts/{other['id']}/reset").status_code == 422
+
+
+def test_tags_and_notes_and_adding_them_on_reimport(client, db):
+    from sqlalchemy import select
+
+    from tallied.db.models import Transaction
+
+    def file(with_extras: bool) -> bytes:
+        extras = {"tags": "Holiday, Gift", "note": "for mum"} if with_extras else {}
+        rows = [
+            row(
+                "12/5/26",
+                GIRO,
+                "Giro",
+                "-30.00",
+                "Shop",
+                "",
+                "present",
+                "Shopping",
+                "Gifts",
+                "no",
+                "Card payment",
+                "n1",
+                **extras,
+            ),
+            row(
+                "12/6/26",
+                GIRO,
+                "Giro",
+                "-4.00",
+                "Cafe",
+                "",
+                "coffee",
+                "Food",
+                "Cafe",
+                "no",
+                "Card payment",
+                "n2",
+            ),
+        ]
+        return "\n".join([HEADER, *rows]).encode()
+
+    giro = client.post("/api/accounts", json={"name": "Giro", "iban": GIRO}).json()
+    mapping = f'{{"{GIRO}": {giro["id"]}}}'
+
+    def run(data: bytes) -> dict:
+        r = client.post(
+            "/api/imports",
+            files={"file": ("export.csv", data)},
+            data={"format": "finanzguru", "accounts": mapping},
+        )
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    # First imported without tags and notes (an older export, or before Tallied read them).
+    first = run(file(False))
+    assert first["created"] == 2
+    shop = db.scalar(select(Transaction).where(Transaction.amount == Decimal("30.00")))
+    assert shop.tags == [] and shop.notes == ""
+
+    # Re-importing adds them to the booking that's already there; nothing is duplicated.
+    again = run(file(True))
+    assert again["created"] == 0 and again["duplicates"] == 2 and again["annotated"] == 1
+    db.expire_all()
+    shop = db.scalar(select(Transaction).where(Transaction.amount == Decimal("30.00")))
+    assert sorted(t.name for t in shop.tags) == ["Gift", "Holiday"]
+    assert shop.notes == "for mum"
+    assert db.scalar(select(func.count()).select_from(Transaction)) == 2
+
+    # Your own note is never overwritten, and a third import changes nothing.
+    shop.notes = "my own note"
+    db.commit()
+    third = run(file(True))
+    assert third["annotated"] == 0
+    db.expire_all()
+    assert db.get(Transaction, shop.id).notes == "my own note"
+
+
+def test_new_import_brings_tags_and_note(client, db):
+    from sqlalchemy import select
+
+    from tallied.db.models import Transaction
+
+    data = "\n".join(
+        [
+            HEADER,
+            row(
+                "12/5/26",
+                GIRO,
+                "Giro",
+                "-30.00",
+                "Shop",
+                "",
+                "present",
+                "Shopping",
+                "Gifts",
+                "no",
+                "Card payment",
+                "n1",
+                tags="Holiday",
+                note="for mum",
+            ),
+        ]
+    ).encode()
+    giro = client.post("/api/accounts", json={"name": "Giro", "iban": GIRO}).json()
+    r = client.post(
+        "/api/imports",
+        files={"file": ("export.csv", data)},
+        data={"format": "finanzguru", "accounts": f'{{"{GIRO}": {giro["id"]}}}'},
+    ).json()
+    assert r["created"] == 1, r
+    tx = db.scalar(select(Transaction))
+    assert [t.name for t in tx.tags] == ["Holiday"] and tx.notes == "for mum"

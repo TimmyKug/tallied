@@ -34,6 +34,10 @@ class Entry:
     # Your own account on the other side, when the importer knows it without an IBAN
     # (e.g. Finanzguru transfers between two accounts in the same file).
     transfer_account_id: int | None = None
+    # Tags and a note the source already has (e.g. Finanzguru). Not part of the fingerprint:
+    # re-importing the same file finds the booking and adds them to it.
+    tags: list[str] = field(default_factory=list)
+    notes: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
 
     def to_json(self) -> dict[str, Any]:

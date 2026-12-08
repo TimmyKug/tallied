@@ -3,7 +3,8 @@
 The file has one row per booking with the account it belongs to ("Account number" /
 "Referenzkonto"), so it is split into one statement per account; the user picks the Tallied
 account for each. Finanzguru's own analysis carries over: its category (main / sub) as an
-unlocked category suggestion, and contract, transfer flag, tags and note as raw data.
+unlocked category suggestion, tags and the note as Tallied tags and note, contract and
+transfer flag as raw data. Re-importing a file adds tags and notes to bookings already there.
 
 Finanzguru sometimes puts its own IDs instead of IBANs in the account and counterparty
 columns (e.g. for card or PayPal accounts); those are not treated as IBANs.
@@ -220,13 +221,13 @@ def parse_finanzguru(data: bytes) -> FinanzguruFile:
             creditor_id=get(r, "creditor") or None,
             bank_reference=f"finanzguru:{booking_id}" if booking_id else None,
             category_hint=(f"{main} / {sub}" if sub else main) or None,
+            tags=tags,
+            notes=get(r, "note"),
             extra={
                 k: v
                 for k, v in {
                     "finanzguru_contract": get(r, "contract"),
                     "finanzguru_transfer": get(r, "transfer").lower() in _TRUE,
-                    "tags": tags,
-                    "note": get(r, "note"),
                 }.items()
                 if v
             },

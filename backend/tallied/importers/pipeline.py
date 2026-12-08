@@ -31,6 +31,7 @@ class ImportStats:
     duplicates: int = 0
     transfers_matched: int = 0
     pending_replaced: int = 0
+    annotated: int = 0  # known bookings that got tags or a note from this import
     errors: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -40,6 +41,7 @@ class ImportStats:
             "duplicates": self.duplicates,
             "transfers_matched": self.transfers_matched,
             "pending_replaced": self.pending_replaced,
+            "annotated": self.annotated,
             "errors": self.errors[:50],
         }
 
@@ -160,6 +162,30 @@ def _find_cross_source_duplicate(
     return None
 
 
+def _annotate(db: Session, user_id: int, tx_id: int, e: Entry) -> bool:
+    """Give a booking Tallied already has the tags and note from the source: missing tags
+    are added (unless the user set the tags by hand), the note only if it has none. Returns
+    whether anything changed."""
+    if not e.tags and not e.notes:
+        return False
+    tx = db.get(Transaction, tx_id)
+    if tx is None or tx.user_id != user_id:
+        return False
+    changed = False
+    if e.tags and not (tx.provenance or {}).get("tags", {}).get("locked"):
+        have = {t.name.lower() for t in tx.tags}
+        add = [
+            t for t in ledger.get_or_create_tags(db, user_id, e.tags) if t.name.lower() not in have
+        ]
+        if add:
+            tx.tags = [*tx.tags, *add]
+            changed = True
+    if e.notes and not (tx.notes or "").strip():
+        tx.notes = e.notes
+        changed = True
+    return changed
+
+
 def import_entries(
     db: Session,
     user_id: int,
@@ -184,18 +210,23 @@ def import_entries(
             RawRecord.transaction_id.is_(None),
         )
     )
-    existing = set(
-        db.scalars(
-            select(RawRecord.content_hash).where(
+    known: dict[str, int | None] = {
+        h: tid
+        for h, tid in db.execute(
+            select(RawRecord.content_hash, RawRecord.transaction_id).where(
                 RawRecord.user_id == user_id, RawRecord.content_hash.in_(hashes)
             )
         )
-    )
+    }
+    existing = set(known)
     new_txs: list[Transaction] = []
     taken: set[int] = set()
     for e, h in zip(entries, hashes, strict=True):
         if h in existing:
             stats.duplicates += 1
+            tid = known.get(h)
+            if tid is not None and _annotate(db, user_id, tid, e):
+                stats.annotated += 1
             continue
         if e.bank_reference and not e.pending:
             dup = db.scalar(
@@ -210,6 +241,8 @@ def import_entries(
             )
             if dup:
                 stats.duplicates += 1
+                if _annotate(db, user_id, dup, e):
+                    stats.annotated += 1
                 existing.add(h)
                 db.add(
                     RawRecord(
@@ -265,6 +298,7 @@ def import_entries(
                     raw.transaction_id = mirror.id
                     taken.add(mirror.id)
                     stats.transfers_matched += 1
+                    _annotate(db, user_id, mirror.id, e)
                     continue
             if not e.pending:
                 twin = _find_cross_source_duplicate(db, account, e, source, taken)
@@ -272,6 +306,8 @@ def import_entries(
                     raw.transaction_id = twin.id
                     taken.add(twin.id)
                     stats.duplicates += 1
+                    if _annotate(db, user_id, twin.id, e):
+                        stats.annotated += 1
                     continue
             out = Decimal(e.amount) < 0
             name = e.counterparty_name or e.booking_text or (e.purpose or "")[:60] or None
@@ -294,6 +330,8 @@ def import_entries(
                 mandate_id=e.mandate_id,
                 creditor_id=e.creditor_id,
                 extra={k: v for k, v in {"booking_text": e.booking_text, **e.extra}.items() if v},
+                tags=list(e.tags),
+                notes=e.notes,
             )
             group = ledger.create_group(
                 db, user_id, [spec], created_by=f"import:{source}", import_batch_id=batch.id
