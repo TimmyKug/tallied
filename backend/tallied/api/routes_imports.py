@@ -16,6 +16,7 @@ from tallied.db import get_db
 from tallied.db.models import (
     OWN_ACCOUNT_TYPES,
     Account,
+    AccountType,
     BankConnection,
     ImportBatch,
     ImportProfile,
@@ -26,8 +27,9 @@ from tallied.domain import ledger
 from tallied.importers.base import Entry, ImportErrorMessage
 from tallied.importers.camt import parse_camt
 from tallied.importers.csv_import import is_xlsx, parse_csv, sniff, statement_iban, xlsx_to_csv
+from tallied.importers.finanzguru import FinanzguruFile, is_finanzguru, parse_finanzguru
 from tallied.importers.mt940_import import parse_mt940
-from tallied.importers.pipeline import import_entries
+from tallied.importers.pipeline import ImportStats, import_entries
 
 router = APIRouter(prefix="/api", tags=["imports"])
 
@@ -101,6 +103,72 @@ def _account(db: Session, caller: Caller, account_id: int) -> Account:
 # --- file imports -----------------------------------------------------------------------------
 
 
+def _parse_fg(data: bytes) -> FinanzguruFile:
+    try:
+        return parse_finanzguru(data)
+    except ImportErrorMessage as e:
+        raise HTTPException(422, str(e)) from e
+
+
+def _match_own(
+    db: Session, user_id: int, iban: str | None, name: str, key: str | None = None
+) -> Account | None:
+    """An own account for a Finanzguru account: by IBAN, by the Finanzguru ID remembered
+    from an earlier import, then by name."""
+    acct = ledger.find_own_account_by_iban(db, user_id, iban) if iban else None
+    if acct is None and key:
+        acct = db.scalar(
+            select(Account).where(
+                Account.user_id == user_id,
+                Account.type.in_(OWN_ACCOUNT_TYPES),
+                Account.account_number == key[:64],
+            )
+        )
+    if acct is None:
+        acct = db.scalar(
+            select(Account).where(
+                Account.user_id == user_id,
+                Account.type.in_(OWN_ACCOUNT_TYPES),
+                Account.name == name,
+            )
+        )
+    return acct
+
+
+def _detect_finanzguru(
+    db: Session, caller: Caller, data: bytes, filename: str | None
+) -> dict[str, Any]:
+    fg = _parse_fg(data)
+    entries = sorted(fg.entries, key=lambda e: e.booking_date, reverse=True)
+    accounts = []
+    for a in fg.accounts:
+        match = _match_own(db, caller.user.id, a.iban, a.name, a.key)
+        accounts.append(
+            {
+                "key": a.key,
+                "name": a.name,
+                "iban_last4": a.iban[-4:] if a.iban else None,
+                "count": len(a.entries),
+                "first_date": min(e.booking_date for e in a.entries),
+                "last_date": max(e.booking_date for e in a.entries),
+                "account_id": match.id if match else None,
+            }
+        )
+    return {
+        "format": "finanzguru",
+        "filename": filename,
+        "count": len(entries),
+        "errors": fg.errors[:20],
+        "split_parts_skipped": fg.split_parts_skipped,
+        "preview": [_entry_preview(e) for e in entries[:20]],
+        "accounts": accounts,
+        "account_id": None,
+        "iban_last4": None,
+        "first_date": min((e.booking_date for e in entries), default=None),
+        "last_date": max((e.booking_date for e in entries), default=None),
+    }
+
+
 @router.post("/imports/detect")
 async def detect(
     file: UploadFile = File(...),
@@ -109,6 +177,8 @@ async def detect(
 ):
     """Look at a file: format, guessed CSV mapping, a preview and the matching account."""
     data = await _read(file)
+    if is_finanzguru(data):
+        return _detect_finanzguru(db, caller, data, file.filename)
     fmt = detect_format(data, file.filename)
     out: dict[str, Any] = {"format": fmt, "filename": file.filename}
     config = None
@@ -171,14 +241,23 @@ async def preview(
 @router.post("/imports")
 async def run_import(
     file: UploadFile = File(...),
-    account_id: int = Form(...),
+    account_id: int | None = Form(None),
     format: str | None = Form(None),
     config: str = Form("{}"),
     save_profile: str | None = Form(None),
+    accounts: str = Form("{}"),
     caller: Caller = Depends(require("write:transactions")),
     db: Session = Depends(get_db),
 ):
     data = await _read(file)
+    if format == "finanzguru":
+        try:
+            mapping = json.loads(accounts)
+        except json.JSONDecodeError as e:
+            raise HTTPException(422, "accounts is not valid JSON") from e
+        return _import_finanzguru(db, caller, data, mapping, file.filename)
+    if account_id is None:
+        raise HTTPException(422, "account_id is required")
     fmt = format or detect_format(data, file.filename)
     try:
         cfg = json.loads(config) or None
@@ -220,6 +299,66 @@ async def run_import(
     )
     db.commit()
     return {"batch_id": batch.id, **stats.as_dict()}
+
+
+def _import_finanzguru(
+    db: Session, caller: Caller, data: bytes, mapping: dict[str, Any], filename: str | None
+) -> dict[str, Any]:
+    """Import each Finanzguru account into the Tallied account chosen for it.
+
+    mapping: Finanzguru account key → Tallied account ID, "new" (create one) or "skip".
+    """
+    fg = _parse_fg(data)
+    totals = ImportStats()
+    totals.errors = list(fg.errors)
+    batches: list[dict[str, Any]] = []
+    for a in fg.accounts:
+        choice = mapping.get(a.key, "skip")
+        if choice == "skip":
+            continue
+        acct: Account | None
+        if choice == "new":
+            acct = _match_own(db, caller.user.id, a.iban, a.name, a.key)  # imported before
+            if acct is None:
+                acct = Account(
+                    user_id=caller.user.id,
+                    type=AccountType.ASSET,
+                    name=a.name[:200],
+                    currency=a.entries[0].currency if a.entries else "EUR",
+                )
+                db.add(acct)
+        else:
+            try:
+                acct = _account(db, caller, int(choice))
+            except (TypeError, ValueError) as e:
+                raise HTTPException(422, f"bad account choice for {a.name!r}") from e
+        if a.iban and not acct.iban:
+            acct.iban = a.iban
+        elif not a.iban and not acct.account_number:
+            acct.account_number = a.key[:64]  # recognise it next time
+        db.flush()
+        batch, stats = import_entries(
+            db, caller.user.id, acct, a.entries, source="finanzguru", filename=filename
+        )
+        batch.stats = stats.as_dict()
+        audit.record(
+            db,
+            user_id=caller.user.id,
+            actor=caller.actor,
+            action="import",
+            object_type="import_batch",
+            object_id=batch.id,
+            before=None,
+            after={"account_id": acct.id, "format": "finanzguru", **stats.as_dict()},
+        )
+        batches.append({"batch_id": batch.id, "account_id": acct.id, "account": acct.name})
+        for k in ("total", "created", "duplicates", "transfers_matched", "pending_replaced"):
+            setattr(totals, k, getattr(totals, k) + getattr(stats, k))
+        totals.errors += [f"{acct.name}: {err}" for err in stats.errors]
+    if not batches:
+        raise HTTPException(422, "choose an account for at least one Finanzguru account")
+    db.commit()
+    return {"batch_id": batches[0]["batch_id"], "batches": batches, **totals.as_dict()}
 
 
 @router.get("/imports")

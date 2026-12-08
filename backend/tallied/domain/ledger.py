@@ -35,11 +35,19 @@ def normalize_name(name: str) -> str:
     return _WS.sub(" ", name).strip()
 
 
+_IBAN = re.compile(r"[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}")
+
+
 def normalize_iban(iban: str | None) -> str | None:
+    """The IBAN without spaces, upper case; None if the value isn't shaped like one.
+
+    Bank and app exports sometimes put other IDs in the IBAN column (e.g. a card payment's
+    UUID), which must not end up as a payee's IBAN.
+    """
     if not iban:
         return None
     iban = iban.replace(" ", "").upper()
-    return iban or None
+    return iban if _IBAN.fullmatch(iban) else None
 
 
 def is_own(account: Account) -> bool:

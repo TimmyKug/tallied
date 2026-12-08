@@ -95,6 +95,17 @@ class TokenCreated(TokenOut):
 # --- accounts --------------------------------------------------------------------------------
 
 
+def _check_iban(v: str | None) -> str | None:
+    from tallied.domain.ledger import normalize_iban
+
+    if v is None or not v.strip():
+        return None
+    iban = normalize_iban(v)
+    if iban is None:
+        raise ValueError("not a valid IBAN")
+    return iban
+
+
 class AccountIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     type: AccountType = AccountType.ASSET
@@ -109,6 +120,11 @@ class AccountIn(BaseModel):
     icon: str | None = None
     notes: str = ""
     include_in_net_worth: bool = True
+
+    @field_validator("iban")
+    @classmethod
+    def _valid_iban(cls, v: str | None) -> str | None:
+        return _check_iban(v)
 
 
 class AccountUpdate(BaseModel):
@@ -126,6 +142,11 @@ class AccountUpdate(BaseModel):
     include_in_net_worth: bool | None = None
     default_category_id: int | None = None
     aliases: list[str] | None = None
+
+    @field_validator("iban")
+    @classmethod
+    def _valid_iban(cls, v: str | None) -> str | None:
+        return _check_iban(v)
 
 
 class AccountOut(Orm):

@@ -14,9 +14,12 @@ First version.
   (decoupled TAN) and reminders before the 90-day approval runs out.
 - File imports: CSV and Excel with a mapping wizard (exports of Sparkasse, Volksbanks, DKB,
   ING, comdirect and N26 recognised as they are, including the file's own account),
-  camt.052/053 (also zipped) and MT940. Re-imports and overlaps with the bank sync never
+  camt.052/053 (also zipped) and MT940. Finanzguru exports (Excel or CSV) are imported
+  account by account, with Finanzguru's categories, contracts, tags and notes; split
+  bookings count once. Re-imports and overlaps with the bank sync never
   create duplicates; every import can be undone.
-- Payees sharing a payment provider's IBAN stay separate.
+- Payees sharing a payment provider's IBAN stay separate. Values that aren't IBANs (e.g. an
+  app's internal IDs in an IBAN column) are never stored as IBANs.
 - When the bank refuses a connection, the error says why in plain words (e.g. product ID
   not accepted, wrong PIN) with the bank's own code and text, and the half-made connection
   is removed.

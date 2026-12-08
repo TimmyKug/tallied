@@ -11,8 +11,11 @@ import { AccountDialog } from "./Accounts";
 
 type Preview = { date: string; amount: string; currency: string; counterparty: string | null; description: string; pending: boolean };
 type CsvConfig = { delimiter: string; encoding: string; skip_rows: number; decimal: string; date_format: string; columns: Record<string, number>; description_columns: number[]; invert_amount: boolean };
+type FgAccount = { key: string; name: string; iban_last4: string | null; count: number; first_date: string; last_date: string; account_id: number | null };
 type Detect = {
-  format: "csv" | "camt" | "mt940";
+  format: "csv" | "camt" | "mt940" | "finanzguru";
+  accounts?: FgAccount[];
+  split_parts_skipped?: number;
   filename: string;
   count: number;
   errors: string[];
@@ -48,7 +51,7 @@ const MAPPABLE: [string, string][] = [
   ["own_iban", "Your account's IBAN"],
 ];
 const PREVIEW_ROWS = 15;
-const FORMAT_LABEL = { csv: "CSV", camt: "camt (ISO 20022)", mt940: "MT940" };
+const FORMAT_LABEL = { csv: "CSV", camt: "camt (ISO 20022)", mt940: "MT940", finanzguru: "Finanzguru export" };
 
 export default function Import() {
   const [file, setFile] = useState<File | null>(null);
@@ -56,6 +59,8 @@ export default function Import() {
   const [config, setConfig] = useState<CsvConfig | null>(null);
   const [preview, setPreview] = useState<{ count: number; errors: string[]; preview: Preview[] } | null>(null);
   const [accountId, setAccountId] = useState<string>("");
+  // Finanzguru: its account key → Tallied account ID, "new" or "skip".
+  const [fgMap, setFgMap] = useState<Record<string, string>>({});
   const [profile, setProfile] = useState("");
   const [result, setResult] = useState<Result | null>(null);
   const [newAccount, setNewAccount] = useState(false);
@@ -76,6 +81,7 @@ export default function Import() {
       setConfig(d.config ?? null);
       setPreview(null);
       if (d.account_id) setAccountId(String(d.account_id));
+      setFgMap(Object.fromEntries((d.accounts ?? []).map((a) => [a.key, a.account_id ? String(a.account_id) : "new"])));
     },
   });
 
@@ -108,8 +114,12 @@ export default function Import() {
     mutationFn: () => {
       const form = new FormData();
       form.append("file", file!);
-      form.append("account_id", accountId || String(own[0]?.id ?? ""));
       form.append("format", detect!.format);
+      if (detect!.format === "finanzguru") {
+        form.append("accounts", JSON.stringify(fgMap));
+        return api<Result>("POST", "/imports", { form });
+      }
+      form.append("account_id", accountId || String(own[0]?.id ?? ""));
       if (config) form.append("config", JSON.stringify({ ...config, header_key: detect?.header_key }));
       if (profile) form.append("save_profile", profile);
       return api<Result>("POST", "/imports", { form });
@@ -129,10 +139,12 @@ export default function Import() {
   };
 
   const shown = preview ?? detect;
+  const fg = detect?.format === "finanzguru";
+  const fgCount = (detect?.accounts ?? []).filter((a) => fgMap[a.key] !== "skip").reduce((n, a) => n + a.count, 0);
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Import" subtitle="Bring in statements from any bank or app: CSV, Excel, camt.052/053 or MT940. Category columns carry over, and re-importing overlapping files is safe." />
+      <PageHeader title="Import" subtitle="Bring in statements from any bank or app: CSV, Excel, Finanzguru exports, camt.052/053 or MT940. Category columns carry over, and re-importing overlapping files is safe." />
 
       {result ? (
         <Card className="animate-in p-8 text-center">
@@ -259,21 +271,51 @@ export default function Import() {
 
           <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
             <Card className="space-y-4 p-5">
-              <Field label="Into account" hint={detect.iban_last4 ? `Statement is for an account ending ${detect.iban_last4}.` : undefined}>
-                <Select value={accountId} onChange={(e) => (e.target.value === "new" ? setNewAccount(true) : setAccountId(e.target.value))}>
-                  <option value="">Choose…</option>
-                  {own.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                  <option value="new">+ New account…</option>
-                </Select>
-              </Field>
+              {fg ? (
+                <div className="space-y-3">
+                  <p className="text-sm text-muted">
+                    This file has {detect.accounts!.length} account{detect.accounts!.length === 1 ? "" : "s"}. Choose where each one goes; Finanzguru's categories, tags and notes come along.
+                  </p>
+                  {detect.accounts!.map((a) => (
+                    <Field
+                      key={a.key}
+                      label={a.name}
+                      hint={`${a.count} transactions · ${date(a.first_date)} – ${date(a.last_date)}${a.iban_last4 ? ` · IBAN ending ${a.iban_last4}` : ""}`}
+                    >
+                      <Select value={fgMap[a.key] ?? "new"} onChange={(e) => setFgMap({ ...fgMap, [a.key]: e.target.value })}>
+                        <option value="new">+ New account “{a.name}”</option>
+                        {own.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                        <option value="skip">Don't import</option>
+                      </Select>
+                    </Field>
+                  ))}
+                  {detect.split_parts_skipped ? (
+                    <p className="text-xs text-faint">{detect.split_parts_skipped} split parts are left out: their original booking is imported instead.</p>
+                  ) : null}
+                </div>
+              ) : (
+                <Field label="Into account" hint={detect.iban_last4 ? `Statement is for an account ending ${detect.iban_last4}.` : undefined}>
+                  <Select value={accountId} onChange={(e) => (e.target.value === "new" ? setNewAccount(true) : setAccountId(e.target.value))}>
+                    <option value="">Choose…</option>
+                    {own.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                    <option value="new">+ New account…</option>
+                  </Select>
+                </Field>
+              )}
               {detect.format === "csv" && (
                 <Field label="Remember this mapping as" hint="Next time a file with these columns is detected automatically.">
                   <Input value={profile} onChange={(e) => setProfile(e.target.value)} placeholder="e.g. My bank CSV" />
                 </Field>
               )}
               <ErrorNote error={run.error} />
-              <Button variant="primary" className="w-full" disabled={!accountId || !shown?.count} loading={run.isPending} onClick={() => run.mutate()}>
-                Import {shown?.count ?? 0} transactions
+              <Button
+                variant="primary"
+                className="w-full"
+                disabled={fg ? !fgCount : !accountId || !shown?.count}
+                loading={run.isPending}
+                onClick={() => run.mutate()}
+              >
+                Import {fg ? fgCount : (shown?.count ?? 0)} transactions
               </Button>
               <p className="text-xs text-faint">Duplicates are skipped, transfers between your accounts are matched, and your rules run on everything new.</p>
             </Card>
