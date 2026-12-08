@@ -201,7 +201,13 @@ def export_json(caller: Caller = Depends(require("read")), db: Session = Depends
         "piggy_banks": all_of(PiggyBank),
         "rules": all_of(Rule),
         "import_profiles": all_of(ImportProfile),
-        "bank_connections": all_of(BankConnection),
+        # Login names only for the owner, not for API tokens (assistants, scripts).
+        "bank_connections": [
+            r
+            if caller.is_user
+            else {k: v for k, v in r.items() if k not in ("login", "customer_id")}
+            for r in all_of(BankConnection)
+        ],
         "notification_channels": channels,
         "transaction_groups": all_of(TransactionGroup),
         "transactions": [{**_row(t), "tags": [tag.id for tag in t.tags]} for t in txs],

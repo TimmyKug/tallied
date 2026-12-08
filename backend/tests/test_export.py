@@ -45,7 +45,7 @@ def test_csv_export_signed_and_filtered(client, checking):
     assert client.get("/api/export/transactions.csv", params={"sep": "x"}).status_code == 422
 
 
-def test_json_export_has_data_but_no_secrets(client, checking, db):
+def test_json_export_has_data_but_no_secrets(client, checking, db, token_client):
     from tallied.db.models import BankConnection, NotificationChannel, User
 
     _tx(client, date="2026-03-03", amount="5", source_id=checking["id"], destination_name="Kiosk")
@@ -81,3 +81,7 @@ def test_json_export_has_data_but_no_secrets(client, checking, db):
     for secret in ("secret-pin", "secret-state", "tk_secret", "pin_encrypted", "password_hash"):
         assert secret not in raw
     assert data["notification_channels"][0]["config"] == {"url": "https://ntfy.example/t"}
+    assert data["bank_connections"][0]["login"] == "me"
+    # An API token (an assistant) gets the export without the bank login name.
+    via_token = token_client("read").get("/api/export/tallied.json").json()
+    assert "login" not in via_token["bank_connections"][0]
