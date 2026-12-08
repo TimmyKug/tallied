@@ -457,7 +457,9 @@ def xlsx_to_csv(data: bytes) -> bytes:
                 cells.append("")
             elif isinstance(v, datetime):
                 cells.append(
-                    v.date().isoformat() if v.time() == datetime.min.time() else v.isoformat(" ")
+                    v.date().isoformat()
+                    if v.time() == datetime.min.time()
+                    else v.replace(microsecond=0).isoformat(" ")
                 )
             elif isinstance(v, date):
                 cells.append(v.isoformat())

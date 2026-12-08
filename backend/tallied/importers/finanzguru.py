@@ -123,6 +123,11 @@ def _month_first(values: list[str]) -> bool:
 
 def _date(raw: str, month_first: bool = True) -> date:
     raw = raw.strip()
+    try:  # 2026-12-02, or a timestamp like 2026-12-02 10:15:36.428000 (Excel cells)
+        return datetime.fromisoformat(raw).date()
+    except ValueError:
+        pass
+    raw = raw.split()[0] if raw else raw  # "12/2/26 10:15" → the date part
     m = _SLASH.fullmatch(raw)
     if m:
         a, b, y = int(m.group(1)), int(m.group(2)), int(m.group(3))

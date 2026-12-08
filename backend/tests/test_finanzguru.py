@@ -217,3 +217,13 @@ def test_excel_export(client):
     assert det["format"] == "finanzguru", det
     assert det["preview"][0]["date"] == "2026-12-06"
     assert det["preview"][0]["amount"] == "-23.89"
+
+
+def test_timestamps_with_fractions():
+    """Some Excel cells hold a timestamp with milliseconds, not a plain date."""
+    data = FILE.replace(b"12/2/26", b"2026-12-02 10:15:36.428000", 1).replace(
+        b"11/28/26", b"2026-11-28 03:34:22.253000"
+    )
+    fg = parse_finanzguru(data)
+    assert fg.errors == []
+    assert [str(e.booking_date) for e in fg.accounts[1].entries] == ["2026-12-02", "2026-11-28"]
