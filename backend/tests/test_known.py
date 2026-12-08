@@ -67,3 +67,27 @@ def test_user_category_wins_over_known_merchant(client, checking):
     )
     s = client.get(f"/api/transactions/{r.json()['splits'][0]['id']}").json()["splits"][0]
     assert s["category"]["name"] == "Gifts & donations"
+
+
+def test_similar_uncategorized_offers_same_payee_only(client, checking):
+    def tx(payee):
+        r = client.post(
+            "/api/transactions",
+            json={
+                "splits": [
+                    {
+                        "date": "2026-03-03",
+                        "amount": "5",
+                        "source_id": checking["id"],
+                        "destination_name": payee,
+                    }
+                ]
+            },
+        )
+        return r.json()["splits"][0]["id"]
+
+    a, b, c = tx("Corner Bakery"), tx("Corner Bakery"), tx("Other Shop")
+    client.patch(f"/api/transactions/{a}", json={"category_name": "Eating out / Coffee"})
+    sim = client.get(f"/api/transactions/{a}/similar").json()
+    assert sim == {"payee": "Corner Bakery", "ids": [b]}
+    assert c not in sim["ids"]

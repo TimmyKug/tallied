@@ -2,9 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, Clock, Lock, Sparkles, Trash2, Unlock, Wand2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { get } from "@/lib/api";
+import { get, post } from "@/lib/api";
 import { counterparty, cx, date, money, signedAmount } from "@/lib/format";
-import { categoryIndex, useCategories, useDeleteSplit, useUpdateSplit } from "@/lib/queries";
+import { categoryIndex, useCategories, useDeleteSplit, useLedgerRefresh, useUpdateSplit } from "@/lib/queries";
 import type { Category, Group } from "@/lib/types";
 import { useToast } from "./toast";
 import { Badge, Button, CategoryDot, Sheet, Spinner } from "./ui";
@@ -158,13 +158,48 @@ export function TxSheet({ id, onClose }: { id: number | null; onClose: () => voi
   const navigate = useNavigate();
   const [picking, setPicking] = useState(false);
   const [notes, setNotes] = useState("");
+  // After a category is set by hand: other uncategorised payments from the same payee.
+  const [offer, setOffer] = useState<{ ids: number[]; payee: string; categoryId: number; category: string } | null>(null);
+  const [filing, setFiling] = useState(false);
+  const refresh = useLedgerRefresh();
   useEffect(() => {
     setNotes(s?.notes ?? "");
     setPicking(false);
   }, [s?.id, s?.notes]);
+  useEffect(() => setOffer(null), [id]);
 
   const save = (body: Record<string, unknown>, msg?: string) =>
     update.mutate({ id: id!, ...body }, { onSuccess: () => msg && toast.ok(msg), onError: toast.error });
+
+  const saveCategory = (body: Record<string, unknown>, msg: string) =>
+    update.mutate(
+      { id: id!, ...body },
+      {
+        onSuccess: async (g) => {
+          toast.ok(msg);
+          const cat = g.splits.find((x) => x.id === id)?.category;
+          if (!cat) return;
+          const sim = await get<{ payee: string | null; ids: number[] }>(`/transactions/${id}/similar`).catch(() => null);
+          if (sim?.payee && sim.ids.length) setOffer({ ids: sim.ids, payee: sim.payee, categoryId: cat.id, category: cat.name });
+        },
+        onError: toast.error,
+      },
+    );
+
+  const fileSimilar = async () => {
+    if (!offer) return;
+    setFiling(true);
+    try {
+      await post("/transactions/bulk", { ids: offer.ids, category_id: offer.categoryId });
+      toast.ok(`Filed ${offer.ids.length} more under ${offer.category}`);
+      setOffer(null);
+      refresh();
+    } catch (e) {
+      toast.error(e as Error);
+    } finally {
+      setFiling(false);
+    }
+  };
 
   const amount = s ? signedAmount(s) : 0;
   const prov = s?.provenance?.category_id;
@@ -225,8 +260,8 @@ export function TxSheet({ id, onClose }: { id: number | null; onClose: () => voi
                     onPick={(c) => {
                       setPicking(false);
                       if (c === null) save({ clear_category: true });
-                      else if (c.id) save({ category_id: c.id }, "Category saved; similar payments will follow");
-                      else save({ category_name: c.name }, "Category created");
+                      else if (c.id) saveCategory({ category_id: c.id }, "Category saved; future payments will follow");
+                      else saveCategory({ category_name: c.name }, "Category created");
                     }}
                   />
                 </div>
@@ -243,9 +278,23 @@ export function TxSheet({ id, onClose }: { id: number | null; onClose: () => voi
                 </button>
               )}
               {!s.category && suggestion?.id && (
-                <button onClick={() => save({ category_id: suggestion.id }, "Category saved")} className="mt-2 flex items-center gap-1.5 text-sm text-accent hover:underline">
+                <button onClick={() => saveCategory({ category_id: suggestion.id }, "Category saved")} className="mt-2 flex items-center gap-1.5 text-sm text-accent hover:underline">
                   <Sparkles className="size-4" /> Suggestion: {suggestion.name}
                 </button>
+              )}
+              {offer && (
+                <div className="mt-2 flex items-center gap-3 rounded-2xl bg-accent-soft p-3 text-sm">
+                  <Wand2 className="size-4 shrink-0 text-accent" />
+                  <span className="min-w-0 flex-1">
+                    {offer.ids.length} more from <span className="font-medium">{offer.payee}</span> {offer.ids.length === 1 ? "has" : "have"} no category.
+                  </span>
+                  <Button size="sm" onClick={fileSimilar} loading={filing}>
+                    File under {offer.category}
+                  </Button>
+                  <button aria-label="Dismiss" onClick={() => setOffer(null)} className="text-faint hover:text-ink">
+                    <X className="size-4" />
+                  </button>
+                </div>
               )}
             </div>
           )}

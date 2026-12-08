@@ -443,6 +443,34 @@ def get_transaction(
     return ledger.load_group(db, caller.user.id, tx.group_id)
 
 
+@router.get("/transactions/{split_id}/similar")
+def similar_uncategorized(
+    split_id: int, caller: Caller = Depends(require("read")), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Other uncategorised transactions with the same payee, to file them in one go."""
+    from tallied.automation.memory import counterparty_of
+
+    tx = db.get(Transaction, split_id)
+    if not tx or tx.user_id != caller.user.id:
+        raise HTTPException(404, "transaction not found")
+    cp = counterparty_of(tx)
+    if cp is None:
+        return {"payee": None, "ids": []}
+    rows = db.scalars(
+        select(Transaction)
+        .where(
+            Transaction.user_id == caller.user.id,
+            Transaction.id != tx.id,
+            Transaction.category_id.is_(None),
+            (Transaction.source_id == cp.id) | (Transaction.destination_id == cp.id),
+        )
+        .order_by(Transaction.date.desc())
+        .limit(1000)
+    ).all()
+    ids = [r.id for r in rows if not (r.provenance or {}).get("category_id", {}).get("locked")]
+    return {"payee": cp.name, "ids": ids}
+
+
 ANNOTATION_FIELDS = {"description", "category_id", "budget_id", "tags", "notes", "reviewed"}
 LEDGER_FIELDS = {"date", "amount", "source_id", "destination_id", "pending"}
 
