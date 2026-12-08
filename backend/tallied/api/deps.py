@@ -7,7 +7,6 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tallied.config import Settings, get_settings
 from tallied.db import get_db
 from tallied.db.models import ApiToken, User
 from tallied.db.models import Session as UserSession
@@ -46,7 +45,6 @@ def _unauthorized() -> HTTPException:
 def get_caller(
     request: Request,
     db: Session = Depends(get_db),
-    settings: Settings = Depends(get_settings),
 ) -> Caller:
     now = datetime.now(UTC)
     auth = request.headers.get("authorization", "")
@@ -65,13 +63,6 @@ def get_caller(
         sess = db.scalar(select(UserSession).where(UserSession.token_hash == hash_token(cookie)))
         if sess and sess.expires_at > now:
             return Caller(user=sess.user, actor="user", is_session=True)
-
-    if settings.trusted_user_header:
-        email = request.headers.get(settings.trusted_user_header)
-        if email:
-            user = db.scalar(select(User).where(User.email == email.lower()))
-            if user:
-                return Caller(user=user, actor="user", is_session=True)
 
     raise _unauthorized()
 

@@ -1,6 +1,7 @@
 # NixOS VM test: the module brings up PostgreSQL, migrations, web app, worker and MCP server,
-# creates declared users and notification channels, signs in through a trusted proxy header,
-# and gives the assistant a token with exactly the configured scopes.
+# creates the declared notification channels once the account exists, signs in with a
+# password (a proxy identity header signs nobody in), and gives the assistant a token with
+# exactly the configured scopes.
 # Run: nix build .#checks.x86_64-linux.module
 flake:
 { pkgs, ... }:
@@ -22,11 +23,6 @@ flake:
         baseUrl = "http://machine:8000";
         cookieSecure = false;
         secretKeyFile = "/etc/tallied-key";
-        trustedUserHeader = "X-Test-User";
-        users."owner@example.org" = {
-          admin = true;
-          name = "Owner";
-        };
         notifications."my phone" = {
           user = "owner@example.org";
           url = "http://127.0.0.1:2586/money";
@@ -50,17 +46,32 @@ flake:
     };
 
   testScript = ''
-    machine.wait_for_unit("tallied-setup.service")
     machine.wait_for_unit("tallied.service")
     machine.wait_for_unit("tallied-worker.service")
     machine.wait_for_open_port(8000)
-    me = "-H 'X-Test-User: owner@example.org'"
 
-    # The declared account exists, so browser sign-up is closed; the proxy header signs in.
+    # Nobody is signed in by a proxy identity header.
+    machine.fail("curl -sf -H 'Tailscale-User-Login: owner@example.org' localhost:8000/api/auth/me")
+
+    # Accounts are made with a password (the admin wrapper runs the CLI as the service user).
+    machine.succeed(
+        "TALLIED_NEW_PASSWORD=correct-horse-battery "
+        "tallied-admin create-user owner@example.org --admin --name Owner"
+    )
     machine.succeed("curl -sf localhost:8000/api/meta | jq -e '.signup_open == false'")
     machine.fail("curl -sf localhost:8000/api/auth/me")
+    machine.succeed(
+        "curl -sf -c /tmp/jar -H 'content-type: application/json' -H 'X-Tallied-Client: web' "
+        "-d '{\"email\":\"owner@example.org\",\"password\":\"correct-horse-battery\"}' "
+        "localhost:8000/api/auth/login"
+    )
+    me = "-b /tmp/jar"
     machine.succeed(f"curl -sf {me} localhost:8000/api/auth/me | jq -e '.is_admin == true and .name == \"Owner\"'")
     machine.succeed("curl -sf localhost:8000/ | grep -q '<div id=\"root\">'")
+
+    # The declared channel is set up once its account exists.
+    machine.succeed("systemctl restart tallied-setup")
+    machine.wait_for_unit("tallied-setup.service")
 
     # The declared channel, with its token read from a root-only file.
     machine.succeed(

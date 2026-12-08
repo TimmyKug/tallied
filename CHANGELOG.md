@@ -71,4 +71,5 @@ First version.
   staying stopped when a first migration attempt fails, backing off to hourly retries;
   notification channel names may contain spaces), Docker image and compose file.
 - Security: CSRF header check, login rate limit, Content-Security-Policy, encrypted bank
-  PINs, sign-in through a trusted proxy header (e.g. Tailscale) if wanted.
+  PINs. No sign-in from proxy headers: everyone signs in with a password (the NixOS
+  options `trustedUserHeader` and `users` were removed).

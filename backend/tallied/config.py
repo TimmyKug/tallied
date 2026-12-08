@@ -49,10 +49,6 @@ class Settings(BaseSettings):
     paperless_token: str | None = None
     paperless_token_file: str | None = None
 
-    # Trusted reverse-proxy header carrying the user's email (e.g. Tailscale-User-Login).
-    # Only set this when the app is reachable exclusively through that proxy.
-    trusted_user_header: str | None = None
-
     @model_validator(mode="after")
     def _load_secret_files(self) -> "Settings":
         if not self.secret_key:

@@ -82,7 +82,7 @@ cp deploy/.env.example deploy/.env
 docker compose -f deploy/compose.yaml up -d     # → http://localhost:8000
 ```
 
-Then open the app and create your account. HTTPS, Tailscale sign-in, backups and every
+Then open the app and create your account. HTTPS, backups and every
 setting are in the **[operator guide](docs/deploy.md)**.
 
 ## Try it locally

@@ -77,12 +77,12 @@ def create_app() -> FastAPI:
     async def csrf_guard(request: Request, call_next):
         """Refuse writes that a browser sent on behalf of another site.
 
-        Browsers attach the session cookie, and `tailscale serve` attaches its identity header,
-        to requests that any page makes, including multipart form posts that need no CORS
-        preflight. SameSite doesn't help: other services on the same host are the same site.
-        So writes without an API token must carry our custom header (another origin can only
-        send it after a CORS preflight, which this app never grants), and where the browser
-        says where the request came from (Sec-Fetch-Site), it must be our own origin.
+        Browsers attach the session cookie to requests that any page makes, including multipart
+        form posts that need no CORS preflight. SameSite doesn't help: other services on the
+        same host are the same site. So writes without an API token must carry our custom header
+        (another origin can only send it after a CORS preflight, which this app never grants),
+        and where the browser says where the request came from (Sec-Fetch-Site), it must be our
+        own origin.
         """
         if request.method not in SAFE_METHODS and not request.headers.get(
             "authorization", ""

@@ -51,21 +51,17 @@ more people with `sudo tallied-admin create-user other@example.org`.
 | `host`, `port` | `127.0.0.1`, `8000` | where the web app listens |
 | `baseUrl` | (required) | public URL, used in notification links |
 | `secretKeyFile` | `null` | encrypts bank PINs; required for bank connections |
-| `trustedUserHeader` | `null` | sign in via a reverse-proxy header (see below) |
 | `cookieSecure` | `true` | set `false` only for plain HTTP |
 | `allowSignup` | `true` | allow creating the first account in the browser |
 | `database.createLocally` | `true` | otherwise set `database.url` (+ `database.passwordFile`) |
 | `environment` | `{}` | any other `TALLIED_*` variable |
-| `users.<email>` | `{}` | accounts to create (no password; for `trustedUserHeader`) |
-| `notifications.<name>` | `{}` | ntfy/webhook channels, tokens from files |
+| `notifications.<name>` | `{}` | ntfy/webhook channels for an existing account, tokens from files |
 | `mcp.enable`, `mcp.user`, `mcp.scopes` | off | MCP server with an auto-managed token ([`mcp.md`](mcp.md)) |
 
-Fully declarative example (sign-in through Tailscale, pushes to a private ntfy):
+Declarative example (pushes to a private ntfy; create the account first, see below):
 
 ```nix
 services.tallied = {
-  trustedUserHeader = "Tailscale-User-Login";
-  users."me@example.org".admin = true;
   notifications.phone = {
     user = "me@example.org";
     url = "https://ntfy.example.org/money";
@@ -90,10 +86,9 @@ services.caddy.virtualHosts."money.example.org".extraConfig = "reverse_proxy 127
 #   tailscale serve --bg --https=443 http://127.0.0.1:8000
 ```
 
-With `tailscale serve` you can skip the password: Tailscale adds a `Tailscale-User-Login`
-header with your tailnet login, and with `trustedUserHeader = "Tailscale-User-Login"`
-Tallied signs that user in (the account's email must match). Only use this when the port
-is bound to localhost, so nothing but the proxy can set the header.
+Everyone signs in with a password. Tallied never signs anyone in from a proxy header (such
+as Tailscale's `Tailscale-User-Login`). Create accounts by signing up in the browser (first
+account only) or with `tallied-admin create-user EMAIL [--admin]`, which asks for a password.
 
 ## Docker Compose
 
@@ -136,7 +131,6 @@ All settings are environment variables. Secrets also accept a `*_FILE` variant h
 | `TALLIED_ALLOW_SIGNUP` | `true` | first account via the browser |
 | `TALLIED_SECRET_KEY` / `_FILE` | | 32-byte base64 key, `tallied gen-key` |
 | `TALLIED_FINTS_SYNC_INTERVAL_MINUTES` | `360` | unattended sync interval |
-| `TALLIED_TRUSTED_USER_HEADER` | | e.g. `Tailscale-User-Login` |
 | `TALLIED_PAPERLESS_URL`, `TALLIED_PAPERLESS_TOKEN` / `_FILE` | | Paperless-ngx API address and token: transactions show matching documents |
 | `TALLIED_PAPERLESS_PUBLIC_URL` | `TALLIED_PAPERLESS_URL` | Paperless address for links in the browser |
 

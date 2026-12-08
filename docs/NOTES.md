@@ -46,14 +46,15 @@ UI that is pleasant to use. Records *and* budgeting.
   - UI kit: own components on Tailwind instead of shadcn/ui; no visx (Recharts covers
     area, bar, donut and Sankey).
   - English only for now (no Lingui yet); dates and amounts use the browser locale.
-  - Password login only; passkeys later. A trusted proxy header (e.g. Tailscale) can sign
-    in instead.
+  - Password login only; passkeys later. No sign-in from a proxy header (removed
+    2026-12-08: a finance app shouldn't trust whatever proxy sits in front of it, and it
+    put people into a second, passwordless account).
   - The MCP server is a thin client of the REST API with a scoped token, so it can never
     do more than that token allows.
 - **CSRF** (2026-12-08): writes without an API token need the `X-Tallied-Client` header and,
-  where the browser sends it, `Sec-Fetch-Site: same-origin`. Needed because proxy-header
-  sign-in (Tailscale) is attached to every request from the user's device, and SameSite
-  cookies don't separate services on different ports of one host.
+  where the browser sends it, `Sec-Fetch-Site: same-origin`. Needed because the session
+  cookie is attached to every request from the user's browser, and SameSite cookies don't
+  separate services on different ports of one host.
 - **Supply chain**: pnpm installs only versions published at least a day ago
   (`minimumReleaseAge`); the Nix build uses nixpkgs' Python packages, and CI runs the test
   suite against both those and `uv.lock`.

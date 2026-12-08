@@ -244,7 +244,7 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument(
         "--no-password",
         action="store_true",
-        help="no password: log in via the trusted proxy header only",
+        help="no password: the account can only be used through API tokens",
     )
     s.add_argument("--admin", action="store_true")
     s.add_argument("--exist-ok", action="store_true", help="succeed if the user exists")

@@ -2,8 +2,6 @@
 
 from fastapi.testclient import TestClient
 
-from tallied.config import get_settings
-
 CSV = b"Buchungstag;Betrag;Verwendungszweck\n01.03.2026;-5,00;fake\n"
 
 
@@ -31,20 +29,11 @@ def test_cookie_session_needs_our_header(client, checking):
     assert client.get("/api/accounts").status_code == 200
 
 
-def test_trusted_proxy_header_is_guarded_too(client, monkeypatch):
-    monkeypatch.setenv("TALLIED_TRUSTED_USER_HEADER", "Tailscale-User-Login")
-    get_settings.cache_clear()
-    try:
-        client.cookies.clear()
-        who = {"Tailscale-User-Login": "owner@example.org"}
-        assert client.get("/api/auth/me", headers=who).status_code == 200
-        body = {"name": "Sneaky", "type": "asset"}
-        r = _strip(client).post("/api/accounts", json=body, headers=who)
-        assert r.status_code == 403
-        r = client.post("/api/accounts", json=body, headers={**who, "X-Tallied-Client": "web"})
-        assert r.status_code == 201, r.text
-    finally:
-        get_settings.cache_clear()
+def test_proxy_identity_headers_sign_nobody_in(client):
+    """Tallied has no header-based sign-in: a proxy's identity header is just a header."""
+    client.cookies.clear()
+    for header in ("Tailscale-User-Login", "Remote-User", "X-Forwarded-User", "X-Forwarded-Email"):
+        assert client.get("/api/auth/me", headers={header: "owner@example.org"}).status_code == 401
 
 
 def test_api_tokens_are_exempt(token_client):

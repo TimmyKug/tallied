@@ -57,7 +57,7 @@ No Redis, no message broker, no extra services: easy to self-host.
 | Frontend tests | **Vitest** + Testing Library; **Playwright** end-to-end | |
 | Mobile | **PWA first** (installable, offline read cache); optional **Capacitor** Android wrapper later | Works on de-Googled phones; no app store needed. |
 | Push | **ntfy** (incl. UnifiedPush) and generic **webhooks**; Web Push optional | Web Push depends on Google services on most Android phones; ntfy doesn't. |
-| Auth | Local users, **passkeys (WebAuthn)** + password, optional **OIDC**, optional trusted reverse-proxy header; scoped **API tokens** | Secure without passwords; fits Tailscale/Authelia setups. |
+| Auth | Local users, **passkeys (WebAuthn)** + password, optional **OIDC**; scoped **API tokens** | Secure without passwords; fits Tailscale/Authelia setups. |
 | Secrets at rest | Bank credentials encrypted with **libsodium** (sealed box / secretbox); master key from file or env | Stolen database alone does not leak PINs. |
 | Packaging | **Docker image** + compose file; **Nix flake** with NixOS module | The two common self-hosting paths. |
 | CI | **GitHub Actions** (free for public repos): lint, type-check, tests, build image | |

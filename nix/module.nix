@@ -38,9 +38,6 @@ let
     TALLIED_COOKIE_SECURE = lib.boolToString cfg.cookieSecure;
     PYTHONUNBUFFERED = "1";
   }
-  // optionalAttrs (cfg.trustedUserHeader != null) {
-    TALLIED_TRUSTED_USER_HEADER = cfg.trustedUserHeader;
-  }
   // optionalAttrs (cfg.secretKeyFile != null) {
     TALLIED_SECRET_KEY_FILE = "%d/secret_key";
   }
@@ -116,6 +113,14 @@ in
       "tallied"
       "fintsProductIdFile"
     ] "Enter the FinTS product ID in Tallied instead: Settings → Banks (admins).")
+    (lib.mkRemovedOptionModule [
+      "services"
+      "tallied"
+      "trustedUserHeader"
+    ] "Tallied no longer signs people in from a proxy header; everyone signs in with a password.")
+    (lib.mkRemovedOptionModule [ "services" "tallied" "users" ]
+      "Create accounts with a password instead: `tallied-admin create-user EMAIL [--admin]`, or sign up in the browser."
+    )
   ];
 
   options.services.tallied = {
@@ -158,17 +163,6 @@ in
       description = ''
         Allow creating the first account in the browser. Only the very first account can sign
         up this way; further users need `tallied create-user`.
-      '';
-    };
-
-    trustedUserHeader = mkOption {
-      type = types.nullOr types.str;
-      default = null;
-      example = "Tailscale-User-Login";
-      description = ''
-        Header set by a trusted reverse proxy that carries the signed-in user's email (for
-        example `tailscale serve`). Only set this if the app is reachable exclusively through
-        that proxy; anyone who can reach the port directly could forge it.
       '';
     };
 
@@ -229,34 +223,6 @@ in
         TALLIED_FINTS_SYNC_INTERVAL_MINUTES = "240";
       };
       description = "Extra environment variables for all Tallied services.";
-    };
-
-    users = mkOption {
-      type = types.attrsOf (
-        types.submodule {
-          options = {
-            admin = mkOption {
-              type = types.bool;
-              default = false;
-              description = "Whether the user may manage tokens, bank connections and other users.";
-            };
-            name = mkOption {
-              type = types.str;
-              default = "";
-              description = "Display name.";
-            };
-          };
-        }
-      );
-      default = { };
-      example = {
-        "me@example.org".admin = true;
-      };
-      description = ''
-        Accounts to create if missing, keyed by email. They get no password: use them with
-        `trustedUserHeader` (or set a password later with `tallied-admin`). Existing accounts
-        are left alone.
-      '';
     };
 
     notifications = mkOption {
@@ -422,8 +388,8 @@ in
       };
     };
 
-    systemd.services.tallied-setup = mkIf (cfg.users != { } || cfg.notifications != { }) {
-      description = "Tallied declared users and notification channels";
+    systemd.services.tallied-setup = mkIf (cfg.notifications != { }) {
+      description = "Tallied declared notification channels";
       after = [ "tallied-migrate.service" ];
       wants = [ "tallied-migrate.service" ];
       startLimitIntervalSec = 0;
@@ -456,12 +422,6 @@ in
           ''
             set -eu
           ''
-          + lib.concatStrings (
-            lib.mapAttrsToList (email: u: ''
-              ${tallied} create-user ${lib.escapeShellArg email} --no-password --exist-ok \
-                ${lib.optionalString u.admin "--admin"} --name ${lib.escapeShellArg u.name}
-            '') cfg.users
-          )
           + lib.concatStrings (
             lib.mapAttrsToList (name: ch: ''
               ${tallied} set-channel ${lib.escapeShellArg ch.user} --name ${lib.escapeShellArg name} \
