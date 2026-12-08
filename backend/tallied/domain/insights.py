@@ -110,7 +110,8 @@ def category_breakdown(
 
 def sankey(db: Session, user_id: int, start: date, end: date) -> dict[str, Any]:
     """Income sources → budget pool → expense categories (+ savings)."""
-    income = category_breakdown(db, user_id, start, end, "income")
+    # Income by subcategory (Salary, Refunds, ...): one "Income" bar would say nothing.
+    income = category_breakdown(db, user_id, start, end, "income", depth="leaf")
     expense = category_breakdown(db, user_id, start, end, "expense")
     nodes: list[dict[str, Any]] = []
     links: list[dict[str, Any]] = []
