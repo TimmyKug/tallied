@@ -200,6 +200,12 @@ function Banks() {
   const conns = useQuery({ queryKey: ["bank-connections"], queryFn: () => get<Conn[]>("/bank-connections") });
   const [adding, setAdding] = useState(false);
   const [syncing, setSyncing] = useState<Conn | null>(null);
+  const toast = useToast();
+  const remove = useMutation({
+    mutationFn: (id: number) => del(`/bank-connections/${id}`),
+    onSuccess: () => (conns.refetch(), toast.ok("Bank connection removed")),
+    onError: (e) => toast.error(e),
+  });
   if (meta && !meta.fints_enabled) {
     return (
       <>
@@ -243,6 +249,15 @@ function Banks() {
                   {c.status_message && <span className="mt-1 block text-xs text-neg">{c.status_message}</span>}
                 </span>
                 <Button size="sm" icon={RefreshCw} onClick={() => setSyncing(c)}>Sync now</Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={Trash2}
+                  aria-label={`Remove ${c.name}`}
+                  title="Remove connection"
+                  loading={remove.isPending && remove.variables === c.id}
+                  onClick={() => confirm(`Remove the connection to ${c.name}? Its accounts and transactions stay.`) && remove.mutate(c.id)}
+                />
               </li>
             );
           })}

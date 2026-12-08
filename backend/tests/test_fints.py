@@ -408,3 +408,9 @@ def first_user_id(db):
     from tallied.db.models import User
 
     return db.scalar(select(User.id).order_by(User.id))
+
+
+def test_remove_connection(client, fints_on):
+    conn = _connect(client)
+    assert client.delete(f"/api/bank-connections/{conn['id']}").status_code == 204
+    assert client.get("/api/bank-connections").json() == []
