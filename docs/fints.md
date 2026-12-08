@@ -50,7 +50,9 @@ In **Settings → Banks → Connect a bank**:
 
 1. **Bank code (BLZ)** and **FinTS server URL**. Your bank publishes the URL in its online
    banking help ("FinTS", "HBCI-PIN/TAN" or "Finanzsoftware"). It is the same address
-   desktop tools such as Hibiscus, MoneyMoney or StarMoney use.
+   desktop tools such as Hibiscus, MoneyMoney or StarMoney use. Volksbanks and
+   Raiffeisenbanks almost all use `https://fints1.atruvia.de/cgi-bin/hbciservlet`; Tallied
+   offers it when the bank code belongs to a cooperative bank.
 2. **Login name** (sometimes called VR-NetKey, Anmeldename, Legitimations-ID or customer
    number) and your **online banking PIN**. The PIN is encrypted with your secret key
    before it is stored. Tallied needs it for unattended syncs.

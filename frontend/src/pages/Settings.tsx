@@ -121,6 +121,12 @@ type Conn = {
   account_map: Record<string, number | null>;
   enabled: boolean;
 };
+/** The 4th digit of a German bank code is the banking group; 6 and 9 are the cooperative
+ *  banks, which nearly all share one FinTS server. */
+function suggestUrl(blz: string): string | null {
+  return /^\d{3}[69]\d{4}$/.test(blz) ? "https://fints1.atruvia.de/cgi-bin/hbciservlet" : null;
+}
+
 type Challenge = { status: "tan_required"; token: string; challenge: string; decoupled: boolean; image: string | null };
 type SyncOk = { status: "ok"; accounts: { name: string; imported: number; created: boolean; in_sync: boolean; bank_balance: string | null }[]; stats: { created: number } };
 
@@ -236,7 +242,17 @@ function AddBank({ open, onClose, onCreated }: { open: boolean; onClose: () => v
             <Field label="Bank code (BLZ)"><Input required inputMode="numeric" pattern="\d{8}" value={f.blz} onChange={set("blz")} /></Field>
             <Field label="FinTS server URL"><Input required type="url" value={f.server_url} onChange={set("server_url")} placeholder="https://…" /></Field>
           </div>
-          <p className="-mt-2 text-xs text-faint">Your bank publishes its FinTS URL, usually under “HBCI/FinTS” in online-banking help. The FinTS guide in the docs lists where to look.</p>
+          {suggestUrl(f.blz) && f.server_url !== suggestUrl(f.blz) ? (
+            <p className="-mt-2 text-xs text-muted">
+              Volksbanks and Raiffeisenbanks almost all use{" "}
+              <button type="button" className="font-mono text-accent hover:underline" onClick={() => setF((x) => ({ ...x, server_url: suggestUrl(x.blz)! }))}>
+                {suggestUrl(f.blz)}
+              </button>
+              . Tap to use it.
+            </p>
+          ) : (
+            <p className="-mt-2 text-xs text-faint">Your bank publishes its FinTS URL, usually under “HBCI/FinTS” in online-banking help. The FinTS guide in the docs lists where to look.</p>
+          )}
           <Field label="Login name / VR-NetKey / user ID"><Input required autoComplete="username" value={f.login} onChange={set("login")} /></Field>
           <Field label="Customer ID" hint="Only if your bank uses a separate one."><Input value={f.customer_id} onChange={set("customer_id")} /></Field>
           <Field label="Online-banking PIN"><Input required type="password" autoComplete="current-password" value={f.pin} onChange={set("pin")} /></Field>
