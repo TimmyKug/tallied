@@ -32,9 +32,8 @@ def wipe_user_data(db: Session, user_id: int) -> dict[str, int]:
         m.Category,
         m.Account,
     ):
-        counts[model.__tablename__] = db.execute(
-            delete(model).where(model.user_id == user_id)
-        ).rowcount
+        res = db.execute(delete(model).where(model.user_id == user_id))
+        counts[model.__tablename__] = res.rowcount  # type: ignore[attr-defined]
     return counts
 
 
