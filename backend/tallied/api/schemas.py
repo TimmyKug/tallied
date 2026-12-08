@@ -147,6 +147,8 @@ class AccountOut(Orm):
     default_category_id: int | None
     aliases: list[str]
     balance: Decimal | None = None
+    # Set when the balance is the market value of a holdings snapshot from this date.
+    valued_at: date | None = None
 
 
 class AccountRef(Orm):
@@ -512,3 +514,41 @@ class AuditOut(Orm):
     before: dict[str, Any] | None
     after: dict[str, Any] | None
     created_at: datetime
+
+
+# --- holdings --------------------------------------------------------------------------------
+
+
+class HoldingIn(BaseModel):
+    name: str = Field("", max_length=200)
+    isin: str = Field("", max_length=12)
+    quantity: Decimal = Field(ge=0)
+    market_value: Decimal = Field(ge=0)
+    price: Decimal | None = None
+    currency: str = Field("EUR", min_length=3, max_length=3)
+    acquisition_price: Decimal | None = None
+
+
+class HoldingsIn(BaseModel):
+    valuation_date: date | None = None
+    positions: list[HoldingIn] = Field(max_length=500)
+
+
+class HoldingOut(Orm):
+    id: int
+    isin: str
+    name: str
+    quantity: Decimal
+    price: Decimal | None
+    market_value: Decimal
+    currency: str
+    acquisition_price: Decimal | None
+    source: str
+
+
+class HoldingsOut(BaseModel):
+    account_id: int
+    valuation_date: date | None
+    total: Decimal
+    positions: list[HoldingOut]
+    history: list[dict[str, str]]

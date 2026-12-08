@@ -42,7 +42,9 @@ def test_tools_listed_and_callable(client, token_client, checking):
         "categorize",
         "create_rule",
         "savings_goals",
+        "holdings",
     } <= names
+    _call(server, "holdings")
 
     found = api("GET", "/api/transactions", params={"q": "payee:grocer"})
     tid = found["items"][0]["id"]

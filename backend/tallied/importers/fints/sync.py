@@ -11,6 +11,8 @@ The flow, for both the worker (unattended) and the UI (interactive):
    last successful sync with a few days of overlap. Duplicates are dropped by the importer.
 4. Fetch the bank-reported balance. On the first sync of a new account, set its opening
    balance so Tallied's balance matches the bank's exactly.
+5. For depot accounts the bank offers holdings for (HKWPD), store today's holdings snapshot;
+   the depot is then valued at market value (:mod:`tallied.domain.holdings`).
 
 The steps run through a :class:`_Runner` that remembers finished steps, so after a TAN the
 same procedure is re-run inside the resumed dialog and continues where it stopped.
@@ -41,7 +43,7 @@ from tallied.db.models import (
     BankConnection,
     Transaction,
 )
-from tallied.domain import ledger
+from tallied.domain import holdings, ledger
 from tallied.importers.base import Entry
 from tallied.importers.camt import parse_camt
 from tallied.importers.fints import guard
@@ -385,8 +387,101 @@ def _run(
                 "in_sync": bank_balance is None or ours == bank_balance,
             }
         )
+    bic = next((getattr(a, "bic", None) for a in sepa_accounts if getattr(a, "bic", None)), None)
+    for depot, info in _depot_accounts(runner, client, bic):
+        acct, created = _depot_account_for(db, conn, depot, info)
+        if acct is None:
+            continue
+        key = f"holdings:{depot.accountnumber}"
+        try:
+            found = runner.call(key, client.get_holdings, depot) or []
+        except _NeedTan:
+            raise
+        except Exception as e:
+            log.info("holdings for depot ··%s unavailable: %s", depot.accountnumber[-4:], e)
+            continue
+        positions, valued = holdings.from_fints(list(found), today)
+        holdings.replace_snapshot(db, acct, positions, valued, source="fints")
+        result.accounts.append(
+            {
+                "account_id": acct.id,
+                "name": acct.name,
+                "iban_last4": depot.accountnumber[-4:],
+                "created": created,
+                "imported": 0,
+                "holdings": len(positions),
+                "bank_balance": None,
+                "balance": str(sum((p.market_value for p in positions), Decimal(0))),
+                "in_sync": True,
+            }
+        )
     result.stats = {k: v for k, v in totals.as_dict().items() if k != "errors"}
     return result
+
+
+def _depot_accounts(runner: _Runner, client: Any, bic: str | None) -> list[tuple[Any, dict]]:
+    """Accounts the bank lets this login fetch holdings for (from the UPD)."""
+    if not hasattr(client, "get_holdings") or not hasattr(client, "get_information"):
+        return []
+    from fints.client import FinTSOperations
+    from fints.models import SEPAAccount
+
+    info = runner.call("information", client.get_information) or {}
+    out = []
+    for acc in info.get("accounts", []):
+        ops = acc.get("supported_operations") or {}
+        number = acc.get("account_number")
+        bank = acc.get("bank_identifier")
+        if not ops.get(FinTSOperations.GET_HOLDINGS) or not number or bank is None:
+            continue
+        # python-fints derives the country code from the BIC; depots often have none.
+        depot = SEPAAccount(
+            iban=acc.get("iban"),
+            bic=bic or "XXXXDEXX",
+            accountnumber=str(number),
+            subaccount=acc.get("subaccount_number"),
+            blz=getattr(bank, "bank_code", None),
+        )
+        out.append((depot, acc))
+    return out
+
+
+def _depot_account_for(
+    db: Session, conn: BankConnection, depot: Any, info: dict
+) -> tuple[Account | None, bool]:
+    """The Tallied depot account for a FinTS depot number; created on first sight."""
+    key = f"depot:{depot.accountnumber}"
+    mapping = dict(conn.account_map or {})
+    if key in mapping:
+        if mapping[key] is None:
+            return None, False
+        acct = db.get(Account, mapping[key])
+        if acct is not None and acct.user_id == conn.user_id:
+            return acct, False
+    acct = db.scalar(
+        select(Account).where(
+            Account.user_id == conn.user_id,
+            Account.type == AccountType.ASSET,
+            Account.account_number == depot.accountnumber,
+        )
+    )
+    created = False
+    if acct is None:
+        product = (info.get("product_name") or "Depot").strip()[:60]
+        acct = Account(
+            user_id=conn.user_id,
+            type=AccountType.ASSET,
+            role=AccountRole.DEPOT,
+            name=f"{conn.name} {product} ··{depot.accountnumber[-4:]}",
+            account_number=depot.accountnumber,
+            currency=(info.get("currency") or "EUR")[:3],
+        )
+        db.add(acct)
+        db.flush()
+        created = True
+    mapping[key] = acct.id
+    conn.account_map = mapping
+    return acct, created
 
 
 def _align_opening_balance(db: Session, acct: Account, bank_balance: Decimal) -> None:

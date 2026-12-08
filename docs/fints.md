@@ -65,6 +65,11 @@ In **Settings → Banks → Connect a bank**:
    Tallied creates an account for every IBAN it finds and matches its opening balance to
    the bank's balance.
 
+If the login also has a **depot** and the bank offers holdings over FinTS (HKWPD), each
+sync stores the day's holdings (ISIN, quantity, price, market value) on a depot account,
+created on first sight. The depot then counts at market value. Brokers without FinTS: open
+the depot account and enter the holdings by hand (**Add holdings**).
+
 From then on the worker syncs in the background (default every 6 hours,
 `TALLIED_FINTS_SYNC_INTERVAL_MINUTES`). PSD2 allows about four syncs a day without you.
 

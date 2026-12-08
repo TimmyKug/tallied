@@ -13,7 +13,7 @@ from tallied.api.deps import Caller, require
 from tallied.api.schemas import SplitOut
 from tallied.db import get_db
 from tallied.db.models import OWN_ACCOUNT_TYPES, Account, Budget, Transaction
-from tallied.domain import insights, ledger
+from tallied.domain import holdings, insights
 from tallied.domain.planning import budget_status
 
 router = APIRouter(prefix="/api/insights", tags=["insights"])
@@ -35,7 +35,7 @@ def dashboard(caller: Caller = Depends(require("read")), db: Session = Depends(g
         )
         .order_by(Account.name)
     ).all()
-    bal = ledger.balances(db, uid, [a.id for a in accounts])
+    bal = holdings.values(db, uid, [a.id for a in accounts])
     net = sum((bal[a.id] for a in accounts if a.include_in_net_worth), Decimal(0))
     budgets = [
         {

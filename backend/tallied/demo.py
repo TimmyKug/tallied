@@ -51,6 +51,30 @@ def _months_back(today: date, n: int) -> date:
     return date(y, m + 1, 1)
 
 
+def _demo_holdings(db: Session, depot: Account, start: date, today: date, rnd: random.Random):
+    """Month-end snapshots of a small ETF depot with a gentle random walk."""
+    from tallied.domain.holdings import Position, replace_snapshot
+
+    world, em, gold = 82.0, 31.0, 61.0
+    d, n = start, 0
+    while d <= today:
+        world *= 1 + rnd.gauss(0.007, 0.03)
+        em *= 1 + rnd.gauss(0.004, 0.045)
+        gold *= 1 + rnd.gauss(0.005, 0.025)
+        units = 70 + 2 * n
+        positions = [
+            Position("Global Equity ETF", Decimal(units), _money(world * units), "IE00B4L5Y983",
+                     _money(world), acquisition_price=Decimal("78.40")),
+            Position("Emerging Markets ETF", Decimal(60), _money(em * 60), "IE00BKM4GZ66",
+                     _money(em), acquisition_price=Decimal("29.10")),
+            Position("Physical Gold ETC", Decimal(12), _money(gold * 12), "DE000A0S9GB0",
+                     _money(gold), acquisition_price=Decimal("52.75")),
+        ]  # fmt: skip
+        replace_snapshot(db, depot, positions, d, source="manual")
+        n += 1
+        d = min(_months_back(d, -1), today) if d < today else today + timedelta(days=1)
+
+
 def create_demo(db: Session, months: int = 14, seed: int = 7) -> User:
     rnd = random.Random(seed)
     if db.scalar(select(User).where(User.email == DEMO_EMAIL)):
@@ -105,8 +129,18 @@ def create_demo(db: Session, months: int = 14, seed: int = 7) -> User:
         color="#94a3b8",
         opening_balance=Decimal("60"),
     )
-    db.add_all([checking, savings, card, wallet])
+    depot = Account(
+        user_id=uid,
+        type=AccountType.ASSET,
+        role=AccountRole.DEPOT,
+        name="Depot",
+        color="#34d399",
+        opening_balance=Decimal("8000"),
+        opening_date=start - timedelta(days=1),
+    )
+    db.add_all([checking, savings, card, wallet, depot])
     db.flush()
+    _demo_holdings(db, depot, start, today, rnd)
 
     specs: list[SplitSpec] = []
 

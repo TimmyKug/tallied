@@ -238,3 +238,64 @@ def test_failed_sync_emits_event(client, fints_on, monkeypatch, db):
     c = client.get("/api/bank-connections").json()[0]
     assert c["status"] == "error" and "ended the dialog" in c["status_message"]
     assert client.get("/api/events").json()[0]["type"] == "bank.sync_failed"
+
+
+class FakeBankWithDepot(FakeBank):
+    def get_information(self):
+        from fints.client import FinTSOperations
+
+        return {
+            "accounts": [
+                {
+                    "iban": None,
+                    "account_number": "7700123456",
+                    "subaccount_number": None,
+                    "bank_identifier": SimpleNamespace(bank_code="12345678"),
+                    "product_name": "Depot",
+                    "currency": "EUR",
+                    "supported_operations": {FinTSOperations.GET_HOLDINGS: True},
+                },
+                {
+                    "iban": "DE89370400440532013000",
+                    "account_number": "0532013000",
+                    "bank_identifier": SimpleNamespace(bank_code="12345678"),
+                    "supported_operations": {FinTSOperations.GET_HOLDINGS: False},
+                },
+            ]
+        }
+
+    def get_holdings(self, account):
+        from datetime import date
+
+        from fints.models import Holding
+
+        assert account.accountnumber == "7700123456" and account.bic == "TESTDEFFXXX"
+        return [
+            Holding(
+                "IE00B4L5Y983", "ISHSIII-CORE MSCI WORLD", Decimal("98.50"), "EUR",
+                date(2026, 12, 4), Decimal("12.5"), Decimal("1231.25"), Decimal("80.10"),
+            ),
+            Holding(
+                "DE0001102580", "BUNDESREP.DT.ANL.V.22/32", Decimal("91.20"), "%",
+                date(2026, 12, 4), Decimal("1000"), Decimal("912.00"), None,
+            ),
+        ]  # fmt: skip
+
+
+def test_sync_stores_depot_holdings(client, fints_on, monkeypatch):
+    monkeypatch.setattr(fsync, "make_client", lambda conn: FakeBankWithDepot())
+    conn = _connect(client)
+    body = client.post(f"/api/bank-connections/{conn['id']}/sync").json()
+    depot = next(a for a in body["accounts"] if a.get("holdings"))
+    assert depot["holdings"] == 2 and depot["created"] is True
+    h = client.get(f"/api/accounts/{depot['account_id']}/holdings").json()
+    assert h["valuation_date"] == "2026-12-04"
+    assert Decimal(h["total"]) == Decimal("2143.25")
+    assert [p["isin"] for p in h["positions"]] == ["IE00B4L5Y983", "DE0001102580"]
+    acct = client.get(f"/api/accounts/{depot['account_id']}").json()
+    assert acct["role"] == "depot" and Decimal(acct["balance"]) == Decimal("2143.25")
+    assert acct["valued_at"] == "2026-12-04"
+    # A second sync replaces that day's snapshot instead of adding to it.
+    client.post(f"/api/bank-connections/{conn['id']}/sync")
+    h = client.get(f"/api/accounts/{depot['account_id']}/holdings").json()
+    assert len(h["positions"]) == 2 and len(h["history"]) == 1

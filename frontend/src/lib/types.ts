@@ -34,6 +34,28 @@ export interface Account {
   default_category_id: number | null;
   aliases: string[];
   balance: Money | null;
+  /** Set when the balance is the market value of a holdings snapshot from this day. */
+  valued_at?: string | null;
+}
+
+export interface Position {
+  id: number;
+  isin: string;
+  name: string;
+  quantity: Money;
+  price: Money | null;
+  market_value: Money;
+  currency: string;
+  acquisition_price: Money | null;
+  source: "fints" | "manual";
+}
+
+export interface Holdings {
+  account_id: number;
+  valuation_date: string | null;
+  total: Money;
+  positions: Position[];
+  history: { date: string; value: Money }[];
 }
 
 export interface AccountRef {

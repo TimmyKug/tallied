@@ -13,13 +13,14 @@ from sqlalchemy.orm import Session, aliased
 from tallied.db.models import (
     OWN_ACCOUNT_TYPES,
     Account,
+    AccountRole,
     Category,
     Subscription,
     SubscriptionStatus,
     Transaction,
     TransactionType,
 )
-from tallied.domain import ledger
+from tallied.domain import holdings, ledger
 from tallied.domain.planning import add_interval
 
 
@@ -181,7 +182,7 @@ def net_worth_history(db: Session, user_id: int, months: int = 12, today: date |
     days.append(today)
     points = []
     for d in days:
-        bal = ledger.balances(db, user_id, at=d)
+        bal = holdings.values(db, user_id, at=d)
         total = sum((v for k, v in bal.items() if accts[k].include_in_net_worth), Decimal(0))
         points.append({"date": d.isoformat(), "net_worth": str(total)})
     return points
@@ -217,7 +218,7 @@ def upcoming(db: Session, user_id: int, days: int = 30, today: date | None = Non
 
 
 def forecast(db: Session, user_id: int, days: int = 90, today: date | None = None):
-    """Projected total balance of own accounts per day.
+    """Projected total balance of own accounts (without depots) per day.
 
     Known recurring payments (subscriptions) are placed on their due dates; typical income
     (median monthly deposits, on the usual day) and variable spending (average daily
@@ -234,7 +235,8 @@ def forecast(db: Session, user_id: int, days: int = 90, today: date | None = Non
         (
             v
             for k, v in ledger.balances(db, user_id, at=today).items()
-            if accts[k].include_in_net_worth
+            # Depots aren't spendable cash; their value swings with the market.
+            if accts[k].include_in_net_worth and accts[k].role != AccountRole.DEPOT
         ),
         Decimal(0),
     )

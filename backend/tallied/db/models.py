@@ -348,6 +348,35 @@ class PiggyBank(Timestamped, Base):
     icon: Mapped[str | None] = mapped_column(String(64))
 
 
+class Holding(Base):
+    """One security in a depot on one valuation date (a snapshot, not a ledger entry).
+
+    A depot account with holdings is valued at the market value of its latest snapshot
+    instead of its ledger balance (see ``ledger.values``).
+    """
+
+    __tablename__ = "holdings"
+    __table_args__ = (
+        UniqueConstraint("account_id", "valuation_date", "isin", "name", name="uq_holding"),
+        Index("ix_holdings_account_date", "account_id", "valuation_date"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    valuation_date: Mapped[date] = mapped_column(Date)
+    isin: Mapped[str] = mapped_column(String(12), default="")
+    name: Mapped[str] = mapped_column(String(200))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(24, 8))
+    price: Mapped[Decimal | None] = mapped_column(Numeric(24, 8))
+    market_value: Mapped[Decimal] = mapped_column(MONEY)
+    currency: Mapped[str] = mapped_column(String(3), default="EUR")
+    acquisition_price: Mapped[Decimal | None] = mapped_column(Numeric(24, 8))
+    # "fints" or "manual"
+    source: Mapped[str] = mapped_column(String(16), default="manual")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 # --- rules ---------------------------------------------------------------------------------
 
 

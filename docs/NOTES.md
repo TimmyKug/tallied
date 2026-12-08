@@ -80,5 +80,7 @@ UI that is pleasant to use. Records *and* budgeting.
   import, "file the payee's other transactions too" after categorising one, CSV exports of
   six common German banks recognised as they are, monthly recap notification, CSV/JSON
   export, savings goals UI, ZIP size limits on imports. 75 backend tests.
-- Next: OFX import, holdings (depot), passkeys, i18n (de), possible-duplicate hints,
+- Holdings: FinTS HKWPD snapshots (or entered by hand) per depot; depots count at market
+  value from their latest snapshot, the cash forecast excludes them.
+- Next: OFX import, passkeys, i18n (de), possible-duplicate hints,
   Android wrapper (see [`android.md`](android.md)).

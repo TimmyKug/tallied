@@ -32,6 +32,7 @@ from tallied.db.models import (
     BankConnection,
     Budget,
     Category,
+    Holding,
     ImportProfile,
     NotificationChannel,
     PiggyBank,
@@ -199,6 +200,7 @@ def export_json(caller: Caller = Depends(require("read")), db: Session = Depends
         "budgets": all_of(Budget),
         "subscriptions": all_of(Subscription),
         "piggy_banks": all_of(PiggyBank),
+        "holdings": all_of(Holding),
         "rules": all_of(Rule),
         "import_profiles": all_of(ImportProfile),
         # Login names only for the owner, not for API tokens (assistants, scripts).

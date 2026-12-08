@@ -183,6 +183,18 @@ def build(api: Api) -> Any:
         return api("GET", "/api/piggy-banks")
 
     @server.tool(annotations=READ)
+    def holdings(account_id: int | None = None) -> Any:
+        """Securities in the depot(s): latest snapshot (ISIN, quantity, market value) and
+        the depot's value over time. Without account_id: every depot that has holdings."""
+        if account_id is not None:
+            return api("GET", f"/api/accounts/{account_id}/holdings")
+        out = []
+        for a in api("GET", "/api/accounts", params={"type": "asset"}):
+            if a.get("role") == "depot" or a.get("valued_at"):
+                out.append({"name": a["name"], **api("GET", f"/api/accounts/{a['id']}/holdings")})
+        return out
+
+    @server.tool(annotations=READ)
     def notifications(unread_only: bool = True) -> Any:
         """Recent events: budget warnings, new subscriptions, price changes, bank issues."""
         return api("GET", "/api/events", params={"unread": unread_only})

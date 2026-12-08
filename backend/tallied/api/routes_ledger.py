@@ -23,6 +23,8 @@ from tallied.api.schemas import (
     CategoryUpdate,
     GroupIn,
     GroupOut,
+    HoldingsIn,
+    HoldingsOut,
     SplitOut,
     SplitUpdate,
     TagIn,
@@ -39,7 +41,7 @@ from tallied.db.models import (
     Transaction,
     TransactionGroup,
 )
-from tallied.domain import ledger
+from tallied.domain import holdings, ledger
 from tallied.domain.ledger import LedgerError, SplitSpec
 from tallied.domain.search import SearchError, build_filter
 
@@ -53,9 +55,12 @@ def _422(e: Exception) -> HTTPException:
 # --- accounts --------------------------------------------------------------------------------
 
 
-def _account_out(acct: Account, balance: Decimal | None) -> AccountOut:
+def _account_out(
+    acct: Account, balance: Decimal | None, valued_at: date | None = None
+) -> AccountOut:
     out = AccountOut.model_validate(acct)
     out.balance = balance
+    out.valued_at = valued_at
     return out
 
 
@@ -72,10 +77,13 @@ def list_accounts(
     if not include_inactive:
         stmt = stmt.where(Account.active.is_(True))
     accounts = db.scalars(stmt.order_by(Account.type, Account.name)).all()
-    bal = ledger.balances(
-        db, caller.user.id, [a.id for a in accounts if a.type in OWN_ACCOUNT_TYPES]
-    )
-    return [_account_out(a, bal.get(a.id)) for a in accounts]
+    own = [a.id for a in accounts if a.type in OWN_ACCOUNT_TYPES]
+    bal = holdings.values(db, caller.user.id, own)
+    valued = holdings.market_values(db, caller.user.id, own)
+    return [
+        _account_out(a, bal.get(a.id), valued[a.id][1] if a.id in valued else None)
+        for a in accounts
+    ]
 
 
 @router.post("/accounts", response_model=AccountOut, status_code=201)
@@ -101,7 +109,7 @@ def create_account(
         after=body.model_dump(),
     )
     db.commit()
-    bal = ledger.balances(db, caller.user.id, [acct.id]).get(acct.id)
+    bal = holdings.values(db, caller.user.id, [acct.id]).get(acct.id)
     return _account_out(acct, bal)
 
 
@@ -117,7 +125,12 @@ def get_account(
     account_id: int, caller: Caller = Depends(require("read")), db: Session = Depends(get_db)
 ):
     acct = _get_account(db, caller, account_id)
-    return _account_out(acct, ledger.balances(db, caller.user.id, [acct.id]).get(acct.id))
+    valued = holdings.market_values(db, caller.user.id, [acct.id]).get(acct.id)
+    return _account_out(
+        acct,
+        holdings.values(db, caller.user.id, [acct.id]).get(acct.id),
+        valued[1] if valued else None,
+    )
 
 
 @router.patch("/accounts/{account_id}", response_model=AccountOut)
@@ -146,7 +159,7 @@ def update_account(
         db.commit()
     except IntegrityError as e:
         raise HTTPException(409, "an account with this name already exists") from e
-    return _account_out(acct, ledger.balances(db, caller.user.id, [acct.id]).get(acct.id))
+    return _account_out(acct, holdings.values(db, caller.user.id, [acct.id]).get(acct.id))
 
 
 @router.delete("/accounts/{account_id}", status_code=204)
@@ -251,6 +264,58 @@ def account_history(
         out.append({"date": day.isoformat(), "balance": str(bal)})
         day += timedelta(days=1)
     return out
+
+
+def _holdings_out(db: Session, acct: Account) -> HoldingsOut:
+    rows = holdings.latest(db, acct.id)
+    return HoldingsOut(
+        account_id=acct.id,
+        valuation_date=rows[0].valuation_date if rows else None,
+        total=sum((r.market_value for r in rows), Decimal(0)),
+        positions=rows,  # type: ignore[arg-type]
+        history=holdings.history(db, acct.id),
+    )
+
+
+@router.get("/accounts/{account_id}/holdings", response_model=HoldingsOut)
+def get_holdings(
+    account_id: int, caller: Caller = Depends(require("read")), db: Session = Depends(get_db)
+):
+    """The depot's latest holdings snapshot and its value over time."""
+    acct = _get_account(db, caller, account_id)
+    return _holdings_out(db, acct)
+
+
+@router.put("/accounts/{account_id}/holdings", response_model=HoldingsOut)
+def put_holdings(
+    account_id: int,
+    body: HoldingsIn,
+    caller: Caller = Depends(require("write:transactions")),
+    db: Session = Depends(get_db),
+):
+    """Enter holdings by hand (replaces that day's snapshot). An empty list clears the day."""
+    acct = _get_account(db, caller, account_id)
+    if acct.type not in OWN_ACCOUNT_TYPES:
+        raise HTTPException(422, "holdings belong to one of your own accounts")
+    day = body.valuation_date or date.today()
+    if day > date.today():
+        raise HTTPException(422, "the valuation date can't be in the future")
+    positions = [holdings.Position(**p.model_dump()) for p in body.positions]
+    try:
+        holdings.replace_snapshot(db, acct, positions, day, source="manual")
+    except holdings.HoldingError as e:
+        raise HTTPException(422, str(e)) from e
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="update",
+        object_type="holdings",
+        object_id=acct.id,
+        after={"valuation_date": day.isoformat(), "positions": len(positions)},
+    )
+    db.commit()
+    return _holdings_out(db, acct)
 
 
 # --- categories, tags ------------------------------------------------------------------------

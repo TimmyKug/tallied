@@ -3,12 +3,13 @@ import { ArrowLeft, Archive, Pencil } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { BalanceArea } from "@/components/charts";
+import { Holdings } from "@/components/Holdings";
 import { useToast } from "@/components/toast";
 import { TxRow } from "@/components/TxRow";
 import { TxSheet } from "@/components/TxSheet";
 import { Button, Card, CardHeader, Dialog, ErrorNote, Field, Input, Money, Skeleton } from "@/components/ui";
 import { get, patch } from "@/lib/api";
-import { cx, parseAmount, toNum } from "@/lib/format";
+import { cx, date, parseAmount, toNum } from "@/lib/format";
 import { useLedgerRefresh } from "@/lib/queries";
 import type { Account, TxPage } from "@/lib/types";
 import { maskIban } from "./Accounts";
@@ -52,37 +53,41 @@ export default function AccountDetail() {
               {maskIban(a.iban) && <span className="font-mono text-xs text-faint">{maskIban(a.iban)}</span>}
             </div>
             <Money value={a.balance} currency={a.currency} className={cx("font-display mt-2 block text-6xl leading-none", toNum(a.balance) < 0 && "text-neg")} />
+            {a.valued_at && <p className="mt-2 text-sm text-muted">Market value on {date(a.valued_at, "long")}</p>}
           </div>
           <Button icon={Pencil} onClick={() => setEditing(true)}>
             Edit
           </Button>
         </header>
       )}
-      <Card>
-        <CardHeader
-          title="Balance"
-          action={
-            <div className="flex gap-1 rounded-xl bg-surface-2 p-1">
-              {RANGES.map((r) => (
-                <button
-                  key={r.label}
-                  onClick={() => setRange(r.days)}
-                  className={cx("h-7 rounded-lg px-2.5 text-xs font-medium", range === r.days ? "bg-surface text-ink shadow" : "text-muted")}
-                >
-                  {r.label}
-                </button>
-              ))}
-            </div>
-          }
-        />
-        <div className="px-3 pb-4">
-          {history.data ? (
-            <BalanceArea id={`acct-${id}`} color={a?.color ?? undefined} data={history.data.map((p) => ({ date: p.date, value: toNum(p.balance) }))} />
-          ) : (
-            <Skeleton className="mx-2 h-[220px]" />
+      {a && (a.role === "depot" || a.valued_at) && <Holdings account={a} />}
+      {!a?.valued_at && (
+        <Card>
+          <CardHeader
+            title="Balance"
+            action={
+              <div className="flex gap-1 rounded-xl bg-surface-2 p-1">
+                {RANGES.map((r) => (
+                  <button
+                    key={r.label}
+                    onClick={() => setRange(r.days)}
+                    className={cx("h-7 rounded-lg px-2.5 text-xs font-medium", range === r.days ? "bg-surface text-ink shadow" : "text-muted")}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            }
+          />
+          <div className="px-3 pb-4">
+            {history.data ? (
+              <BalanceArea id={`acct-${id}`} color={a?.color ?? undefined} data={history.data.map((p) => ({ date: p.date, value: toNum(p.balance) }))} />
+            ) : (
+              <Skeleton className="mx-2 h-[220px]" />
           )}
         </div>
       </Card>
+      )}
       <Card>
         <CardHeader title="Recent activity" action={<Link to={`/transactions?q=account:${id}`} className="text-xs text-accent hover:underline">All</Link>} />
         <div className="divide-y divide-line/60 pb-2">
