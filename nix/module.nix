@@ -407,17 +407,22 @@ in
       requires = dbUnits;
       wantedBy = [ "multi-user.target" ];
       inherit environment;
+      # Retried: on a first deploy the database may still be being created.
+      startLimitIntervalSec = 0;
       serviceConfig = hardening // {
         Type = "oneshot";
         RemainAfterExit = true;
         ExecStart = "${tallied} migrate";
+        Restart = "on-failure";
+        RestartSec = 5;
       };
     };
 
     systemd.services.tallied-setup = mkIf (cfg.users != { } || cfg.notifications != { }) {
       description = "Tallied declared users and notification channels";
       after = [ "tallied-migrate.service" ];
-      requires = [ "tallied-migrate.service" ];
+      wants = [ "tallied-migrate.service" ];
+      startLimitIntervalSec = 0;
       before = [
         "tallied.service"
         "tallied-worker.service"
@@ -428,6 +433,9 @@ in
       serviceConfig = hardening // {
         Type = "oneshot";
         RemainAfterExit = true;
+        # Retried until the schema is there (see tallied.service).
+        Restart = "on-failure";
+        RestartSec = 5;
         # Token and secret files are read as root (they usually are root-only secrets) and
         # handed over as credentials.
         LoadCredential =
@@ -469,10 +477,15 @@ in
         "network.target"
         "tallied-migrate.service"
       ];
-      requires = [ "tallied-migrate.service" ];
+      # Wants, not Requires: if a migration attempt fails (e.g. the database isn't up yet on
+      # the first deploy), the app must not be left stopped. It migrates itself before
+      # starting (a no-op when up to date) and retries until the database is there.
+      wants = [ "tallied-migrate.service" ];
       wantedBy = [ "multi-user.target" ];
+      startLimitIntervalSec = 0;
       inherit environment;
       serviceConfig = hardening // {
+        ExecStartPre = "${tallied} migrate";
         ExecStart = "${tallied} serve --host ${cfg.host} --port ${toString cfg.port}";
         Restart = "on-failure";
         RestartSec = 5;
@@ -485,8 +498,11 @@ in
         "network-online.target"
         "tallied-migrate.service"
       ];
-      wants = [ "network-online.target" ];
-      requires = [ "tallied-migrate.service" ];
+      wants = [
+        "network-online.target"
+        "tallied-migrate.service"
+      ];
+      startLimitIntervalSec = 0;
       wantedBy = [ "multi-user.target" ];
       inherit environment;
       serviceConfig = hardening // {
@@ -502,7 +518,8 @@ in
         "tallied.service"
         "tallied-setup.service"
       ];
-      requires = [ "tallied-migrate.service" ];
+      wants = [ "tallied-migrate.service" ];
+      startLimitIntervalSec = 0;
       wantedBy = [ "multi-user.target" ];
       environment = environment // {
         TALLIED_URL = "http://${if cfg.host == "0.0.0.0" then "127.0.0.1" else cfg.host}:${toString cfg.port}";
