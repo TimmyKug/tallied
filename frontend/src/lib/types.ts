@@ -228,3 +228,15 @@ export interface Meta {
   scopes: Record<string, string>;
   event_types: Record<string, string>;
 }
+
+export type Goal = {
+  id: number;
+  name: string;
+  target_amount: string;
+  saved_amount: string;
+  target_date: string | null;
+  account_id: number | null;
+  color: string | null;
+  icon: string | null;
+  monthly_needed: string | null;
+};

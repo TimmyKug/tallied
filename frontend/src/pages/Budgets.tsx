@@ -9,6 +9,7 @@ import { cx, date, money, toNum } from "@/lib/format";
 import { categoryIndex, useBudgets, useCategories, useLedgerRefresh } from "@/lib/queries";
 import type { Budget, BudgetStatus } from "@/lib/types";
 import { COLORS } from "./Accounts";
+import { Goals } from "./Goals";
 
 export default function Budgets() {
   const { data, isPending } = useBudgets();
@@ -38,6 +39,7 @@ export default function Budgets() {
           {data.map((b) => <BudgetCard key={b.budget.id} b={b} names={b.budget.category_ids.map((id) => idx.byId.get(id)).filter(Boolean).map((c) => c!)} onEdit={() => setEditing(b.budget)} />)}
         </div>
       )}
+      <Goals />
       <BudgetDialog budget={editing} onClose={() => setEditing(null)} />
     </div>
   );

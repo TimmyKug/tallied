@@ -23,6 +23,7 @@ from tallied.db.models import (
     AccountType,
     Budget,
     Category,
+    PiggyBank,
     Rule,
     SubscriptionStatus,
     User,
@@ -344,6 +345,21 @@ def create_demo(db: Session, months: int = 14, seed: int = 7) -> User:
                 color="#fbbf24",
                 auto_budget="rollover",
                 category_ids=[cats["Shopping"], cats["Travel"]],
+            ),
+            PiggyBank(
+                user_id=uid,
+                name="Summer holiday",
+                target_amount=Decimal("1800"),
+                saved_amount=Decimal("640"),
+                target_date=_months_back(today, -7),
+                color="#38bdf8",
+            ),
+            PiggyBank(
+                user_id=uid,
+                name="Emergency fund",
+                target_amount=Decimal("5000"),
+                saved_amount=Decimal("3150"),
+                color="#a78bfa",
             ),
         ]
     )
