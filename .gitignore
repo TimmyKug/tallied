@@ -33,3 +33,4 @@ result-*
 .vscode/
 .DS_Store
 *.tsbuildinfo
+e2e/node_modules/
