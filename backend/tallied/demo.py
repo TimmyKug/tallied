@@ -179,6 +179,18 @@ def create_demo(db: Session, months: int = 14, seed: int = 7) -> User:
                 )
             )
 
+    # A holiday on the card (paid off with the card bill like everything else).
+    hol = _months_back(today, 4) + timedelta(days=11)
+    out(hol, Decimal("486.20"), "Alpine Lodge", "Leisure / Travel", "Hotel", acct=card)
+    out(
+        hol + timedelta(days=2),
+        Decimal("74.00"),
+        "Bergbahn",
+        "Leisure / Travel",
+        "Tickets",
+        acct=card,
+    )
+
     d = start
     month_i = 0
     while d <= today:
@@ -313,12 +325,22 @@ def create_demo(db: Session, months: int = 14, seed: int = 7) -> User:
                     description="Bargeldabhebung",
                 )
             )
-        # Pay off the card.
-        if month_i and date(y, m, 25) <= today:
+        # Pay off last month's card spending.
+        prev = _months_back(date(y, m, 1), 1)
+        bill = sum(
+            (
+                sp.amount
+                for sp in specs
+                if sp.source_id == card.id
+                and (sp.date.year, sp.date.month) == (prev.year, prev.month)
+            ),
+            Decimal(0),
+        )
+        if month_i and bill and date(y, m, 25) <= today:
             specs.append(
                 SplitSpec(
                     date=date(y, m, 25),
-                    amount=_money(rnd.uniform(80, 220)),
+                    amount=bill,
                     source_id=checking.id,
                     destination_id=card.id,
                     description="Kreditkartenabrechnung",
@@ -327,17 +349,7 @@ def create_demo(db: Session, months: int = 14, seed: int = 7) -> User:
         d = _months_back(d, -1)
         month_i += 1
 
-    # A holiday and a refund for some texture.
-    hol = _months_back(today, 4) + timedelta(days=11)
-    out(hol, Decimal("486.20"), "Alpine Lodge", "Leisure / Travel", "Hotel", acct=card)
-    out(
-        hol + timedelta(days=2),
-        Decimal("74.00"),
-        "Bergbahn",
-        "Leisure / Travel",
-        "Tickets",
-        acct=card,
-    )
+    # A refund for some texture.
     inc(
         _months_back(today, 2) + timedelta(days=6),
         Decimal("38.50"),

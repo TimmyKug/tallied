@@ -5,9 +5,26 @@ import { Link } from "react-router";
 import { useToast } from "@/components/toast";
 import { Button, Card, Dialog, Empty, ErrorNote, Field, Input, Money, PageHeader, Select, Skeleton } from "@/components/ui";
 import { post } from "@/lib/api";
-import { cx, isOwn, parseAmount, toNum } from "@/lib/format";
+import { cx, date, isOwn, parseAmount, toNum } from "@/lib/format";
 import { useAccounts, useLedgerRefresh } from "@/lib/queries";
 import type { Account } from "@/lib/types";
+
+export const ROLE_LABELS: Record<string, string> = {
+  checking: "Checking account",
+  savings: "Savings account",
+  depot: "Investment depot",
+  credit_card: "Credit card",
+  loan: "Loan",
+  cash_wallet: "Cash",
+  other: "Other",
+};
+
+function subtitle(a: Account) {
+  const iban = maskIban(a.iban);
+  if (iban) return <span className="font-mono">{iban}</span>;
+  if (a.valued_at) return `Market value · ${date(a.valued_at)}`;
+  return ROLE_LABELS[a.role ?? ""] ?? a.type;
+}
 
 const GROUPS: { title: string; icon: typeof Wallet; match: (a: Account) => boolean }[] = [
   { title: "Everyday", icon: Landmark, match: (a) => a.type === "asset" && (!a.role || a.role === "checking" || a.role === "other") },
@@ -62,7 +79,7 @@ export default function Accounts() {
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="truncate font-semibold">{a.name}</div>
-                            <div className="mt-0.5 font-mono text-xs text-faint">{maskIban(a.iban) ?? a.role ?? a.type}</div>
+                            <div className="mt-0.5 text-xs text-faint">{subtitle(a)}</div>
                           </div>
                           {!a.active && <span className="text-xs text-faint">closed</span>}
                         </div>
@@ -113,13 +130,9 @@ export function AccountDialog({ open, onClose }: { open: boolean; onClose: () =>
         </Field>
         <Field label="Kind">
           <Select value={f.kind} onChange={set("kind")}>
-            <option value="checking">Checking account</option>
-            <option value="savings">Savings account</option>
-            <option value="depot">Investment depot</option>
-            <option value="credit_card">Credit card</option>
-            <option value="loan">Loan</option>
-            <option value="cash_wallet">Cash</option>
-            <option value="other">Other</option>
+            {Object.entries(ROLE_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
           </Select>
         </Field>
         <Field label="IBAN" hint="Lets imports and transfers find this account.">
