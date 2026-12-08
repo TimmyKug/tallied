@@ -16,7 +16,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from tallied.importers.base import Entry, ImportErrorMessage
+from tallied.importers.base import Entry, ImportErrorMessage, open_zip
 
 FIELDS = (
     "date",
@@ -422,6 +422,7 @@ def xlsx_to_csv(data: bytes) -> bytes:
     """
     from openpyxl import load_workbook
 
+    open_zip(data).close()  # size check before openpyxl unpacks anything
     try:
         wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except Exception as e:

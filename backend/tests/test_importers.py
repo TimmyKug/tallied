@@ -163,3 +163,20 @@ def test_sniff_common_bank_exports(bank):
     assert "REWE SAGT DANKE" in e.purpose or bank == "n26"
     # Never the account holder's own account as the other party's IBAN.
     assert e.counterparty_iban in (None, "DE00999", "DE00999999990000000001")
+
+
+def test_zip_bomb_and_damaged_zip_rejected(monkeypatch):
+    import io
+    import zipfile
+
+    from tallied.importers import base
+    from tallied.importers.base import ImportErrorMessage
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("a.xml", b"<x/>" + b" " * 5000)
+    monkeypatch.setattr(base, "MAX_UNZIPPED", 1000)
+    with pytest.raises(ImportErrorMessage, match="unpacks to more"):
+        parse_camt(buf.getvalue())
+    with pytest.raises(ImportErrorMessage, match="damaged"):
+        parse_camt(b"PK\x03\x04 not really a zip")

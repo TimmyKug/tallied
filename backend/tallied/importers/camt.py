@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import io
-import zipfile
 from datetime import date
 from decimal import Decimal
 
 from lxml import etree  # pyright: ignore[reportAttributeAccessIssue]
 
-from tallied.importers.base import Entry, ImportErrorMessage, Statement
+from tallied.importers.base import Entry, ImportErrorMessage, Statement, open_zip
 
 
 def _x(node, path: str) -> str | None:
@@ -128,8 +126,10 @@ def parse_camt(data: bytes) -> list[Statement]:
     """Parse one camt XML file, or a ZIP of them (some banks export ZIPs)."""
     docs: list[bytes] = []
     if data[:2] == b"PK":
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
+        with open_zip(data) as z:
             docs = [z.read(n) for n in z.namelist() if n.lower().endswith(".xml")]
+        if not docs:
+            raise ImportErrorMessage("no camt XML files in this ZIP")
     else:
         docs = [data]
     out: list[Statement] = []

@@ -84,3 +84,25 @@ def content_hashes(account_key: str, entries: list[Entry]) -> list[str]:
 
 class ImportErrorMessage(ValueError):
     """A problem with the file the user should see."""
+
+
+MAX_UNZIPPED = 200 * 1024 * 1024
+
+
+def open_zip(data: bytes):
+    """Open an uploaded ZIP after checking it can't unpack to more than MAX_UNZIPPED.
+
+    zipfile never returns more than a member's declared size, so checking the declared
+    sizes is enough to defuse zip bombs.
+    """
+    import io
+    import zipfile
+
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as e:
+        raise ImportErrorMessage("this ZIP file is damaged") from e
+    if sum(i.file_size for i in z.infolist()) > MAX_UNZIPPED:
+        z.close()
+        raise ImportErrorMessage("this ZIP file unpacks to more than 200 MB")
+    return z
