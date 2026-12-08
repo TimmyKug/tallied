@@ -44,6 +44,7 @@ def process_new(
     apply_known(db, user_id, txs)
     db.flush()
     if notify:
-        from tallied.notify.events import transactions_imported
+        from tallied.notify.events import double_charges, transactions_imported
 
         transactions_imported(db, user_id, txs)
+        double_charges(db, user_id, txs)

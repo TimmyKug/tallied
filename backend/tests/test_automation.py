@@ -252,3 +252,31 @@ def test_cancellation_deadline_after_minimum_term():
     # notice, so the first reachable one is 20 Jan.
     assert cancellation_deadline(sub, date(2026, 11, 1)) == date(2026, 11, 20)
     assert cancellation_deadline(sub, date(2026, 12, 1)) == date(2026, 12, 21)
+
+
+def test_double_charge_events(client, checking, db):
+    from tallied.db.models import Event, Transaction, User
+    from tallied.notify.events import double_charges
+
+    today = date.today()
+    ids = [
+        _tx(client, date=d.isoformat(), amount=amt, source_id=checking["id"],
+            destination_name=payee)["id"]
+        for d, amt, payee in [
+            (today - timedelta(days=1), "49.99", "Gadget Shop"),
+            (today, "49.99", "Gadget Shop"),       # charged twice
+            (today, "3.20", "Corner Cafe"),        # too small to flag
+            (today, "3.20", "Corner Cafe"),
+            (today, "25.00", "Bookshop"),          # different amount
+            (today, "26.00", "Bookshop"),
+            (today - timedelta(days=40), "80.00", "Old Shop"),  # too old
+            (today - timedelta(days=40), "80.00", "Old Shop"),
+        ]
+    ]  # fmt: skip
+    user_id = db.query(User).one().id
+    txs = db.query(Transaction).filter(Transaction.id.in_(ids)).all()
+    double_charges(db, user_id, txs)
+    db.commit()
+    evs = db.query(Event).filter(Event.type == "transaction.double").all()
+    assert len(evs) == 1
+    assert "Gadget Shop" in evs[0].title and evs[0].data["transaction_id"] in ids[:2]

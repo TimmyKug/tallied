@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 EVENT_TYPES = {
     "transaction.new": "New transaction",
     "transaction.salary": "Salary received",
+    "transaction.double": "Possibly charged twice",
     "budget.warning": "Budget almost used up",
     "budget.exceeded": "Budget exceeded",
     "subscription.detected": "New subscription detected",
@@ -113,6 +114,30 @@ def transactions_imported(db: Session, user_id: int, txs: Iterable[Transaction])
             t.description[:200],
             link=f"/transactions/{t.id}",
             data={"transaction_id": t.id, "amount": str(t.amount), "type": t.type.value},
+        )
+
+
+def double_charges(db: Session, user_id: int, txs: Iterable[Transaction]) -> None:
+    from tallied.automation.doubles import find_double_charges
+
+    user = db.get(User, user_id)
+    if user is None:
+        return
+    for new, earlier in find_double_charges(db, user_id, txs):
+        when = (
+            "on the same day"
+            if new.date == earlier.date
+            else f"on {earlier.date:%d.%m.} and {new.date:%d.%m.}"
+        )
+        emit(
+            db,
+            user_id,
+            "transaction.double",
+            f"Charged twice? {fmt_money(new.amount, new.currency, user.locale)} "
+            f"{new.destination.name}",
+            f"Two payments of the same amount {when}. Worth a look if you expected one.",
+            link=f"/transactions/{new.id}",
+            data={"transaction_id": new.id, "earlier_id": earlier.id, "amount": str(new.amount)},
         )
 
 

@@ -149,6 +149,7 @@ ntfy.sh) or a webhook, and choose which events it gets:
 |---|---|
 | `transaction.new` | each new booked transaction (one summary if more than 5 arrive at once) |
 | `transaction.salary` | an incoming payment categorised as salary |
+| `transaction.double` | a recent payment of €10 or more matches another to the same payee within 2 days |
 | `budget.warning`, `budget.exceeded` | a budget passes 80 % / 100 % |
 | `subscription.detected`, `subscription.price_change` | a new recurring payment, or a different amount |
 | `subscription.missed` | an expected payment is a week overdue |

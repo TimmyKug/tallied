@@ -33,7 +33,8 @@ First version.
 **Planning and insight**
 - Budgets (week to year, rollover), savings goals with the monthly amount needed, balance
   forecast, reports (money flow, categories, cash flow, payees, net worth).
-- Notifications via ntfy or signed webhooks, including a monthly recap.
+- Notifications via ntfy or signed webhooks, including a monthly recap and a "charged
+  twice?" alert for matching recent payments to the same payee.
 
 **Everything else**
 - REST API with scoped tokens and an MCP server for AI assistants (never moves money).
