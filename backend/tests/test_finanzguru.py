@@ -303,3 +303,164 @@ def test_opening_balance_and_check_from_finanzguru_balances(client):
     }
     assert balances["Card account"] == Decimal("4.72")
     assert balances["Giro"] == Decimal("1289.49")
+
+
+def test_repeated_transfers_between_own_accounts_each_count(client):
+    """Two transfers of the same amount a few days apart are two transfers, both when only
+    one side is imported and when the other side's file follows."""
+    savings_iban = "DE02120300000000202051"
+    giro = client.post("/api/accounts", json={"name": "Giro", "iban": GIRO}).json()
+    savings = client.post("/api/accounts", json={"name": "Savings", "iban": savings_iban}).json()
+
+    def fg(acct, name, rows):
+        return "\n".join(
+            [
+                HEADER,
+                *[
+                    row(
+                        d,
+                        acct,
+                        name,
+                        amt,
+                        "Me",
+                        iban,
+                        "top-up",
+                        "Other",
+                        "Other",
+                        "yes",
+                        "Other",
+                        bid,
+                    )
+                    for d, amt, iban, bid in rows
+                ],
+            ]
+        )
+
+    giro_file = fg(
+        GIRO,
+        "Giro",
+        [("12/5/26", "50.00", savings_iban, "g2"), ("12/3/26", "50.00", savings_iban, "g1")],
+    ).encode()
+    r = client.post(
+        "/api/imports",
+        files={"file": ("giro.csv", giro_file)},
+        data={"format": "finanzguru", "accounts": f'{{"{GIRO}": {giro["id"]}}}'},
+    ).json()
+    assert r["created"] == 2 and r["transfers_matched"] == 0, r
+
+    savings_file = fg(
+        savings_iban,
+        "Savings",
+        [("12/5/26", "-50.00", GIRO, "s2"), ("12/3/26", "-50.00", GIRO, "s1")],
+    ).encode()
+    r = client.post(
+        "/api/imports",
+        files={"file": ("savings.csv", savings_file)},
+        data={"format": "finanzguru", "accounts": f'{{"{savings_iban}": {savings["id"]}}}'},
+    ).json()
+    assert r["created"] == 0 and r["transfers_matched"] == 2, r
+
+    bal = {
+        a["id"]: Decimal(a["balance"])
+        for a in client.get("/api/accounts").json()
+        if a["balance"] is not None
+    }
+    assert bal[giro["id"]] == Decimal("100.00")
+    assert bal[savings["id"]] == Decimal("-100.00")
+
+
+POT = "99999999-8888-7777-6666-555555555555"  # another Finanzguru-only account
+
+
+def test_transfers_between_accounts_in_the_file_are_transfers(client, db):
+    """Moving money between two of the file's accounts is a transfer (left out of income and
+    spending), even when neither side has an IBAN Tallied could match."""
+    from sqlalchemy import select
+
+    from tallied.db.models import Transaction, TransactionType
+
+    data = "\n".join(
+        [
+            HEADER,
+            row(
+                "12/3/26",
+                CARD,
+                "Card account",
+                "-15.00",
+                "Savings pot",
+                "",
+                "to pot",
+                "Savings",
+                "Savings",
+                "yes",
+                "Other",
+                "t1",
+            ),
+            row(
+                "12/3/26",
+                POT,
+                "Savings pot",
+                "15.00",
+                "Card account",
+                "",
+                "from card",
+                "Savings",
+                "Savings",
+                "yes",
+                "Other",
+                "t2",
+            ),
+            row(
+                "12/4/26",
+                CARD,
+                "Card account",
+                "-9.99",
+                "Shop",
+                "",
+                "socks",
+                "Shopping",
+                "Clothes",
+                "no",
+                "Card payment",
+                "t3",
+            ),
+        ]
+    ).encode()
+    r = client.post(
+        "/api/imports",
+        files={"file": ("export.csv", data)},
+        data={"format": "finanzguru", "accounts": f'{{"{CARD}": "new", "{POT}": "new"}}'},
+    ).json()
+    assert r["created"] == 2 and r["transfers_matched"] == 1, r
+    assert r["transfers_unpaired"] == 0
+    types = sorted(t.type for t in db.scalars(select(Transaction)))
+    assert types == [TransactionType.TRANSFER, TransactionType.WITHDRAWAL]
+
+    flow = client.get("/api/insights/cash-flow", params={"start": "2026-12-01"}).json()
+    dec = [p for p in flow if p["period"].startswith("2026-12")]
+    # Only the socks: the transfer is in neither income nor spending.
+    assert Decimal(dec[0]["income"]) == 0 and Decimal(dec[0]["expense"]) == Decimal("9.99")
+
+
+def test_rows_that_failed_before_are_retried(client, db):
+    """A row whose earlier import produced no transaction (it failed, or its transaction was
+    deleted) is imported again instead of being skipped as known."""
+    from sqlalchemy import delete
+
+    from tallied.db.models import TransactionGroup
+
+    mapping = f'{{"{CARD}": "new", "{GIRO}": "new"}}'
+    first = client.post(
+        "/api/imports",
+        files={"file": ("export.csv", FILE)},
+        data={"format": "finanzguru", "accounts": mapping},
+    ).json()
+    assert first["created"] == 4
+    db.execute(delete(TransactionGroup))
+    db.commit()
+    again = client.post(
+        "/api/imports",
+        files={"file": ("export.csv", FILE)},
+        data={"format": "finanzguru", "accounts": mapping},
+    ).json()
+    assert again["created"] == 4 and again["duplicates"] == 0, again

@@ -31,6 +31,9 @@ class Entry:
     bank_reference: str | None = None
     pending: bool = False
     category_hint: str | None = None
+    # Your own account on the other side, when the importer knows it without an IBAN
+    # (e.g. Finanzguru transfers between two accounts in the same file).
+    transfer_account_id: int | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
     def to_json(self) -> dict[str, Any]:

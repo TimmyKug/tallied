@@ -17,8 +17,13 @@ First version.
   camt.052/053 (also zipped) and MT940. Finanzguru exports (Excel or CSV) are imported
   account by account, with Finanzguru's categories, contracts, tags and notes; split
   bookings count once; the opening balance comes from Finanzguru's running balance, and
-  the result shows whether Tallied's balance matches Finanzguru's. Re-imports and overlaps with the bank sync never
+  the result shows whether Tallied's balance matches Finanzguru's. Transfers between the
+  file's accounts become transfers (left out of income and spending) even without IBANs.
+  Re-imports and overlaps with the bank sync never
   create duplicates; every import can be undone.
+- Repeated transfers of the same amount between own accounts each count once (they used to
+  collapse onto the first). Rows that failed in an earlier import are retried, not skipped
+  as known.
 - Payees sharing a payment provider's IBAN stay separate. Values that aren't IBANs (e.g. an
   app's internal IDs in an IBAN column) are never stored as IBANs.
 - When the bank refuses a connection, the error says why in plain words (e.g. product ID

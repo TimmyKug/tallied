@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -70,14 +70,21 @@ def _find_pending(db: Session, account: Account, e: Entry) -> Transaction | None
 
 
 def _find_transfer_mirror(
-    db: Session, account: Account, other: Account, e: Entry
+    db: Session, account: Account, other: Account, e: Entry, taken: set[int]
 ) -> Transaction | None:
-    """The same transfer already imported from the other account's statement."""
+    """The same transfer already imported from the other account's statement.
+
+    Only transfers that no statement of *this* account has claimed yet qualify, so repeated
+    transfers of the same amount (weekly top-ups, savings plans) each count once instead of
+    all collapsing onto the first. The closest date wins.
+    """
     amount = abs(Decimal(e.amount))
     src, dst = (account, other) if e.amount < 0 else (other, account)
-    return db.scalar(
-        select(Transaction)
-        .where(
+    claimed = select(RawRecord.transaction_id).where(
+        RawRecord.account_id == account.id, RawRecord.transaction_id.is_not(None)
+    )
+    candidates = db.scalars(
+        select(Transaction).where(
             Transaction.user_id == account.user_id,
             Transaction.type == TransactionType.TRANSFER,
             Transaction.source_id == src.id,
@@ -85,9 +92,12 @@ def _find_transfer_mirror(
             Transaction.amount == amount,
             Transaction.date >= e.booking_date - timedelta(days=4),
             Transaction.date <= e.booking_date + timedelta(days=4),
+            Transaction.id.not_in(claimed),
         )
-        .limit(1)
-    )
+    ).all()
+    free = [t for t in candidates if t.id not in taken]
+    free.sort(key=lambda t: (abs((t.date - e.booking_date).days), t.id))
+    return free[0] if free else None
 
 
 def _family(source: str) -> str:
@@ -165,6 +175,15 @@ def import_entries(
     db.flush()
     stats = ImportStats(total=len(entries))
     hashes = content_hashes(f"acct:{account.id}", entries)
+    # Records whose booking never became a transaction (it failed, e.g. before a fix) or
+    # whose transaction was deleted don't count as imported: drop them so the row is retried.
+    db.execute(
+        delete(RawRecord).where(
+            RawRecord.user_id == user_id,
+            RawRecord.content_hash.in_(hashes),
+            RawRecord.transaction_id.is_(None),
+        )
+    )
     existing = set(
         db.scalars(
             select(RawRecord.content_hash).where(
@@ -229,15 +248,22 @@ def import_entries(
                     stats.pending_replaced += 1
                     continue
             cp_iban = e.counterparty_iban
-            other = ledger.find_own_account_by_iban(db, user_id, cp_iban)
+            other = None
+            if e.transfer_account_id is not None:
+                other = db.get(Account, e.transfer_account_id)
+                if other is None or other.user_id != user_id:
+                    other = None
+            if other is None:
+                other = ledger.find_own_account_by_iban(db, user_id, cp_iban)
             if other is not None and other.id == account.id:
                 # Money out and back in on the same account (sub-accounts sharing an IBAN, or
                 # a booking and its reversal): a normal booking, not a transfer to itself.
                 other = cp_iban = None
             if other is not None:
-                mirror = _find_transfer_mirror(db, account, other, e)
+                mirror = _find_transfer_mirror(db, account, other, e, taken)
                 if mirror is not None:
                     raw.transaction_id = mirror.id
+                    taken.add(mirror.id)
                     stats.transfers_matched += 1
                     continue
             if not e.pending:

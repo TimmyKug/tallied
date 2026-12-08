@@ -337,6 +337,71 @@ def _reconcile(db: Session, user_id: int, acct: Account, fg: Any) -> dict[str, A
     return out
 
 
+def _resolve_fg_account(db: Session, caller: Caller, a: Any, choice: Any) -> Account:
+    if choice == "new":
+        acct = _match_own(db, caller.user.id, a.iban, a.name, a.key)  # imported before
+        if acct is None:
+            acct = Account(
+                user_id=caller.user.id,
+                type=AccountType.ASSET,
+                name=a.name[:200],
+                currency=a.entries[0].currency if a.entries else "EUR",
+            )
+            db.add(acct)
+    else:
+        try:
+            acct = _account(db, caller, int(choice))
+        except (TypeError, ValueError) as e:
+            raise HTTPException(422, f"bad account choice for {a.name!r}") from e
+    if a.iban and not acct.iban:
+        acct.iban = a.iban
+    elif not a.iban and not acct.account_number:
+        acct.account_number = a.key[:64]  # recognise it next time
+    db.flush()
+    return acct
+
+
+def _pair_fg_transfers(pairs: list[tuple[Any, Account]]) -> int:
+    """Link both sides of transfers between accounts in the file, so they become transfers
+    (left out of income/spending) even where Tallied knows no IBAN (Revolut, card accounts).
+
+    A row pairs with an opposite row of the same amount in another of the file's accounts
+    within 4 days when Finanzguru flags it as a transfer, or when its counterparty IBAN is
+    that account's. Returns how many flagged transfers found no other side."""
+    file_keys = {fg.key for fg, _acct in pairs}
+    rows = [
+        (acct, e)
+        for fg, acct in pairs
+        for e in fg.entries
+        if e.extra.get("finanzguru_transfer")
+        or (e.counterparty_iban and e.counterparty_iban in file_keys)
+    ]
+    incoming = [(acct, e) for acct, e in rows if e.amount > 0]
+    used: set[int] = set()
+    for acct, e in sorted((r for r in rows if r[1].amount < 0), key=lambda r: r[1].booking_date):
+        best = None
+        for i, (acct2, e2) in enumerate(incoming):
+            if i in used or acct2.id == acct.id or e2.amount != -e.amount:
+                continue
+            days = abs((e2.booking_date - e.booking_date).days)
+            if days > 4:
+                continue
+            # The IBAN, when present, must point at the other account.
+            if e.counterparty_iban and acct2.iban and e.counterparty_iban != acct2.iban:
+                continue
+            if best is None or days < best[0]:
+                best = (days, i)
+        if best is not None:
+            used.add(best[1])
+            acct2, e2 = incoming[best[1]]
+            e.transfer_account_id, e2.transfer_account_id = acct2.id, acct.id
+    return sum(
+        1
+        for _acct, e in rows
+        if e.transfer_account_id is None and e.extra.get("finanzguru_transfer")
+    )
+
+
 def _import_finanzguru(
     db: Session, caller: Caller, data: bytes, mapping: dict[str, Any], filename: str | None
 ) -> dict[str, Any]:
@@ -345,40 +410,22 @@ def _import_finanzguru(
     mapping: Finanzguru account key → Tallied account ID, "new" (create one) or "skip".
     """
     fg = _parse_fg(data)
-    checks: list[dict[str, Any]] = []
+    pairs = [
+        (a, _resolve_fg_account(db, caller, a, mapping[a.key]))
+        for a in fg.accounts
+        if mapping.get(a.key, "skip") != "skip"
+    ]
+    if not pairs:
+        raise HTTPException(422, "choose an account for at least one Finanzguru account")
+    unpaired = _pair_fg_transfers(pairs)
     totals = ImportStats()
     totals.errors = list(fg.errors)
     batches: list[dict[str, Any]] = []
-    for a in fg.accounts:
-        choice = mapping.get(a.key, "skip")
-        if choice == "skip":
-            continue
-        acct: Account | None
-        if choice == "new":
-            acct = _match_own(db, caller.user.id, a.iban, a.name, a.key)  # imported before
-            if acct is None:
-                acct = Account(
-                    user_id=caller.user.id,
-                    type=AccountType.ASSET,
-                    name=a.name[:200],
-                    currency=a.entries[0].currency if a.entries else "EUR",
-                )
-                db.add(acct)
-        else:
-            try:
-                acct = _account(db, caller, int(choice))
-            except (TypeError, ValueError) as e:
-                raise HTTPException(422, f"bad account choice for {a.name!r}") from e
-        if a.iban and not acct.iban:
-            acct.iban = a.iban
-        elif not a.iban and not acct.account_number:
-            acct.account_number = a.key[:64]  # recognise it next time
-        db.flush()
+    for a, acct in pairs:
         batch, stats = import_entries(
             db, caller.user.id, acct, a.entries, source="finanzguru", filename=filename
         )
         batch.stats = stats.as_dict()
-        checks.append(_reconcile(db, caller.user.id, acct, a))
         audit.record(
             db,
             user_id=caller.user.id,
@@ -393,13 +440,14 @@ def _import_finanzguru(
         for k in ("total", "created", "duplicates", "transfers_matched", "pending_replaced"):
             setattr(totals, k, getattr(totals, k) + getattr(stats, k))
         totals.errors += [f"{acct.name}: {err}" for err in stats.errors]
-    if not batches:
-        raise HTTPException(422, "choose an account for at least one Finanzguru account")
+    # After all accounts: a transfer touches two of them.
+    checks = [_reconcile(db, caller.user.id, acct, a) for a, acct in pairs]
     db.commit()
     return {
         "batch_id": batches[0]["batch_id"],
         "batches": batches,
         "balances": checks,
+        "transfers_unpaired": unpaired,
         **totals.as_dict(),
     }
 

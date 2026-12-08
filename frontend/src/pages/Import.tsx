@@ -31,7 +31,7 @@ type Detect = {
   profile_id?: number;
 };
 type BalanceCheck = { account_id: number; account: string; date?: string; finanzguru?: string; tallied?: string; matches?: boolean; opening_set?: { from: string; to: string } };
-type Result = { batch_id: number; total: number; created: number; duplicates: number; transfers_matched: number; pending_replaced: number; errors: string[]; balances?: BalanceCheck[] };
+type Result = { batch_id: number; total: number; created: number; duplicates: number; transfers_matched: number; pending_replaced: number; errors: string[]; balances?: BalanceCheck[]; transfers_unpaired?: number };
 type Batch = { id: number; importer: string; filename: string | null; started_at: string; status: string; stats: Partial<Result> };
 
 const MAPPABLE: [string, string][] = [
@@ -157,6 +157,12 @@ export default function Import() {
             {result.pending_replaced > 0 && <>{result.pending_replaced} pending bookings settled · </>}
             categorised automatically where possible.
           </p>
+          {result.transfers_unpaired ? (
+            <p className="mx-auto mt-2 max-w-md text-xs text-muted">
+              {result.transfers_unpaired} transfer{result.transfers_unpaired === 1 ? "" : "s"} Finanzguru flagged had no other side in this file (an account you didn't import or
+              didn't link in Finanzguru), so they count as income or spending.
+            </p>
+          ) : null}
           {result.errors.length > 0 && <ErrorNote error={`${result.errors.length} rows skipped: ${result.errors.slice(0, 3).join("; ")}`} />}
           {result.balances?.some((b) => b.finanzguru) && (
             <ul className="mx-auto mt-5 max-w-md space-y-1.5 text-left text-sm">
