@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { useToast } from "@/components/toast";
 import { Button, Card, Dialog, Empty, ErrorNote, Field, Input, Money, PageHeader, Select, Skeleton } from "@/components/ui";
 import { post } from "@/lib/api";
-import { cx, isOwn, toNum } from "@/lib/format";
+import { cx, isOwn, parseAmount, toNum } from "@/lib/format";
 import { useAccounts, useLedgerRefresh } from "@/lib/queries";
 import type { Account } from "@/lib/types";
 
@@ -93,7 +93,7 @@ export function AccountDialog({ open, onClose }: { open: boolean; onClose: () =>
         type,
         role: f.kind,
         iban: f.iban || null,
-        opening_balance: f.opening_balance.replace(",", ".") || "0",
+        opening_balance: parseAmount(f.opening_balance) || "0",
         opening_date: f.opening_date || null,
         color: f.color,
       });

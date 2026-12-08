@@ -7,7 +7,7 @@ import { TxRow } from "@/components/TxRow";
 import { CategoryPicker, TxSheet } from "@/components/TxSheet";
 import { Button, Card, Dialog, Empty, ErrorNote, Field, Input, Money, PageHeader, Select, Skeleton } from "@/components/ui";
 import { get, post } from "@/lib/api";
-import { count, cx, date, isOwn, signedAmount, todayIso } from "@/lib/format";
+import { count, cx, date, isOwn, parseAmount, signedAmount, todayIso } from "@/lib/format";
 import { useAccounts, useLedgerRefresh } from "@/lib/queries";
 import type { Split, TxPage } from "@/lib/types";
 
@@ -272,7 +272,7 @@ function AddTransaction({ open, onClose }: { open: boolean; onClose: () => void 
   const create = useMutation({
     mutationFn: () => {
       const acct = Number(form.account || own[0]?.id);
-      const split: Record<string, unknown> = { date: form.date, amount: form.amount.replace(",", "."), description: form.description };
+      const split: Record<string, unknown> = { date: form.date, amount: parseAmount(form.amount), description: form.description };
       if (kind === "withdrawal") Object.assign(split, { source_id: acct, destination_name: form.counterparty || "Cash" });
       if (kind === "deposit") Object.assign(split, { destination_id: acct, source_name: form.counterparty || "Unknown" });
       if (kind === "transfer") Object.assign(split, { source_id: acct, destination_id: Number(form.other) });

@@ -4,14 +4,15 @@
 // chosen format (Settings → Profile), or the browser's region until they choose.
 export const uiLocale = "en-GB";
 const NUMBER_KEY = "tallied-number-locale";
-export const numberLocale = localStorage.getItem(NUMBER_KEY) || navigator.language || "en";
+const store = typeof localStorage === "undefined" ? null : localStorage; // absent in unit tests
+export const numberLocale = store?.getItem(NUMBER_KEY) || globalThis.navigator?.language || "en";
 
 /** "de" / "en", or null for the browser's default. Takes effect on the next page load. */
 export function setNumberLocale(l: string | null) {
-  if (l) localStorage.setItem(NUMBER_KEY, l);
-  else localStorage.removeItem(NUMBER_KEY);
+  if (l) store?.setItem(NUMBER_KEY, l);
+  else store?.removeItem(NUMBER_KEY);
 }
-export const numberLocaleChoice = () => localStorage.getItem(NUMBER_KEY);
+export const numberLocaleChoice = () => store?.getItem(NUMBER_KEY) ?? null;
 
 const moneyFmt = new Map<string, Intl.NumberFormat>();
 function fmt(currency: string, compact: boolean) {
@@ -39,6 +40,26 @@ export function money(
   const n = typeof value === "number" ? value : Number(value);
   const s = fmt(currency, !!opts.compact).format(n);
   return opts.sign && n > 0 ? `+${s}` : s;
+}
+
+/** A typed amount as a plain decimal string ("1.500,00", "1,500.00", "1500" → "1500.00"-ish).
+ *  With both separators the last one is the decimal point; a lone comma is decimal; dots in
+ *  groups of three ("1.500") are thousands. Unparseable input is returned as typed so the
+ *  server reports it. */
+export function parseAmount(input: string): string {
+  let s = input.trim().replace(/[\s\u00a0€]/g, "");
+  if (!s) return s;
+  const lastComma = s.lastIndexOf(",");
+  const lastDot = s.lastIndexOf(".");
+  if (lastComma >= 0 && lastDot >= 0) {
+    const dec = lastComma > lastDot ? "," : ".";
+    s = s.split(dec === "," ? "." : ",").join("").replace(dec, ".");
+  } else if (lastComma >= 0) {
+    s = /^-?\d{1,3}(,\d{3})+$/.test(s) && !numberLocale.startsWith("de") ? s.replaceAll(",", "") : s.replace(",", ".");
+  } else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) {
+    s = s.replaceAll(".", "");
+  }
+  return /^-?\d+(\.\d+)?$/.test(s) ? s : input;
 }
 
 export const count = (n: number) => n.toLocaleString(numberLocale);

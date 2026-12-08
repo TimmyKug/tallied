@@ -27,7 +27,7 @@ For humans and coding agents alike. Read `docs/NOTES.md` first (goals, decisions
 
 - `cd backend && uv run ruff format --check tallied tests && uv run ruff check tallied tests && uv run pyright && uv run pytest`
   (tests need PostgreSQL; set `TALLIED_TEST_DATABASE_URL`)
-- `cd frontend && pnpm build` (type-checks too)
+- `cd frontend && pnpm test && pnpm build` (unit tests with `node --test`, no extra deps; build type-checks)
 - `nix build .#tallied` after dependency changes; `nix build .#checks.x86_64-linux.module`
   for the NixOS module. Frontend dependency changes need a new `pnpmDeps` hash in
   `nix/package.nix`.

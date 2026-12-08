@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardHeader, Dialog, Empty, ErrorNote, Field, Input, Money } from "@/components/ui";
 import { del, get, patch, post } from "@/lib/api";
-import { cx, date, money, relDays, toNum } from "@/lib/format";
+import { cx, date, money, parseAmount, relDays, toNum } from "@/lib/format";
 import type { Goal } from "@/lib/types";
 import { COLORS } from "./Accounts";
 
@@ -76,7 +76,7 @@ function GoalCard({ g, onEdit, onChanged }: { g: Goal; onEdit: () => void; onCha
           className="mt-3 flex gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            const n = Number(adding.replace(",", "."));
+            const n = Number(parseAmount(adding));
             if (n) add.mutate(n);
           }}
         >
@@ -106,8 +106,8 @@ function GoalDialog({ goal, onClose, onSaved }: { goal: Goal | "new" | null; onC
     mutationFn: () => {
       const body = {
         name: f.name,
-        target_amount: f.target_amount.replace(",", "."),
-        saved_amount: (f.saved_amount || "0").replace(",", "."),
+        target_amount: parseAmount(f.target_amount),
+        saved_amount: parseAmount(f.saved_amount || "0"),
         target_date: f.target_date || null,
         color: f.color,
       };

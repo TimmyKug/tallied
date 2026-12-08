@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CategoryDot, Dialog, Empty, ErrorNote, Field, Input, Money, PageHeader, Progress, Select, Skeleton } from "@/components/ui";
 import { del, post, put } from "@/lib/api";
-import { cx, date, money, toNum } from "@/lib/format";
+import { cx, date, money, parseAmount, toNum } from "@/lib/format";
 import { categoryIndex, useBudgets, useCategories, useLedgerRefresh } from "@/lib/queries";
 import type { Budget, BudgetStatus } from "@/lib/types";
 import { COLORS } from "./Accounts";
@@ -109,7 +109,7 @@ function BudgetDialog({ budget, onClose }: { budget: Budget | "new" | null; onCl
   const toast = useToast();
   const save = useMutation({
     mutationFn: () => {
-      const body = { ...f, amount: f.amount.replace(",", ".") };
+      const body = { ...f, amount: parseAmount(f.amount) };
       return b ? put(`/budgets/${b.id}`, body) : post("/budgets", body);
     },
     onSuccess: () => (refresh(), toast.ok("Budget saved"), onClose()),

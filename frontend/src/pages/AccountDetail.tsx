@@ -8,7 +8,7 @@ import { TxRow } from "@/components/TxRow";
 import { TxSheet } from "@/components/TxSheet";
 import { Button, Card, CardHeader, Dialog, ErrorNote, Field, Input, Money, Skeleton } from "@/components/ui";
 import { get, patch } from "@/lib/api";
-import { cx, toNum } from "@/lib/format";
+import { cx, parseAmount, toNum } from "@/lib/format";
 import { useLedgerRefresh } from "@/lib/queries";
 import type { Account, TxPage } from "@/lib/types";
 import { maskIban } from "./Accounts";
@@ -111,7 +111,7 @@ function EditAccount({ account, open, onClose }: { account: Account; open: boole
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          save.mutate({ name: f.name, iban: f.iban || null, opening_balance: String(f.opening_balance).replace(",", "."), opening_date: f.opening_date || null });
+          save.mutate({ name: f.name, iban: f.iban || null, opening_balance: parseAmount(String(f.opening_balance)), opening_date: f.opening_date || null });
         }}
       >
         <Field label="Name"><Input required value={f.name} onChange={set("name")} /></Field>

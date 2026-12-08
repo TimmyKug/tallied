@@ -19,7 +19,7 @@ import { NavLink, useParams } from "react-router";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardHeader, Dialog, Empty, ErrorNote, Field, Input, PageHeader, Select, Spinner, Toggle } from "@/components/ui";
 import { ApiError, del, get, patch, post, put } from "@/lib/api";
-import { cx, date, numberLocaleChoice, relDays, setNumberLocale, timeAgo } from "@/lib/format";
+import { cx, date, numberLocaleChoice, parseAmount, relDays, setNumberLocale, timeAgo } from "@/lib/format";
 import { useLedgerRefresh, useMe, useMeta } from "@/lib/queries";
 
 const SECTIONS = [
@@ -145,8 +145,8 @@ function Alerts() {
     mutationFn: () =>
       patch("/auth/me", {
         settings: {
-          forecast_min_balance: f.forecast_min_balance.trim() || null,
-          notify_min_amount: f.notify_min_amount.trim() || null,
+          forecast_min_balance: parseAmount(f.forecast_min_balance) || null,
+          notify_min_amount: parseAmount(f.notify_min_amount) || null,
         },
       }),
     onSuccess: () => (qc.invalidateQueries({ queryKey: ["me"] }), toast.ok("Saved")),
