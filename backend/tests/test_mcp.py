@@ -36,7 +36,13 @@ def test_tools_listed_and_callable(client, token_client, checking):
     api = _TestApi(token_client("read", "write:annotations"))
     server = mcp_server.build(api)
     names = {t.name for t in asyncio.run(server.list_tools())}
-    assert {"overview", "search_transactions", "categorize", "create_rule"} <= names
+    assert {
+        "overview",
+        "search_transactions",
+        "categorize",
+        "create_rule",
+        "savings_goals",
+    } <= names
 
     found = api("GET", "/api/transactions", params={"q": "payee:grocer"})
     tid = found["items"][0]["id"]

@@ -31,7 +31,7 @@ money and help with the tedious parts: categorising, tagging, writing rules.
 Read: `overview`, `list_accounts`, `search_transactions` (same search syntax as the app,
 e.g. `category:Groceries after:2026-01-01 amount>50`), `get_transaction`,
 `list_categories`, `spending_by_category`, `cash_flow`, `top_payees`, `forecast`,
-`budgets`, `subscriptions`, `notifications`, `preview_rule`.
+`budgets`, `savings_goals`, `subscriptions`, `notifications`, `preview_rule`.
 
 Write: `categorize`, `tag`, `add_note`, `create_rule`, `set_subscription_status`.
 

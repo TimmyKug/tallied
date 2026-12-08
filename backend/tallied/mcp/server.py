@@ -178,6 +178,11 @@ def build(api: Api) -> Any:
         return api("GET", "/api/subscriptions", params={"status": status} if status else None)
 
     @server.tool(annotations=READ)
+    def savings_goals() -> Any:
+        """Savings goals: target, saved so far, target date and the monthly amount needed."""
+        return api("GET", "/api/piggy-banks")
+
+    @server.tool(annotations=READ)
     def notifications(unread_only: bool = True) -> Any:
         """Recent events: budget warnings, new subscriptions, price changes, bank issues."""
         return api("GET", "/api/events", params={"unread": unread_only})
