@@ -209,3 +209,29 @@ def test_job_queue_runs_and_retries(db):
     failed = db.query(Job).filter(Job.kind == "test_fail").one()
     db.refresh(failed)
     assert failed.attempts == 1 and failed.status == "pending" and "boom" in failed.last_error
+
+
+def test_month_recap(client, checking, db):
+    from tallied.automation.checks import run_daily_checks
+    from tallied.db.models import Event
+
+    for d, amt, payee in [
+        ("2026-10-05", "100", "Lidl"),
+        ("2026-11-04", "80", "Lidl"),
+        ("2026-11-20", "40", "Kiosk"),
+    ]:
+        _tx(client, date=d, amount=amt, source_id=checking["id"], destination_name=payee)
+    from tallied.db.models import User
+
+    user_id = db.query(User).one().id
+    run_daily_checks(db, user_id, date(2026, 12, 1))
+    run_daily_checks(db, user_id, date(2026, 12, 2))  # no repeat
+    db.commit()
+    evs = db.query(Event).filter(Event.type == "month.recap").all()
+    assert len(evs) == 1
+    assert evs[0].title.startswith("November: spent")
+    assert "+20% vs October" in evs[0].title
+    assert "Groceries" in evs[0].body
+    # Mid-month: nothing.
+    run_daily_checks(db, user_id, date(2026, 12, 15))
+    assert db.query(Event).filter(Event.type == "month.recap").count() == 1

@@ -23,7 +23,6 @@ log = logging.getLogger(__name__)
 EVENT_TYPES = {
     "transaction.new": "New transaction",
     "transaction.salary": "Salary received",
-    "import.finished": "Import finished",
     "budget.warning": "Budget almost used up",
     "budget.exceeded": "Budget exceeded",
     "subscription.detected": "New subscription detected",
@@ -34,6 +33,7 @@ EVENT_TYPES = {
     "bank.sync_failed": "Bank sync failed",
     "bank.sca_due": "Bank approval needed soon",
     "bank.tan_required": "Bank approval needed now",
+    "month.recap": "Monthly recap",
 }
 
 

@@ -143,9 +143,22 @@ All settings are environment variables. Secrets also accept a `*_FILE` variant h
 ## Notifications
 
 In **Settings → Notifications** add an [ntfy](https://ntfy.sh) topic (self-hosted or
-ntfy.sh) or a webhook, and choose which events it gets: new transactions, salary, budget
-warnings, new subscriptions and price changes, missed payments, cancellation deadlines,
-low forecast balance, bank approval due, failed syncs. Webhooks receive JSON with the event type, title, body, link and data.
+ntfy.sh) or a webhook, and choose which events it gets:
+
+| Event | When |
+|---|---|
+| `transaction.new` | each new booked transaction (one summary if more than 5 arrive at once) |
+| `transaction.salary` | an incoming payment categorised as salary |
+| `budget.warning`, `budget.exceeded` | a budget passes 80 % / 100 % |
+| `subscription.detected`, `subscription.price_change` | a new recurring payment, or a different amount |
+| `subscription.missed` | an expected payment is a week overdue |
+| `subscription.deadline` | a contract's cancellation deadline is within 14 days |
+| `forecast.low_balance` | the 30-day forecast drops below your minimum (Settings) |
+| `bank.sca_due`, `bank.tan_required`, `bank.sync_failed` | the bank needs an approval, or a sync failed |
+| `month.recap` | on the 1st: last month's spending, income and top categories |
+
+`tallied set-channel --events` and the NixOS `events` option take these names. Webhooks
+receive JSON with the event type, title, body, link and data.
 
 ## Backups
 

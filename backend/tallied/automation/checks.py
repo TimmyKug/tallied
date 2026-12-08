@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from tallied.automation.subscriptions import cancellation_deadline
 from tallied.db.models import BankConnection, Budget, Event, Subscription, SubscriptionStatus, User
-from tallied.domain.insights import forecast
+from tallied.domain.insights import cash_flow, category_breakdown, forecast
 from tallied.domain.planning import budget_status
 from tallied.notify.events import emit, fmt_money
 
@@ -27,12 +27,60 @@ def _already(db: Session, user_id: int, type: str, key: str) -> bool:
     )
 
 
+def _month_recap(db: Session, user: User, today: date) -> None:
+    """On the first days of a month: last month in one notification."""
+    if today.day > 3:
+        return
+    end = today.replace(day=1) - timedelta(days=1)
+    start = end.replace(day=1)
+    key = f"recap:{start:%Y-%m}"
+    if _already(db, user.id, "month.recap", key):
+        return
+    flow = cash_flow(db, user.id, start, end)
+    if not flow:
+        return
+    before_end = start - timedelta(days=1)
+    before = cash_flow(db, user.id, before_end.replace(day=1), before_end)
+    loc, cur = user.locale, user.currency
+    spent, income = Decimal(flow[0]["expense"]), Decimal(flow[0]["income"])
+    title = f"{start:%B}: spent {fmt_money(spent, cur, loc)}"
+    prev = Decimal(before[0]["expense"]) if before else Decimal(0)
+    if prev > 0:
+        change = (spent - prev) / prev * 100
+        title += f" ({change:+.0f}% vs {before_end:%B})"
+    net = income - spent
+    parts = [
+        f"In {fmt_money(income, cur, loc)}, "
+        + (
+            f"saved {fmt_money(net, cur, loc)}"
+            if net >= 0
+            else f"{fmt_money(-net, cur, loc)} more out than in"
+        )
+    ]
+    top = [c for c in category_breakdown(db, user.id, start, end) if c["category_id"]][:3]
+    if top:
+        parts.append(
+            "Most on "
+            + ", ".join(f"{c['name']} {fmt_money(Decimal(c['total']), cur, loc)}" for c in top)
+        )
+    emit(
+        db,
+        user.id,
+        "month.recap",
+        title,
+        ". ".join(parts) + ".",
+        link="/reports",
+        data={"key": key, "month": f"{start:%Y-%m}"},
+    )
+
+
 def run_daily_checks(db: Session, user_id: int, today: date | None = None) -> None:
     today = today or date.today()
     user = db.get(User, user_id)
     if user is None:
         return
     loc, cur = user.locale, user.currency
+    _month_recap(db, user, today)
 
     for b in db.scalars(select(Budget).where(Budget.user_id == user_id, Budget.active.is_(True))):
         st = budget_status(db, b, today)
