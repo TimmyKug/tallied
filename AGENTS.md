@@ -10,6 +10,7 @@ For humans and coding agents alike. Read `docs/NOTES.md` first (goals, decisions
 - Tallied only **reads** from banks. No code path may initiate payments or transfers.
 - Keep `docs/NOTES.md` current: when a decision, spec or status changes, update it in the
   same commit.
+- Note user-visible changes in `CHANGELOG.md` (Unreleased) in the same commit.
 - Deployment-specific wiring (secrets, notification topics, the author's assistant) lives
   in the deployment's own repository, not here.
 

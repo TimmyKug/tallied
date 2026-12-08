@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes. Tallied follows [semantic versioning](https://semver.org) once it
+reaches 1.0; until then minor versions may change behaviour (always noted here).
+
+## Unreleased (0.1.0)
+
+First version.
+
+**Ledger and imports**
+- Double-entry ledger: accounts, split transactions, transfers, categories with
+  subcategories, tags, notes; raw bank data kept next to your edits.
+- Bank sync over FinTS (German banks), read-only by construction, with app approval
+  (decoupled TAN) and reminders before the 90-day approval runs out.
+- File imports: CSV and Excel with a mapping wizard (exports of Sparkasse, Volksbanks, DKB,
+  ING, comdirect and N26 recognised as they are, including the file's own account),
+  camt.052/053 (also zipped) and MT940. Re-imports and overlaps with the bank sync never
+  create duplicates; every import can be undone.
+- Payees sharing a payment provider's IBAN stay separate.
+
+**Automation**
+- Rules with dry-run preview; payee memory; a small local classifier; built-in knowledge of
+  common German and European merchants for the first import. Your own edits always win.
+- After categorising one transaction by hand, file the payee's other uncategorised ones in
+  one tap.
+- Subscription and contract detection with price-change, missed-payment and
+  cancellation-deadline alerts.
+
+**Planning and insight**
+- Budgets (week to year, rollover), savings goals with the monthly amount needed, balance
+  forecast, reports (money flow, categories, cash flow, payees, net worth).
+- Notifications via ntfy or signed webhooks, including a monthly recap.
+
+**Everything else**
+- REST API with scoped tokens and an MCP server for AI assistants (never moves money).
+- CSV and JSON export; German or English number format.
+- PWA, light and dark theme, command palette.
+- Packaging: Nix package and NixOS module (with a VM test), Docker image and compose file.
+- Security: CSRF header check, login rate limit, Content-Security-Policy, encrypted bank
+  PINs, sign-in through a trusted proxy header (e.g. Tailscale) if wanted.
