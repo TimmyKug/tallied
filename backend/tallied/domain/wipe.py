@@ -1,0 +1,44 @@
+"""Deleting a user's data: "start over" (keep the login) and deleting the account."""
+
+from __future__ import annotations
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from tallied.db import models as m
+
+
+def wipe_user_data(db: Session, user_id: int) -> dict[str, int]:
+    """Delete all of a user's finance data; the login, tokens and channels stay."""
+    from tallied.importers.fints.sync import cancel_pending
+
+    for cid in db.scalars(select(m.BankConnection.id).where(m.BankConnection.user_id == user_id)):
+        cancel_pending(cid)
+    counts: dict[str, int] = {}
+    # Order matters: bookings before the accounts, categories, budgets… they point at.
+    for model in (
+        m.RawRecord,
+        m.TransactionGroup,  # its transactions and their tag links go with it
+        m.ImportBatch,
+        m.ImportProfile,
+        m.Holding,
+        m.PiggyBank,
+        m.Subscription,
+        m.Budget,
+        m.Rule,
+        m.Tag,
+        m.BankConnection,
+        m.Event,
+        m.Category,
+        m.Account,
+    ):
+        counts[model.__tablename__] = db.execute(
+            delete(model).where(model.user_id == user_id)
+        ).rowcount
+    return counts
+
+
+def delete_user(db: Session, user_id: int) -> None:
+    """Delete the user and everything that belongs to them (sessions, tokens, channels, log)."""
+    wipe_user_data(db, user_id)
+    db.execute(delete(m.User).where(m.User.id == user_id))

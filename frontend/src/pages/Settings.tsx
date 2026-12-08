@@ -124,6 +124,7 @@ function Profile() {
         </div>
       </Card>
       <ResetData email={me?.email ?? ""} />
+      <DeleteAccount email={me?.email ?? ""} />
       <p className="text-center text-xs text-faint">Tallied {meta?.version} · <a className="hover:underline" href="/api/docs" target="_blank" rel="noreferrer">API docs</a></p>
     </>
   );
@@ -162,6 +163,44 @@ function ResetData({ email }: { email: string }) {
               Delete everything
             </Button>
             <Button type="button" variant="ghost" onClick={() => (setOpen(false), setConfirmText(""), reset.reset())}>Cancel</Button>
+          </div>
+        </form>
+      )}
+    </Card>
+  );
+}
+
+/** Delete the signed-in account and everything in it. */
+function DeleteAccount({ email }: { email: string }) {
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ confirm: "", password: "" });
+  const remove = useMutation({
+    mutationFn: () => post("/auth/me/delete", f),
+    onSuccess: () => window.location.assign("/login"),
+  });
+  return (
+    <Card>
+      <CardHeader
+        title="Delete account"
+        subtitle="Deletes this account and everything in it: all data, API tokens, notification channels and the activity log. You'll be signed out."
+        action={!open ? <Button size="sm" variant="danger" icon={Trash2} onClick={() => setOpen(true)}>Delete account</Button> : undefined}
+      />
+      {open && (
+        <form className="grid gap-4 px-5 pb-5 sm:grid-cols-2" onSubmit={(e) => (e.preventDefault(), remove.mutate())}>
+          <Field label={`Type ${email} to confirm`}>
+            <Input autoComplete="off" spellCheck={false} value={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} />
+          </Field>
+          <Field label="Password">
+            <Input type="password" autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+          </Field>
+          <div className="sm:col-span-2">
+            <ErrorNote error={remove.error} />
+            <div className="flex gap-2">
+              <Button type="submit" variant="danger" loading={remove.isPending} disabled={f.confirm.trim().toLowerCase() !== email.toLowerCase()}>
+                Delete my account
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => (setOpen(false), setF({ confirm: "", password: "" }), remove.reset())}>Cancel</Button>
+            </div>
           </div>
         </form>
       )}

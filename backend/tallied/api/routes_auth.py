@@ -187,37 +187,12 @@ def reset_me(
 
     Kept: the login itself, password, sessions, API tokens, notification channels, preferences
     and the activity log. Confirmed by typing the account's email address."""
-    from sqlalchemy import delete
-
-    from tallied.db import models as m
-    from tallied.importers.fints.sync import cancel_pending
+    from tallied.domain.wipe import wipe_user_data
 
     user = db.merge(caller.user)
     if body.confirm.strip().lower() != user.email.lower():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "type your email address to confirm")
-    for cid in db.scalars(select(m.BankConnection.id).where(m.BankConnection.user_id == user.id)):
-        cancel_pending(cid)
-    counts = {}
-    # Order matters: bookings before the accounts, categories, budgets… they point at.
-    for model in (
-        m.RawRecord,
-        m.TransactionGroup,  # its transactions and their tag links go with it
-        m.ImportBatch,
-        m.ImportProfile,
-        m.Holding,
-        m.PiggyBank,
-        m.Subscription,
-        m.Budget,
-        m.Rule,
-        m.Tag,
-        m.BankConnection,
-        m.Event,
-        m.Category,
-        m.Account,
-    ):
-        counts[model.__tablename__] = db.execute(
-            delete(model).where(model.user_id == user.id)
-        ).rowcount
+    counts = wipe_user_data(db, user.id)
     seed_user(db, user)
     audit.record(
         db,
@@ -231,6 +206,40 @@ def reset_me(
     )
     db.commit()
     return {"deleted": counts}
+
+
+class DeleteMeIn(BaseModel):
+    confirm: str
+    password: str | None = None
+
+
+@router.post("/me/delete", status_code=204)
+def delete_me(
+    body: DeleteMeIn,
+    response: Response,
+    caller: Caller = Depends(require_session_or_admin),
+    db: Session = Depends(get_db),
+):
+    """Delete the signed-in account and everything in it."""
+    from tallied.domain.wipe import delete_user
+
+    user = db.merge(caller.user)
+    if body.confirm.strip().lower() != user.email.lower():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "type your email address to confirm")
+    if user.password_hash and not verify_password(body.password or "", user.password_hash):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "password is wrong")
+    others = db.scalar(select(func.count()).select_from(User).where(User.id != user.id))
+    admins = db.scalar(
+        select(func.count()).select_from(User).where(User.id != user.id, User.is_admin)
+    )
+    if user.is_admin and others and not admins:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "you're the only admin: make someone else admin first, or delete the other accounts",
+        )
+    delete_user(db, user.id)
+    db.commit()
+    response.delete_cookie(SESSION_COOKIE, path="/")
 
 
 @router.post("/password", status_code=204)

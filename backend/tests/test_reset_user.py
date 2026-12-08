@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 
 from tallied.db.models import Account, ApiToken, Category, Transaction
 from tallied.demo import create_demo
+from tests.conftest import PASSWORD
 
 
 def test_reset_deletes_finance_data_and_keeps_the_login(client, db):
@@ -54,3 +55,35 @@ def test_reset_works_on_a_full_demo_dataset(client, db):
     r = client.post("/api/auth/me/reset", json={"confirm": email})
     assert r.status_code == 200, r.text
     assert db.scalar(select(func.count()).select_from(Transaction)) == 0
+
+
+def test_delete_my_account(client, db):
+    from tallied.db.models import User
+
+    me = client.get("/api/auth/me").json()
+    client.post("/api/accounts", json={"name": "Giro"})
+    assert client.post("/api/auth/me/delete", json={"confirm": "x"}).status_code == 400
+    r = client.post("/api/auth/me/delete", json={"confirm": me["email"], "password": "wrong-pw"})
+    assert r.status_code == 400
+    r = client.post("/api/auth/me/delete", json={"confirm": me["email"], "password": PASSWORD})
+    assert r.status_code == 204, r.text
+    assert db.scalar(select(func.count()).select_from(User)) == 0
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_only_admin_cannot_leave_others_without_one(client, db):
+    from tallied.cli import main
+
+    main(["create-user", "other@example.org", "--no-password"])
+    me = client.get("/api/auth/me").json()
+    r = client.post("/api/auth/me/delete", json={"confirm": me["email"], "password": PASSWORD})
+    assert r.status_code == 409
+
+
+def test_cli_delete_user(db):
+    from tallied.cli import main
+    from tallied.db.models import User
+
+    main(["create-user", "gone@example.org", "--no-password"])
+    main(["delete-user", "gone@example.org", "--yes"])
+    assert not db.scalar(select(User).where(User.email == "gone@example.org"))

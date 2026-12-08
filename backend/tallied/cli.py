@@ -144,6 +144,26 @@ def cmd_set_channel(args: argparse.Namespace) -> None:
         print(f"channel {args.name!r} ({args.kind}) set for {user.email}")
 
 
+def cmd_delete_user(args: argparse.Namespace) -> None:
+    from sqlalchemy import select
+
+    from tallied.db import get_sessionmaker
+    from tallied.db.models import User
+    from tallied.domain.wipe import delete_user
+
+    with get_sessionmaker()() as db:
+        user = db.scalar(select(User).where(User.email == args.email.lower()))
+        if not user:
+            sys.exit(f"no user {args.email}")
+        if not args.yes:
+            answer = input(f"Delete {user.email} and all their data? Type the email to confirm: ")
+            if answer.strip().lower() != user.email:
+                sys.exit("not deleted")
+        delete_user(db, user.id)
+        db.commit()
+        print(f"deleted user {user.email}")
+
+
 def cmd_create_token(args: argparse.Namespace) -> None:
     """Create an API token. With --output, write it to a file (mode 600) for IaC."""
     from sqlalchemy import select
@@ -261,6 +281,11 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--events", default="", help="comma-separated event types; empty: all")
     s.add_argument("--disabled", action="store_true")
     s.set_defaults(func=cmd_set_channel)
+
+    s = sub.add_parser("delete-user", help="delete a user and all their data")
+    s.add_argument("email")
+    s.add_argument("--yes", action="store_true", help="don't ask for confirmation")
+    s.set_defaults(func=cmd_delete_user)
 
     s = sub.add_parser("create-token", help="create an API token for a user")
     s.add_argument("email")

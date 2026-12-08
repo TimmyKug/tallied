@@ -25,6 +25,9 @@ First version.
 - "Start over" (Settings → Profile) deletes all your finance data (accounts, transactions,
   imports, budgets, subscriptions, rules, tags, bank connections; categories back to the
   defaults) after you type your email address; login, tokens and notification settings stay.
+- "Delete account" (Settings → Profile, with email and password) deletes the account and
+  everything in it; the only admin can't leave other users without one. Operators can
+  delete users with `tallied delete-user EMAIL`.
 - "Reset account" (account → Edit) deletes all of an account's transactions, forgets its
   imports so the same files can be imported again, and clears the opening balance.
 - Adding a bank with the same bank code and login again reuses the existing connection
