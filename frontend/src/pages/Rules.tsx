@@ -120,7 +120,9 @@ function RuleDialog({ draft, onClose }: { draft: Draft | null; onClose: () => vo
   const refresh = useLedgerRefresh();
   const toast = useToast();
   const [preview, setPreview] = useState<{ transaction_id: number; description?: string; changes: Record<string, unknown> }[] | null>(null);
-  useEffect(() => setPreview(null), [draft]);
+  useEffect(() => {
+    setPreview(null);
+  }, [draft]);
 
   const body = () => ({ name: d.name || "Untitled rule", strict: d.strict, stop_processing: d.stop_processing, active: d.active, triggers: d.triggers, actions: d.actions });
   const save = useMutation({

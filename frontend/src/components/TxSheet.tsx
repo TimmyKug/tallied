@@ -166,7 +166,9 @@ export function TxSheet({ id, onClose }: { id: number | null; onClose: () => voi
     setNotes(s?.notes ?? "");
     setPicking(false);
   }, [s?.id, s?.notes]);
-  useEffect(() => setOffer(null), [id]);
+  useEffect(() => {
+    setOffer(null);
+  }, [id]);
 
   const save = (body: Record<string, unknown>, msg?: string) =>
     update.mutate({ id: id!, ...body }, { onSuccess: () => msg && toast.ok(msg), onError: toast.error });

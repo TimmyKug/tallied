@@ -36,7 +36,9 @@ export default function Transactions() {
   const [params, setParams] = useSearchParams();
   const urlQ = params.get("q") ?? "";
   const [draft, setDraft] = useState(urlQ);
-  useEffect(() => setDraft(urlQ), [urlQ]);
+  useEffect(() => {
+    setDraft(urlQ);
+  }, [urlQ]);
   const q = useDebounced(draft);
   useEffect(() => {
     if (q !== urlQ) setParams(q ? { q } : {}, { replace: true });
@@ -62,7 +64,9 @@ export default function Transactions() {
   const linked = Number(useParams().id) || null;
   const navigate = useNavigate();
   const [open, setOpenState] = useState<number | null>(linked);
-  useEffect(() => setOpenState(linked), [linked]);
+  useEffect(() => {
+    setOpenState(linked);
+  }, [linked]);
   const setOpen = (id: number | null) => {
     setOpenState(id);
     if (id === null && linked) navigate("/transactions", { replace: true });
@@ -77,7 +81,9 @@ export default function Transactions() {
       else n.add(id);
       return n;
     });
-  useEffect(() => setSelected(new Set()), [q]);
+  useEffect(() => {
+    setSelected(new Set());
+  }, [q]);
 
   return (
     <div>
