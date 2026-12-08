@@ -64,19 +64,29 @@ def infer_type(source: Account, destination: Account) -> TransactionType:
 # --- lookups that create on demand ----------------------------------------------------------
 
 
+_NAME_WORD = re.compile(r"[a-z0-9äöüß]+")
+
+
+def names_compatible(a: str, b: str) -> bool:
+    """Two spellings of one payee ("STADTWERKE MUSTERSTADT" / "Stadtwerke Musterstadt GmbH")
+    rather than two payees sharing a collection IBAN (Spotify and Uber via one provider)."""
+    wa, wb = _NAME_WORD.findall(a.lower()), _NAME_WORD.findall(b.lower())
+    if not wa or not wb:
+        return True
+    return (
+        wa[0] == wb[0] or "".join(wa).startswith("".join(wb)) or "".join(wb).startswith("".join(wa))
+    )
+
+
 def find_counterparty(
     db: Session, user_id: int, kind: AccountType, name: str | None, iban: str | None = None
 ) -> Account | None:
-    """Find an expense/revenue account by IBAN, exact name or alias."""
+    """Find an expense/revenue account by exact name or alias, else by IBAN.
+
+    An IBAN match only counts when the names fit: payment providers collect for many
+    merchants with one IBAN, and those must stay separate payees.
+    """
     iban = normalize_iban(iban)
-    if iban:
-        acct = db.scalar(
-            select(Account).where(
-                Account.user_id == user_id, Account.type == kind, Account.iban == iban
-            )
-        )
-        if acct:
-            return acct
     if name:
         name = normalize_name(name)
         acct = db.scalar(
@@ -94,6 +104,14 @@ def find_counterparty(
             select(Account).where(Account.user_id == user_id, Account.type == kind)
         ):
             if any(lowered == a.lower() for a in acct.aliases or []):
+                return acct
+    if iban:
+        for acct in db.scalars(
+            select(Account)
+            .where(Account.user_id == user_id, Account.type == kind, Account.iban == iban)
+            .order_by(Account.id)
+        ):
+            if not name or names_compatible(name, acct.name):
                 return acct
     return None
 

@@ -120,3 +120,23 @@ def test_audit_log_records_changes(client, checking):
     client.patch(f"/api/transactions/{sid}", json={"notes": "hello"})
     entries = client.get("/api/audit").json()
     assert any(e["action"] in ("update", "create") for e in entries)
+
+
+def test_counterparties_sharing_an_iban(db):
+    from tallied.db.models import AccountType, User
+    from tallied.domain.ledger import get_or_create_counterparty, names_compatible
+
+    user = User(email="iban@example.org", name="I")
+    db.add(user)
+    db.flush()
+    exp = AccountType.EXPENSE
+    provider = "NL02ABNA0123456789"
+    a = get_or_create_counterparty(db, user.id, exp, "Tunewave Music AB", provider)
+    b = get_or_create_counterparty(db, user.id, exp, "Ridely BV", provider)
+    assert a.id != b.id  # one collection IBAN, two payees
+    c = get_or_create_counterparty(db, user.id, exp, "TUNEWAVE MUSIC", provider)
+    assert c.id == a.id  # another spelling of the same payee
+    assert get_or_create_counterparty(db, user.id, exp, None, provider).id == a.id
+    assert names_compatible("Stadtwerke Musterstadt GmbH", "STADTWERKE MUSTERSTADT")
+    assert not names_compatible("Tunewave Music AB", "Ridely BV")
+    db.rollback()
