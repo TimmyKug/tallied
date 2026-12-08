@@ -16,8 +16,7 @@ def test_admin_manages_users(client):
     sam = r.json()
     assert sam["username"] == "sam" and sam["has_password"] and not sam["is_admin"]
     assert (
-        client.post("/api/users", json={"username": "sam", "password": PASSWORD}).status_code
-        == 409
+        client.post("/api/users", json={"username": "sam", "password": PASSWORD}).status_code == 409
     )
     assert (
         client.post("/api/users", json={"username": "a b", "password": PASSWORD}).status_code == 422
