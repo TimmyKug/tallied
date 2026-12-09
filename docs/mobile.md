@@ -22,6 +22,8 @@ opens and after a minute in the background.
 
 ## Installing on Android with Obtainium
 
+The APK is for 64-bit ARM phones (`arm64-v8a`: practically every phone since about 2017).
+
 Releases are signed APKs attached to GitHub Releases, so
 [Obtainium](https://github.com/ImranR98/Obtainium) can install them and keep them updated.
 

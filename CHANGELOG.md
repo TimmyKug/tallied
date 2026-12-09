@@ -85,6 +85,7 @@ First version.
 - App 0.1.1: fixes a crash on Android right after signing in (and on every start after
   that); a screen that fails now shows a recovery screen (retry, restart, sign out) instead
   of closing the app.
+- App 0.1.2: a much smaller download (64-bit ARM phones only, native code compressed).
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it

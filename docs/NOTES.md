@@ -76,10 +76,14 @@ UI that is pleasant to use. Records *and* budgeting.
   released under an earlier scheme with versionCode 1000; every new code is higher.)
 - **App release builds without R8** (2026-12-09): Expo's template minifies Android release
   builds, and Expo modules warn that this can break native types crossing to JavaScript, in
-  ways a debug build never shows. `mobile/plugins/no-minify.js` turns it off; the APK is a
-  few MB larger. The app's JavaScript runs on Hermes, which lacks some `Intl` APIs a browser
+  ways a debug build never shows. `mobile/plugins/android-build.js` turns it off; the APK is
+  a few MB larger. The app's JavaScript runs on Hermes, which lacks some `Intl` APIs a browser
   has (`RelativeTimeFormat` crashed 0.1.0 after sign-in), so `src/lib` avoids them and has
   tests that simulate their absence.
+- **App APK: arm64 only, native code compressed** (2026-12-09): the default builds four
+  CPU variants (two of them only for emulators), which made 0.1.1 117 MB; one variant and
+  compressed native libraries (Android unpacks them on install) make the download a fraction
+  of that. 32-bit-only phones can't install it; add an armeabi-v7a APK if one ever needs to.
 
 ## Open
 
