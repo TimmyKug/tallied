@@ -21,6 +21,8 @@ For humans and coding agents alike. Read `docs/NOTES.md` first (goals, decisions
   `automation/` (rules, categorisation, subscriptions), `notify/`, `worker/` (job queue),
   `mcp/`, `migrations/` (Alembic), `cli.py`
 - `frontend/src/`: `pages/`, `components/` (`ui.tsx` is the design system), `lib/`
+- `mobile/`: Android/iOS app (Expo): `src/app/` screens, `src/components/ui.tsx`, `src/lib/`;
+  see `docs/mobile.md`
 - `nix/`: package, NixOS module and its VM test; `deploy/`: Docker Compose
 - `docs/`: operator and user docs, plan, notes
 
@@ -29,6 +31,7 @@ For humans and coding agents alike. Read `docs/NOTES.md` first (goals, decisions
 - `cd backend && uv run ruff format --check tallied tests && uv run ruff check tallied tests && uv run pyright && uv run pytest`
   (tests need PostgreSQL; set `TALLIED_TEST_DATABASE_URL`)
 - `cd frontend && pnpm test && pnpm build` (unit tests with `node --test`, no extra deps; build type-checks)
+- `cd mobile && pnpm typecheck && pnpm lint && pnpm test` for the app
 - `node e2e/smoke.cjs` against a running demo instance (`TALLIED_URL`, default
   `http://localhost:8000`): clicks through every page in Chromium and fails on any page
   error. Needs `playwright`; CI's `e2e` job shows the full setup.

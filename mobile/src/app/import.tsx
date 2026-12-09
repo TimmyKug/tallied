@@ -1,0 +1,398 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import * as DocumentPicker from "expo-document-picker";
+import { router, Stack } from "expo-router";
+import { AlertTriangle, ArrowLeft, CheckCircle2, FileSpreadsheet, FileUp, Undo2, Upload } from "lucide-react-native";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Platform, Pressable, View } from "react-native";
+import { NewAccount } from "@/components/NewAccount";
+import { useToast } from "@/components/toast";
+import { Badge, Button, Card, CardHeader, Divider, ErrorNote, Field, Input, Money, Screen, Select, T, ToggleRow } from "@/components/ui";
+import { api, del, get } from "@/lib/api";
+import { confirm } from "@/lib/confirm";
+import { date, isOwn, timeAgo } from "@/lib/format";
+import { type CsvConfig, DATE_FORMATS, type Detect, FORMAT_LABEL, groupBatches, type Batch, type ImportResult, MAPPABLE, type Preview } from "@/lib/imports";
+import { useAccounts, useLedgerRefresh } from "@/lib/queries";
+import { alpha, useTheme } from "@/lib/theme";
+
+const PREVIEW_ROWS = 15;
+type Picked = DocumentPicker.DocumentPickerAsset;
+
+function formFor(f: Picked, extra: Record<string, string> = {}) {
+  const form = new FormData();
+  if (Platform.OS === "web" && f.file) form.append("file", f.file);
+  // React Native's FormData takes a file as {uri, name, type}.
+  else form.append("file", { uri: f.uri, name: f.name, type: f.mimeType ?? "application/octet-stream" } as unknown as Blob);
+  for (const [k, v] of Object.entries(extra)) form.append(k, v);
+  return form;
+}
+
+export default function Import() {
+  const { c } = useTheme();
+  const [file, setFile] = useState<Picked | null>(null);
+  const [detect, setDetect] = useState<Detect | null>(null);
+  const [config, setConfig] = useState<CsvConfig | null>(null);
+  const [preview, setPreview] = useState<{ count: number; errors: string[]; preview: Preview[] } | null>(null);
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [fgMap, setFgMap] = useState<Record<string, string>>({});
+  const [profile, setProfile] = useState("");
+  const [result, setResult] = useState<ImportResult | null>(null);
+  const [newAccount, setNewAccount] = useState(false);
+  const { data: accounts } = useAccounts();
+  const own = (accounts ?? []).filter((a) => isOwn(a.type) && a.active);
+  const refresh = useLedgerRefresh();
+
+  const detectM = useMutation({
+    mutationFn: (f: Picked) => api<Detect>("POST", "/imports/detect", { form: formFor(f) }),
+    onSuccess: (d) => {
+      setDetect(d);
+      setConfig(d.config ?? null);
+      setPreview(null);
+      if (d.account_id) setAccountId(String(d.account_id));
+      setFgMap(Object.fromEntries((d.accounts ?? []).map((a) => [a.key, a.account_id ? String(a.account_id) : "new"])));
+    },
+  });
+
+  const choose = async () => {
+    const r = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false });
+    const f = r.assets?.[0];
+    if (r.canceled || !f) return;
+    setFile(f);
+    setResult(null);
+    detectM.mutate(f);
+  };
+
+  // Re-preview when the CSV mapping changes.
+  useEffect(() => {
+    if (!file || !config || detect?.format !== "csv") return;
+    const t = setTimeout(() => {
+      api<{ count: number; errors: string[]; preview: Preview[] }>("POST", "/imports/preview", { form: formFor(file, { format: "csv", config: JSON.stringify(config) }) })
+        .then(setPreview)
+        .catch((e: Error) => setPreview({ count: 0, errors: [e.message], preview: [] }));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [config, file, detect?.format]);
+
+  const run = useMutation({
+    mutationFn: () => {
+      if (!file || !detect) throw new Error("No file");
+      if (detect.format === "finanzguru") return api<ImportResult>("POST", "/imports", { form: formFor(file, { format: detect.format, accounts: JSON.stringify(fgMap) }) });
+      const extra: Record<string, string> = { format: detect.format, account_id: accountId ?? String(own[0]?.id ?? "") };
+      if (config) extra.config = JSON.stringify({ ...config, header_key: detect.header_key });
+      if (profile.trim()) extra.save_profile = profile.trim();
+      return api<ImportResult>("POST", "/imports", { form: formFor(file, extra) });
+    },
+    onSuccess: (r) => {
+      setResult(r);
+      refresh();
+    },
+  });
+
+  const reset = () => {
+    setFile(null);
+    setDetect(null);
+    setConfig(null);
+    setResult(null);
+    setPreview(null);
+    setProfile("");
+  };
+
+  const shown = preview ?? detect;
+  const fg = detect?.format === "finanzguru";
+  const fgCount = (detect?.accounts ?? []).filter((a) => fgMap[a.key] !== "skip").reduce((n, a) => n + a.count, 0);
+  const accountOptions = [...own.map((a) => ({ value: String(a.id), label: a.name })), { value: "new", label: "+ New account…" }];
+
+  return (
+    <>
+      <Stack.Screen options={{ title: "" }} />
+      <Screen title="Import" subtitle="Statements from any bank or app: CSV, Excel, Finanzguru exports, camt.052/053 or MT940. Re-importing overlapping files is safe.">
+        {result ? (
+          <Card style={{ padding: 24, alignItems: "center" }}>
+            <CheckCircle2 size={44} color={c.accent} />
+            <T v="heading" style={{ marginTop: 12, textAlign: "center" }}>
+              {result.created} new transaction{result.created === 1 ? "" : "s"}
+            </T>
+            <T v="small" tone="muted" style={{ marginTop: 6, textAlign: "center" }}>
+              {result.duplicates > 0 && `${result.duplicates} already known · `}
+              {result.transfers_matched > 0 && `${result.transfers_matched} matched as transfers · `}
+              {result.pending_replaced > 0 && `${result.pending_replaced} pending bookings settled · `}
+              categorised automatically where possible.
+            </T>
+            {result.transfers_unpaired ? (
+              <T v="caption" tone="muted" style={{ marginTop: 6, textAlign: "center" }}>
+                {result.transfers_unpaired} transfer{result.transfers_unpaired === 1 ? "" : "s"} Finanzguru flagged had no other side in this file, so they count as income or spending.
+              </T>
+            ) : null}
+            {result.errors.length > 0 && <ErrorNote error={`${result.errors.length} rows skipped: ${result.errors.slice(0, 3).join("; ")}`} />}
+            {result.balances
+              ?.filter((b) => b.finanzguru)
+              .map((b) => (
+                <View key={b.account_id} style={{ flexDirection: "row", gap: 8, marginTop: 12, alignSelf: "stretch" }}>
+                  {b.matches ? <CheckCircle2 size={16} color={c.accent} /> : <AlertTriangle size={16} color={c.warn} />}
+                  <T v="small" style={{ flex: 1 }}>
+                    <T v="small" weight="medium">
+                      {b.account}
+                    </T>
+                    {b.matches ? (
+                      <>
+                        : balance <Money value={b.tallied ?? "0"} /> matches Finanzguru on {date(b.date ?? "")}.
+                      </>
+                    ) : (
+                      <>
+                        : Tallied has <Money value={b.tallied ?? "0"} />, Finanzguru <Money value={b.finanzguru ?? "0"} /> on {date(b.date ?? "")}.
+                      </>
+                    )}
+                  </T>
+                </View>
+              ))}
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 20, alignSelf: "stretch" }}>
+              <Button title="Another file" icon={FileUp} flex onPress={reset} />
+              <Button title="Review" variant="primary" flex onPress={() => router.push({ pathname: "/transactions", params: { q: "is:uncategorized" } })} />
+            </View>
+          </Card>
+        ) : !detect ? (
+          <Pressable
+            onPress={choose}
+            disabled={detectM.isPending}
+            style={({ pressed }) => ({
+              borderWidth: 2,
+              borderStyle: "dashed",
+              borderColor: pressed ? c.accent : c.border,
+              backgroundColor: pressed ? c.accentSoft : c.surface,
+              borderRadius: 24,
+              paddingVertical: 48,
+              paddingHorizontal: 20,
+              alignItems: "center",
+            })}
+          >
+            {detectM.isPending ? <ActivityIndicator color={c.accent} size="large" /> : <Upload size={40} color={c.accent} />}
+            <T v="heading" style={{ marginTop: 14 }}>
+              {detectM.isPending ? "Reading…" : "Choose a statement"}
+            </T>
+            <T v="small" tone="muted" style={{ marginTop: 4 }}>
+              CSV, XLSX, XML, ZIP or MT940 · up to 25 MB
+            </T>
+            <ErrorNote error={detectM.error} />
+          </Pressable>
+        ) : (
+          <View style={{ gap: 16 }}>
+            <Card style={{ padding: 14, flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <FileSpreadsheet size={28} color={c.accent} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <T weight="medium" numberOfLines={1}>
+                  {detect.filename}
+                </T>
+                <T v="caption" tone="muted">
+                  {FORMAT_LABEL[detect.format]} · {shown?.count ?? 0} transactions
+                  {detect.first_date ? ` · ${date(detect.first_date)} – ${date(detect.last_date ?? "")}` : ""}
+                </T>
+                {detect.profile_id ? (
+                  <View style={{ marginTop: 4, flexDirection: "row" }}>
+                    <Badge tone="accent">saved mapping applied</Badge>
+                  </View>
+                ) : null}
+              </View>
+              <Button title="Other" size="sm" variant="ghost" icon={ArrowLeft} onPress={reset} />
+            </Card>
+
+            <Card style={{ padding: 16 }}>
+              {fg ? (
+                <>
+                  <T v="small" tone="muted" style={{ marginBottom: 12 }}>
+                    This file has {detect.accounts?.length} account{detect.accounts?.length === 1 ? "" : "s"}. Choose where each one goes; Finanzguru's categories, tags and notes come along.
+                  </T>
+                  {detect.accounts?.map((a) => (
+                    <Field key={a.key} label={a.name} hint={`${a.count} transactions · ${date(a.first_date)} – ${date(a.last_date)}${a.iban_last4 ? ` · IBAN ending ${a.iban_last4}` : ""}`}>
+                      <Select
+                        value={fgMap[a.key] ?? "new"}
+                        options={[{ value: "new", label: `+ New account “${a.name}”` }, ...own.map((o) => ({ value: String(o.id), label: o.name })), { value: "skip", label: "Don't import" }]}
+                        onChange={(v) => v && setFgMap({ ...fgMap, [a.key]: v })}
+                        title={a.name}
+                      />
+                    </Field>
+                  ))}
+                  {detect.split_parts_skipped ? (
+                    <T v="caption" tone="faint">
+                      {detect.split_parts_skipped} split parts are left out: their original booking is imported instead.
+                    </T>
+                  ) : null}
+                </>
+              ) : (
+                <Field label="Into account" hint={detect.iban_last4 ? `Statement is for an account ending ${detect.iban_last4}.` : undefined}>
+                  <Select value={accountId} options={accountOptions} onChange={(v) => (v === "new" ? setNewAccount(true) : setAccountId(v))} placeholder="Choose…" title="Into account" />
+                </Field>
+              )}
+              {detect.format === "csv" && (
+                <Field label="Remember this mapping as" hint="Next time a file with these columns is detected automatically.">
+                  <Input value={profile} onChangeText={setProfile} placeholder="e.g. My bank CSV" />
+                </Field>
+              )}
+              <ErrorNote error={run.error} />
+              <Button
+                title={`Import ${fg ? fgCount : (shown?.count ?? 0)} transactions`}
+                variant="primary"
+                size="lg"
+                disabled={fg ? !fgCount : !accountId || !shown?.count}
+                loading={run.isPending}
+                onPress={() => run.mutate()}
+              />
+              <T v="caption" tone="faint" style={{ marginTop: 10 }}>
+                Duplicates are skipped, transfers between your accounts are matched, and your rules run on everything new.
+              </T>
+            </Card>
+
+            {detect.format === "csv" && config && detect.header && (
+              <Card>
+                <CardHeader title="Columns" subtitle="We guessed these. Fix anything that looks off; the preview updates live." />
+                <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+                  {MAPPABLE.map(([key, label]) => (
+                    <Field key={key} label={label}>
+                      <Select
+                        value={config.columns[key] !== undefined ? String(config.columns[key]) : null}
+                        options={[{ value: "", label: "—" }, ...(detect.header ?? []).map((h, i) => ({ value: String(i), label: h || `Column ${i + 1}` }))]}
+                        onChange={(v) => {
+                          const cols = { ...config.columns };
+                          if (!v) delete cols[key];
+                          else cols[key] = Number(v);
+                          setConfig({ ...config, columns: cols });
+                        }}
+                        placeholder="—"
+                        title={label}
+                      />
+                    </Field>
+                  ))}
+                  <View style={{ flexDirection: "row", gap: 12 }}>
+                    <Field label="Decimals" style={{ flex: 1 }}>
+                      <Select
+                        value={config.decimal}
+                        options={[
+                          { value: ",", label: "1.234,56" },
+                          { value: ".", label: "1,234.56" },
+                        ]}
+                        onChange={(v) => v && setConfig({ ...config, decimal: v })}
+                        title="Decimal separator"
+                      />
+                    </Field>
+                    <Field label="Date format" style={{ flex: 1 }}>
+                      <Select value={config.date_format} options={DATE_FORMATS.map((f) => ({ value: f, label: f.replaceAll("%", "") }))} onChange={(v) => v && setConfig({ ...config, date_format: v })} title="Date format" />
+                    </Field>
+                  </View>
+                </View>
+                <ToggleRow title="Amounts have the wrong sign" subtitle="Spending shows as positive" value={config.invert_amount} onValueChange={(invert_amount) => setConfig({ ...config, invert_amount })} />
+              </Card>
+            )}
+
+            <Card>
+              <CardHeader title="Preview" subtitle={shown?.errors?.length ? `${shown.errors.length} rows can't be read` : "First rows as Tallied will see them"} />
+              {shown?.preview.slice(0, PREVIEW_ROWS).map((p, i) => (
+                <View key={i}>
+                  {i > 0 && <Divider inset={16} />}
+                  <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingVertical: 10, gap: 12 }}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <T weight="medium" numberOfLines={1}>
+                        {p.counterparty ?? "–"}
+                      </T>
+                      <T v="caption" tone="muted" numberOfLines={1}>
+                        {date(p.date)} · {p.description}
+                      </T>
+                    </View>
+                    <View style={{ alignItems: "flex-end" }}>
+                      <Money value={p.amount} currency={p.currency} signed colored />
+                      {p.pending && (
+                        <T v="caption" tone="warn">
+                          pending
+                        </T>
+                      )}
+                    </View>
+                  </View>
+                </View>
+              ))}
+              <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
+                {(shown?.count ?? 0) > PREVIEW_ROWS && (
+                  <T v="caption" tone="faint">
+                    The first {PREVIEW_ROWS} of {shown?.count} rows.
+                  </T>
+                )}
+                {shown?.errors?.length ? (
+                  <T v="caption" tone="neg">
+                    {shown.errors.slice(0, 3).join(" · ")}
+                  </T>
+                ) : null}
+              </View>
+            </Card>
+          </View>
+        )}
+        <ImportHistory />
+        <NewAccount open={newAccount} onClose={() => setNewAccount(false)} onCreated={(a) => setAccountId(String(a.id))} />
+      </Screen>
+    </>
+  );
+}
+
+function ImportHistory() {
+  const { c } = useTheme();
+  const batches = useQuery({ queryKey: ["transactions", "imports"], queryFn: () => get<Batch[]>("/imports", { limit: 500 }) });
+  const refresh = useLedgerRefresh();
+  const toast = useToast();
+  const [showUndone, setShowUndone] = useState(false);
+  const undo = useMutation({
+    mutationFn: async (ids: number[]) => {
+      for (const id of ids) await del(`/imports/${id}`);
+    },
+    onSuccess: () => {
+      refresh();
+      toast("Import undone");
+    },
+    onError: () => refresh(),
+  });
+  const groups = groupBatches(batches.data ?? []);
+  if (!groups.length) return null;
+  const active = groups.filter((g) => g.active.length);
+  const undone = groups.filter((g) => !g.active.length);
+  return (
+    <Card style={{ marginTop: 16 }}>
+      <CardHeader
+        title="Imports"
+      />
+      {!active.length && (
+        <T v="small" tone="muted" style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+          No active imports.
+        </T>
+      )}
+      {(showUndone ? groups : active).map((g, i) => (
+        <View key={g.key} style={!g.active.length ? { opacity: 0.5 } : undefined}>
+          {i > 0 && <Divider inset={16} />}
+          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 10, gap: 10 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T numberOfLines={1}>{g.filename}</T>
+              <T v="caption" tone="muted">
+                {timeAgo(g.started_at)} · {g.importer}
+                {g.ids.length > 1 ? ` · ${g.ids.length} accounts` : ""} · {g.created} new, {g.duplicates} known
+              </T>
+            </View>
+            {g.active.length ? (
+              <Button
+                title="Undo"
+                size="sm"
+                variant="ghost"
+                icon={Undo2}
+                loading={undo.isPending && undo.variables?.[0] === g.active[0]}
+                onPress={async () => {
+                  if (await confirm("Undo this import?", "Its transactions are deleted.", "Undo")) undo.mutate(g.active);
+                }}
+              />
+            ) : (
+              <Badge>undone</Badge>
+            )}
+          </View>
+        </View>
+      ))}
+      {undone.length > 0 && (
+        <Pressable onPress={() => setShowUndone(!showUndone)} style={{ paddingHorizontal: 16, paddingVertical: 12, backgroundColor: alpha(c.surface2, 0.5) }}>
+          <T v="caption" tone="muted">
+            {showUndone ? "Hide undone imports" : `Show ${undone.length} undone`}
+          </T>
+        </Pressable>
+      )}
+    </Card>
+  );
+}

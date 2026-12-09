@@ -102,7 +102,8 @@ Log in as `demo` / `demo-password`.
 - [Operator guide](docs/deploy.md): NixOS, Docker, settings, HTTPS, backups
 - [Bank sync with FinTS](docs/fints.md): product registration, connecting a bank, TANs
 - [AI assistants (MCP)](docs/mcp.md): scopes, tools, client set-up
-- [Android](docs/android.md): install as an app, notifications, plans
+- [Android](docs/android.md): install as an app, notifications
+- [App for Android and iOS](docs/mobile.md): install with Obtainium, releases, iOS options
 - [Design and architecture](docs/PLAN.md), [decisions and status](docs/NOTES.md)
 - REST API: interactive docs at `/api/docs` on your instance
 

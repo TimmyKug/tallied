@@ -1,0 +1,75 @@
+// TanStack Query client and hooks for the shared data most screens need.
+
+import { focusManager, QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AppState, Platform } from "react-native";
+import { del, get, patch, post } from "./api";
+import type { Account, BudgetStatus, Category, Dashboard, EventItem, Goal, Group, Meta, Subscription, Tag, User } from "./types";
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      retry: (n, e) => n < 2 && ![401, 403, 404].includes((e as { status?: number }).status ?? 0),
+    },
+  },
+});
+
+// Refetch stale data when the app comes back to the foreground.
+if (Platform.OS !== "web") {
+  AppState.addEventListener("change", (s) => focusManager.setFocused(s === "active"));
+}
+
+export const useMeta = () => useQuery({ queryKey: ["meta"], queryFn: () => get<Meta>("/meta"), staleTime: Infinity });
+export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => get<User>("/auth/me") });
+export const useAccounts = () => useQuery({ queryKey: ["accounts"], queryFn: () => get<Account[]>("/accounts") });
+export const useCategories = () =>
+  useQuery({ queryKey: ["categories"], queryFn: () => get<Category[]>("/categories"), staleTime: 300_000 });
+export const useTags = () => useQuery({ queryKey: ["tags"], queryFn: () => get<Tag[]>("/tags") });
+export const useDashboard = () => useQuery({ queryKey: ["dashboard"], queryFn: () => get<Dashboard>("/insights/dashboard") });
+export const useBudgets = () => useQuery({ queryKey: ["budgets"], queryFn: () => get<BudgetStatus[]>("/budgets") });
+export const useGoals = () => useQuery({ queryKey: ["goals"], queryFn: () => get<Goal[]>("/piggy-banks") });
+export const useSubscriptions = () => useQuery({ queryKey: ["subscriptions"], queryFn: () => get<Subscription[]>("/subscriptions") });
+export const useEvents = () =>
+  useQuery({ queryKey: ["events"], queryFn: () => get<EventItem[]>("/events", { limit: 50 }), refetchInterval: 60_000 });
+
+/** Invalidate everything that depends on transactions after a change. */
+export function useLedgerRefresh() {
+  const qc = useQueryClient();
+  return () => {
+    for (const k of ["transactions", "transaction", "dashboard", "accounts", "account", "budgets", "insights", "subscriptions", "events", "tags", "goals"])
+      qc.invalidateQueries({ queryKey: [k] });
+  };
+}
+
+export function useUpdateSplit() {
+  const refresh = useLedgerRefresh();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: number } & Record<string, unknown>) => patch<Group>(`/transactions/${id}`, body),
+    onSuccess: refresh,
+  });
+}
+
+export function useDeleteSplit() {
+  const refresh = useLedgerRefresh();
+  return useMutation({ mutationFn: (id: number) => del(`/transactions/${id}`), onSuccess: refresh });
+}
+
+export function useMarkEventsRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ids?: number[]) => post("/events/read", ids ?? null),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["events"] }),
+  });
+}
+
+/** Category helpers: full names ("Parent / Child") and lookups. */
+export function categoryIndex(cats: Category[] | undefined) {
+  const byId = new Map((cats ?? []).map((c) => [c.id, c]));
+  const fullName = (c: Category) => {
+    const p = c.parent_id ? byId.get(c.parent_id) : undefined;
+    return p ? `${p.name} / ${c.name}` : c.name;
+  };
+  const top = (c: Category | undefined): Category | undefined => (c?.parent_id ? top(byId.get(c.parent_id)) : c);
+  const sorted = [...(cats ?? [])].sort((a, b) => fullName(a).localeCompare(fullName(b)));
+  return { byId, fullName, top, sorted };
+}

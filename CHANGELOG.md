@@ -73,6 +73,15 @@ First version.
 - Notifications via ntfy or signed webhooks, including a monthly recap and a "charged
   twice?" alert for matching recent payments to the same payee.
 
+**App for Android and iOS**
+- Native app (`mobile/`): overview, transactions with search, bulk edit and splits,
+  accounts and depots, budgets and savings goals, subscriptions with cancellation letters,
+  reports with money flow and forecast, rules, statement import, FinTS bank sync with TAN
+  and app approval, notifications inbox, search, and all settings. Light and dark theme,
+  optional fingerprint/face lock; it keeps only an API token, never your password.
+- Signed APKs as GitHub Releases (`android-v*` tags), installable and updatable with
+  Obtainium; see `docs/mobile.md`.
+
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it
   (payee name, dates around the booking), searchable. Only in your own session; API tokens

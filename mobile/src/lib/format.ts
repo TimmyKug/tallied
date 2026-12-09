@@ -1,0 +1,181 @@
+// Formatting helpers (pure: no React Native imports, so `node --test` can run them).
+// Money arrives as decimal strings; we only convert to number for display.
+
+export const uiLocale = "en-GB";
+const deviceLocale = (() => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().locale || "en";
+  } catch {
+    return "en";
+  }
+})();
+let numberLocale = deviceLocale;
+
+/** "de" / "en", or null for the phone's region. */
+export function setNumberLocale(l: string | null) {
+  numberLocale = l || deviceLocale;
+  moneyFmt.clear();
+}
+export const getNumberLocale = () => numberLocale;
+
+const moneyFmt = new Map<string, Intl.NumberFormat>();
+function fmt(currency: string, compact: boolean) {
+  const key = `${currency}:${compact}`;
+  let f = moneyFmt.get(key);
+  if (!f) {
+    try {
+      f = new Intl.NumberFormat(numberLocale, {
+        style: "currency",
+        currency,
+        ...(compact
+          ? { notation: "compact", maximumFractionDigits: 1 }
+          : { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+      });
+    } catch {
+      f = new Intl.NumberFormat("en", { style: "currency", currency: "EUR" });
+    }
+    moneyFmt.set(key, f);
+  }
+  return f;
+}
+
+export function money(
+  value: string | number | null | undefined,
+  currency = "EUR",
+  opts: { compact?: boolean; sign?: boolean } = {},
+): string {
+  if (value === null || value === undefined || value === "") return "–";
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return "–";
+  const s = fmt(currency || "EUR", !!opts.compact).format(n);
+  return opts.sign && n > 0 ? `+${s}` : s;
+}
+
+/** A typed amount as a plain decimal string ("1.500,00", "1,500.00", "1500" → "1500.00"-ish).
+ *  With both separators the last one is the decimal point; a lone comma is decimal; dots in
+ *  groups of three ("1.500") are thousands. Unparseable input is returned as typed so the
+ *  server reports it. */
+export function parseAmount(input: string): string {
+  let s = input.trim().replace(/[\s €]/g, "");
+  if (!s) return s;
+  const lastComma = s.lastIndexOf(",");
+  const lastDot = s.lastIndexOf(".");
+  if (lastComma >= 0 && lastDot >= 0) {
+    const dec = lastComma > lastDot ? "," : ".";
+    s = s.split(dec === "," ? "." : ",").join("").replace(dec, ".");
+  } else if (lastComma >= 0) {
+    s = /^-?\d{1,3}(,\d{3})+$/.test(s) && !numberLocale.startsWith("de") ? s.replaceAll(",", "") : s.replace(",", ".");
+  } else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) {
+    s = s.replaceAll(".", "");
+  }
+  return /^-?\d+(\.\d+)?$/.test(s) ? s : input;
+}
+
+/** Decimal string → text for an input field, in the user's number format ("12.5" → "12,50"). */
+export function amountInput(v: string | number | null | undefined): string {
+  if (v === null || v === undefined || v === "") return "";
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v);
+  return n.toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
+}
+
+export const count = (n: number) => n.toLocaleString(numberLocale);
+
+export const toNum = (v: string | number | null | undefined) => (v == null ? 0 : Number(v));
+
+const asDate = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
+
+export function date(iso: string | null | undefined, style: "short" | "long" | "day" | "month" = "short") {
+  if (!iso) return "–";
+  const d = asDate(iso);
+  if (style === "day") return d.toLocaleDateString(uiLocale, { weekday: "long", day: "numeric", month: "long" });
+  if (style === "long") return d.toLocaleDateString(uiLocale, { day: "numeric", month: "long", year: "numeric" });
+  if (style === "month") return d.toLocaleDateString(uiLocale, { month: "long", year: "numeric" });
+  return d.toLocaleDateString(uiLocale, { day: "numeric", month: "short" });
+}
+
+export function monthLabel(iso: string, long = false) {
+  return new Date(`${iso.slice(0, 7)}-15T12:00:00`).toLocaleDateString(uiLocale, {
+    month: long ? "long" : "short",
+    ...(long ? { year: "numeric" } : {}),
+  });
+}
+
+function rtf() {
+  return new Intl.RelativeTimeFormat(uiLocale, { numeric: "auto" });
+}
+
+export function relDays(iso: string): string {
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  const d = new Date(`${iso}T12:00:00`);
+  const days = Math.round((d.getTime() - today.getTime()) / 86400000);
+  if (Math.abs(days) < 14) return rtf().format(days, "day");
+  if (Math.abs(days) < 60) return rtf().format(Math.round(days / 7), "week");
+  return rtf().format(Math.round(days / 30), "month");
+}
+
+export function timeAgo(iso: string): string {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return rtf().format(-Math.round(s), "second");
+  if (s < 3600) return rtf().format(-Math.round(s / 60), "minute");
+  if (s < 86400) return rtf().format(-Math.round(s / 3600), "hour");
+  return rtf().format(-Math.round(s / 86400), "day");
+}
+
+/** Today as YYYY-MM-DD in local time. */
+export function todayIso(d = new Date()) {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+export function monthsAgoIso(n: number) {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() - n);
+  return todayIso(d);
+}
+
+export function isOwn(t: string) {
+  return t === "asset" || t === "liability" || t === "cash";
+}
+
+/** Signed amount from the user's perspective: money out of own accounts is negative. */
+export function signedAmount(s: { type: string; amount: string; source: { type: string } }) {
+  const n = Number(s.amount);
+  if (s.type === "transfer") return n;
+  return isOwn(s.source.type) ? -n : n;
+}
+
+export function counterparty(s: { type: string; source: { name: string; type: string }; destination: { name: string } }) {
+  if (s.type === "transfer") return `${s.source.name} → ${s.destination.name}`;
+  return isOwn(s.source.type) ? s.destination.name : s.source.name;
+}
+
+/** The user's own account of a split (the other side of the counterparty). */
+export function ownAccount(s: { type: string; source: { name: string; type: string }; destination: { name: string } }) {
+  return isOwn(s.source.type) ? s.source.name : s.destination.name;
+}
+
+export function initials(name: string) {
+  return (
+    name
+      .replace(/[^\p{L}\p{N} ]/gu, "")
+      .split(" ")
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase())
+      .join("") || "?"
+  );
+}
+
+/** "https://x.example/" or "x.example:8000" → "https://x.example" / "http://x.example:8000" guess. */
+export function normaliseServer(input: string): string {
+  let s = input.trim().replace(/\/+$/, "");
+  if (!s) return s;
+  if (!/^https?:\/\//i.test(s)) {
+    const local = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|[^.]+$|.*\.local(:|$))/i.test(s);
+    s = `${local ? "http" : "https"}://${s}`;
+  }
+  return s.replace(/\/api$/i, "");
+}
