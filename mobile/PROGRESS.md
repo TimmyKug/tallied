@@ -27,17 +27,17 @@ unchecked item. Remove this file (or mark DONE) when the app has reached parity.
 ## Checklist
 
 - [x] Scaffold Expo app, dependencies
-- [ ] Foundation: theme tokens, fonts, API client (token auth), query client, formatting
-- [ ] Server setup + login (+ first-user sign-up), biometric lock, logout
-- [ ] UI kit: Card, Button, Input, Sheet/Modal, Badge, Progress, Money, Skeleton, Empty, ErrorNote, CategoryDot, Segmented, Toast
-- [ ] Charts: balance area, cash-flow bars, category donut, sankey-ish flow, budget progress
-- [ ] Overview (dashboard): net worth + chart, uncategorised banner, month cards, cash flow, categories, budgets, upcoming, accounts, latest
-- [ ] Transactions: infinite list, search with filters (is:uncategorized etc.), bulk select (category/tags/reviewed), CSV export
-- [ ] Transaction sheet: details, edit category/tags/notes/payee/date/amount, splits, similar ("file the others too"), rule from transaction, documents (Paperless), delete
-- [ ] New transaction (withdrawal/deposit/transfer)
-- [ ] Accounts list (grouped, net worth), create/edit/delete/merge/reset, account detail with balance history + transactions, holdings
-- [ ] Budgets: list with progress, create/edit/delete
-- [ ] Savings goals
+- [x] Foundation: theme tokens, fonts, API client (token auth), query client, formatting
+- [x] Server setup + login (+ first-user sign-up), biometric lock, logout
+- [x] UI kit: Card, Button, Input, Sheet/Modal, Badge, Progress, Money, Skeleton, Empty, ErrorNote, CategoryDot, Segmented, Toast
+- [x] Charts: balance area, cash-flow bars, category donut, sankey-ish flow, budget progress
+- [x] Overview (dashboard): net worth + chart, uncategorised banner, month cards, cash flow, categories, budgets, upcoming, accounts, latest
+- [x] Transactions: infinite list, search with filters (is:uncategorized etc.), bulk select (category/tags/reviewed), CSV export
+- [x] Transaction sheet: details, edit category/tags/notes/payee/date/amount, splits, similar ("file the others too"), rule from transaction, documents (Paperless), delete
+- [x] New transaction (withdrawal/deposit/transfer)
+- [x] Accounts list (grouped, net worth), create/edit/delete/merge/reset, account detail with balance history + transactions, holdings
+- [x] Budgets: list with progress, create/edit/delete
+- [x] Savings goals
 - [ ] Subscriptions: list by status, detect, confirm/dismiss/cancel/edit, cancellation letter, upcoming
 - [ ] Reports: cash flow, categories, payees, net worth, forecast, money flow
 - [ ] Rules: list, create/edit (triggers/actions), apply, from transaction
