@@ -2,12 +2,12 @@
 // created at sign-in; see auth.tsx.
 
 export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public detail?: unknown,
-  ) {
+  status: number;
+  detail?: unknown;
+  constructor(status: number, message: string, detail?: unknown) {
     super(message);
+    this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -26,14 +26,13 @@ export const apiToken = () => config.token;
 
 export function qs(params?: Params): string {
   if (!params) return "";
-  const sp = new URLSearchParams();
+  // Encoded by hand: React Native's URLSearchParams doesn't implement every method.
+  const parts: string[] = [];
   for (const [k, v] of Object.entries(params)) {
     if (v === undefined || v === null || v === "") continue;
-    if (Array.isArray(v)) v.forEach((x) => sp.append(k, String(x)));
-    else sp.set(k, String(v));
+    for (const x of Array.isArray(v) ? v : [v]) parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(x))}`);
   }
-  const s = sp.toString();
-  return s ? `?${s}` : "";
+  return parts.length ? `?${parts.join("&")}` : "";
 }
 
 export function errorMessage(detail: unknown, status: number): string {

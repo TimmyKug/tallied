@@ -101,8 +101,18 @@ export function monthLabel(iso: string, long = false) {
   });
 }
 
-function rtf() {
-  return new Intl.RelativeTimeFormat(uiLocale, { numeric: "auto" });
+type RelUnit = "second" | "minute" | "hour" | "day" | "week" | "month";
+
+/** "in 3 days", "yesterday", "2 hours ago"…, like Intl.RelativeTimeFormat("en", { numeric: "auto" }).
+ *  Written out because Hermes (the app's JavaScript engine on Android/iOS) has no RelativeTimeFormat. */
+export function relTime(n: number, unit: RelUnit): string {
+  if (n === 0) return unit === "second" ? "now" : unit === "day" ? "today" : `this ${unit}`;
+  if (unit === "day" && n === 1) return "tomorrow";
+  if (unit === "day" && n === -1) return "yesterday";
+  if ((unit === "week" || unit === "month") && Math.abs(n) === 1) return `${n > 0 ? "next" : "last"} ${unit}`;
+  const abs = Math.abs(n);
+  const label = `${abs} ${unit}${abs === 1 ? "" : "s"}`;
+  return n > 0 ? `in ${label}` : `${label} ago`;
 }
 
 export function relDays(iso: string): string {
@@ -110,17 +120,17 @@ export function relDays(iso: string): string {
   today.setHours(12, 0, 0, 0);
   const d = new Date(`${iso}T12:00:00`);
   const days = Math.round((d.getTime() - today.getTime()) / 86400000);
-  if (Math.abs(days) < 14) return rtf().format(days, "day");
-  if (Math.abs(days) < 60) return rtf().format(Math.round(days / 7), "week");
-  return rtf().format(Math.round(days / 30), "month");
+  if (Math.abs(days) < 14) return relTime(days, "day");
+  if (Math.abs(days) < 60) return relTime(Math.round(days / 7), "week");
+  return relTime(Math.round(days / 30), "month");
 }
 
 export function timeAgo(iso: string): string {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (s < 60) return rtf().format(-Math.round(s), "second");
-  if (s < 3600) return rtf().format(-Math.round(s / 60), "minute");
-  if (s < 86400) return rtf().format(-Math.round(s / 3600), "hour");
-  return rtf().format(-Math.round(s / 86400), "day");
+  if (s < 60) return relTime(-Math.round(s), "second");
+  if (s < 3600) return relTime(-Math.round(s / 60), "minute");
+  if (s < 86400) return relTime(-Math.round(s / 3600), "hour");
+  return relTime(-Math.round(s / 86400), "day");
 }
 
 /** Today as YYYY-MM-DD in local time. */

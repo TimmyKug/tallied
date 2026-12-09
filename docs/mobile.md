@@ -61,24 +61,30 @@ a debug key, and it checks the finished APK is not debug-signed.
 
 ### Each release
 
-```bash
-git tag android-v0.1.0
-```
+Releases happen on merge: a pull request that changes the version releases it once merged.
 
-```bash
-git push origin android-v0.1.0
-```
+1. Set the new version in `mobile/app.json` (`expo.version` and `expo.android.versionCode`)
+   and in `mobile/package.json`. `node scripts/check-version.mjs` (in `mobile/`) prints the
+   `versionCode` a version needs.
+2. Open the pull request. The **Mobile** workflow checks the version: both files agree, the
+   `versionCode` follows the formula, it is higher than on `main`, and the tag doesn't exist yet.
+3. Merge. **Release on merge** (`.github/workflows/release-on-merge.yml`) tags the merge
+   commit `android-v<version>` and calls **Android release**, which type-checks, lints and
+   tests the app, runs `expo prebuild` and Gradle `assembleRelease`, and publishes
+   `tallied-<version>.apk` with a `.sha256` file.
 
-Or run **Actions → Android release → Run workflow** with a version; that tags the current
-commit. The workflow (`.github/workflows/android-release.yml`) type-checks and tests the app,
-sets the version in `app.json`, runs `expo prebuild` and Gradle `assembleRelease`, and
-publishes the release `android-v<version>` with `tallied-<version>.apk`.
+- `X.Y.Z` is a release, `X.Y.Z-beta.N` a prerelease (Obtainium installs those only with
+  **Include prereleases** on). Betas use the same package and key, so they update the
+  installed app in place.
+- `versionCode = (X * 1,000,000 + Y * 1,000 + Z) * 100 + N`, with `N` the beta number
+  (1–98) or 99 for a release, so betas sort before their release (0.2.0-beta.1 → 200001,
+  0.2.0 → 200099). Android only installs a higher `versionCode`, so versions only go up.
+  The rules live in `mobile/scripts/release-version.mjs`.
+- Pushing a tag such as `android-v0.2.0` by hand, or running **Actions → Android release**
+  with an existing tag, builds a release too, e.g. to retry a failed one.
 
-The Android `versionCode` comes from the version: `major * 1000000 + minor * 1000 + patch`
-(0.2.1 → 2001), so every new version installs as an update. Versions only go up.
-
-Pull requests that touch `mobile/` run `.github/workflows/mobile.yml`: type-check, lint,
-unit tests and an unsigned release APK (as a build artifact, to catch native breakage).
+Every pull request that touches `mobile/` also builds an unsigned release APK (as a build
+artifact) to catch native breakage.
 
 ## iOS
 
