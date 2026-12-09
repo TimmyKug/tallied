@@ -35,3 +35,6 @@ export default function TabsLayout() {
     </Tabs>
   );
 }
+
+// A screen that throws shows a recovery screen instead of crashing the app.
+export { Crash as ErrorBoundary } from "@/components/Crash";

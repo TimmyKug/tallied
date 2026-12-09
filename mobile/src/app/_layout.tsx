@@ -99,3 +99,6 @@ export default function RootLayout() {
     </GestureHandlerRootView>
   );
 }
+
+// A screen that throws shows a recovery screen instead of crashing the app.
+export { Crash as ErrorBoundary } from "@/components/Crash";

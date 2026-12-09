@@ -1,7 +1,7 @@
 // Unit tests for pure helpers: `node --test src/lib/*.test.ts` (Node 22.18+ runs TypeScript).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normaliseServer, parseAmount, todayIso } from "./format.ts";
+import { normaliseServer, parseAmount, relDays, relTime, timeAgo, todayIso } from "./format.ts";
 
 test("parseAmount understands German and English input", () => {
   const cases: [string, string][] = [
@@ -35,4 +35,26 @@ test("normaliseServer adds a scheme and strips /api", () => {
 
 test("todayIso is local YYYY-MM-DD", () => {
   assert.equal(todayIso(new Date(2026, 0, 5, 23, 59)), "2026-01-05");
+});
+
+test("relTime matches Intl.RelativeTimeFormat with numeric: auto", () => {
+  const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+  for (const unit of ["second", "minute", "hour", "day", "week", "month"] as const) {
+    for (const n of [-14, -2, -1, 0, 1, 2, 30]) {
+      const want = rtf.format(n, unit).replace("in 0 seconds", "now");
+      assert.equal(relTime(n, unit), want, `${n} ${unit}`);
+    }
+  }
+});
+
+test("format helpers don't need Intl.RelativeTimeFormat (missing in Hermes)", () => {
+  const saved = Intl.RelativeTimeFormat;
+  // @ts-expect-error simulate Hermes
+  delete Intl.RelativeTimeFormat;
+  try {
+    assert.equal(timeAgo(new Date(Date.now() - 3 * 3600_000).toISOString()), "3 hours ago");
+    assert.match(relDays("2020-01-01"), /months ago$/);
+  } finally {
+    Intl.RelativeTimeFormat = saved;
+  }
 });

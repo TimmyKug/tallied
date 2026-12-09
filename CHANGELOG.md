@@ -81,6 +81,9 @@ First version.
   optional fingerprint/face lock; it keeps only an API token, never your password.
 - Signed APKs as GitHub Releases (`android-v*` tags), installable and updatable with
   Obtainium; see `docs/mobile.md`.
+- App 0.1.1: fixes a crash on Android right after signing in (and on every start after
+  that); a screen that fails now shows a recovery screen (retry, restart, sign out) instead
+  of closing the app.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it
