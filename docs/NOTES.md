@@ -70,6 +70,12 @@ UI that is pleasant to use. Records *and* budgeting.
   secrets; tags `android-v*` keep app releases apart from server releases. versionCode =
   major·10⁶ + minor·10³ + patch. iOS needs an Apple account and is left to EAS/TestFlight,
   a Mac, or AltStore ([`mobile.md`](mobile.md)).
+- **App release builds without R8** (2026-12-09): Expo's template minifies Android release
+  builds, and Expo modules warn that this can break native types crossing to JavaScript, in
+  ways a debug build never shows. `mobile/plugins/no-minify.js` turns it off; the APK is a
+  few MB larger. The app's JavaScript runs on Hermes, which lacks some `Intl` APIs a browser
+  has (`RelativeTimeFormat` crashed 0.1.0 after sign-in), so `src/lib` avoids them and has
+  tests that simulate their absence.
 
 ## Open
 

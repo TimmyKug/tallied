@@ -50,7 +50,8 @@
           }
         }
       ],
-      "./plugins/release-signing"
+      "./plugins/release-signing",
+      "./plugins/no-minify"
     ],
     "experiments": {
       "typedRoutes": true,
