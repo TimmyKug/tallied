@@ -38,9 +38,9 @@ unchecked item. Remove this file (or mark DONE) when the app has reached parity.
 - [x] Accounts list (grouped, net worth), create/edit/delete/merge/reset, account detail with balance history + transactions, holdings
 - [x] Budgets: list with progress, create/edit/delete
 - [x] Savings goals
-- [ ] Subscriptions: list by status, detect, confirm/dismiss/cancel/edit, cancellation letter, upcoming
-- [ ] Reports: cash flow, categories, payees, net worth, forecast, money flow
-- [ ] Rules: list, create/edit (triggers/actions), apply, from transaction
+- [x] Subscriptions: list by status, detect, confirm/dismiss/cancel/edit, cancellation letter, upcoming
+- [x] Reports: cash flow, categories, payees, net worth, forecast, money flow
+- [x] Rules: list, create/edit (triggers/actions), apply, from transaction
 - [ ] Import: file picker, detect, preview, mapping, import, history (undo), profiles
 - [ ] Settings: profile, categories, tags, banks (FinTS connections, sync, TAN), notifications channels, API tokens, users (admin), activity/audit, jobs, export, danger zone
 - [ ] Notifications (events) inbox with unread badge, deep links
