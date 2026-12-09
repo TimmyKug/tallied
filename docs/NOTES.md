@@ -67,9 +67,13 @@ UI that is pleasant to use. Records *and* budgeting.
   lock fields like the web app's) in the Keystore/Keychain; bearer auth skips the CSRF check.
 - **App distribution: GitHub Releases + Obtainium** (2026-12-09): no Play Store account,
   works without Google services, updates are signed with one key held in repository
-  secrets; tags `android-v*` keep app releases apart from server releases. versionCode =
-  major·10⁶ + minor·10³ + patch. iOS needs an Apple account and is left to EAS/TestFlight,
-  a Mac, or AltStore ([`mobile.md`](mobile.md)).
+  secrets; tags `android-v*` keep app releases apart from server releases. iOS needs an
+  Apple account and is left to EAS/TestFlight, a Mac, or AltStore ([`mobile.md`](mobile.md)).
+- **App releases happen on merge** (2026-12-09, as in the owner's other Expo app): a merge
+  to main that changes `mobile/app.json`'s version is tagged and built by CI, after the pull
+  request's version check; no tags by hand. versionCode = (major·10⁶ + minor·10³ + patch)·100
+  + N, N = beta number or 99 for a release, so `-beta.N` prereleases sort first. (0.1.0 was
+  released under an earlier scheme with versionCode 1000; every new code is higher.)
 - **App release builds without R8** (2026-12-09): Expo's template minifies Android release
   builds, and Expo modules warn that this can break native types crossing to JavaScript, in
   ways a debug build never shows. `mobile/plugins/no-minify.js` turns it off; the APK is a

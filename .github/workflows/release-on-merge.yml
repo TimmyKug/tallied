@@ -1,0 +1,53 @@
+name: Release on merge
+
+# Cuts an app release when a merge to main changes the version in mobile/app.json. The tag
+# goes on the merged commit, and the build is called directly because tags pushed with
+# GITHUB_TOKEN don't start other workflows. The Mobile workflow checks the version on the
+# pull request first.
+
+on:
+  push:
+    branches: [main]
+    paths: ["mobile/app.json"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-on-merge
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Tag a new version
+        id: tag
+        run: |
+          node scripts/check-version.mjs
+          version="$(node -p 'require("./app.json").expo.version')"
+          tag="android-v$version"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "$tag already exists; nothing to release."
+            exit 0
+          fi
+          git tag "$tag" "$GITHUB_SHA"
+          git push origin "refs/tags/$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    uses: ./.github/workflows/android-release.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    secrets: inherit

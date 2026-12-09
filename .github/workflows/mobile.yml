@@ -22,6 +22,9 @@ jobs:
         working-directory: mobile
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The base branch and tags are needed to check a version change.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: mobile/package.json
@@ -34,6 +37,23 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      # A merge that changes the version releases it ("Release on merge"), so check it here.
+      - name: Check version
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            git show "origin/$BASE_REF:mobile/app.json" > "$RUNNER_TEMP/base-app.json"
+            node scripts/check-version.mjs "$RUNNER_TEMP/base-app.json"
+            version="$(node -p 'require("./app.json").expo.version')"
+            base="$(node -p "require('$RUNNER_TEMP/base-app.json').expo.version")"
+            if [ "$version" != "$base" ] && git rev-parse -q --verify "refs/tags/android-v$version" > /dev/null; then
+              echo "::error::android-v$version is already tagged; merging would release nothing. Use a new version."
+              exit 1
+            fi
+          else
+            node scripts/check-version.mjs
+          fi
 
   # An unsigned release APK, to catch native build breakage. Not installable as is.
   apk:
