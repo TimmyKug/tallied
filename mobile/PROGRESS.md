@@ -48,6 +48,6 @@ unchecked item. Remove this file (or mark DONE) when the app has reached parity.
 - [x] App icon, splash, adaptive icon
 - [x] Tests (unit), typecheck, lint
 - [x] Web build screenshots against demo backend; polish
-- [ ] Android: local APK build check
+- [x] Android: local APK build check (release APK builds; unsigned without secrets, signed with TALLIED_KEYSTORE)
 - [x] CI + release workflow, docs, NOTES, CHANGELOG
-- [ ] DONE
+- [x] DONE
