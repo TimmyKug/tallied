@@ -46,16 +46,17 @@ Android only installs updates signed with the same key, so create one key and ke
 keytool -genkeypair -v -keystore tallied-release.jks -alias tallied -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-Then add four repository secrets (GitHub → Settings → Secrets and variables → Actions):
+Then add three repository secrets and one variable (GitHub → Settings → Secrets and
+variables → Actions):
 
-| Secret | Value |
+| Secret or variable | Value |
 | --- | --- |
 | `ANDROID_KEYSTORE_BASE64` | the keystore, base64: `base64 -w0 tallied-release.jks` (macOS: `base64 -i tallied-release.jks`) |
 | `ANDROID_KEYSTORE_PASSWORD` | the keystore password |
-| `ANDROID_KEY_ALIAS` | `tallied` (the `-alias` above) |
-| `ANDROID_KEY_PASSWORD` | the key password (the same as the keystore password unless you chose another) |
+| `ANDROID_KEY_ALIAS` (a **variable**, not secret) | `tallied` (the `-alias` above) |
+| `ANDROID_KEY_PASSWORD` | the key password: the same as the keystore password for keystores made by current keytool (PKCS12) |
 
-The release workflow stops with an error if any of them is missing; it never falls back to
+The release workflow stops with an error if any of these is missing; it never falls back to
 a debug key, and it checks the finished APK is not debug-signed.
 
 ### Each release
