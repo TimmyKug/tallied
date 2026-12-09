@@ -59,6 +59,17 @@ UI that is pleasant to use. Records *and* budgeting.
   (`minimumReleaseAge`); the Nix build uses nixpkgs' Python packages, and CI runs the test
   suite against both those and `uv.lock`.
 - **Money is never a float**: `Decimal` / `NUMERIC(20,4)` / strings in JSON.
+- **Native app instead of a WebView wrapper** (2026-12-09): `mobile/`, Expo (React Native) +
+  TypeScript, one code base for Android and iOS, on the same API as the web app. Chosen over
+  a TWA/WebView shell for a phone-native feel (gestures, sheets, haptics, biometric lock)
+  and over Kotlin/Swift to keep one language with the web frontend. It signs in once with
+  the password and keeps only an API token (admin scope, so edits count as the user's and
+  lock fields like the web app's) in the Keystore/Keychain; bearer auth skips the CSRF check.
+- **App distribution: GitHub Releases + Obtainium** (2026-12-09): no Play Store account,
+  works without Google services, updates are signed with one key held in repository
+  secrets; tags `android-v*` keep app releases apart from server releases. versionCode =
+  major·10⁶ + minor·10³ + patch. iOS needs an Apple account and is left to EAS/TestFlight,
+  a Mac, or AltStore ([`mobile.md`](mobile.md)).
 
 ## Open
 
@@ -87,5 +98,8 @@ UI that is pleasant to use. Records *and* budgeting.
   (owner's session only), money flow by income subcategory, fix for a blank page after
   client-side navigation in current Chromium (window.scrollTo returns a Promise there), and
   a browser smoke test in CI (`e2e/smoke.cjs`). 96 backend tests.
-- Next: OFX import, passkeys, i18n (de),
-  Android wrapper (see [`android.md`](android.md)).
+- 2026-12-09: native app for Android and iOS in `mobile/` with full feature parity (all
+  pages, transaction editing, import, FinTS sync with TAN, settings), biometric lock, light
+  and dark theme; signed APK releases via `.github/workflows/android-release.yml` for
+  Obtainium, CI build of an unsigned APK on pull requests ([`mobile.md`](mobile.md)).
+- Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

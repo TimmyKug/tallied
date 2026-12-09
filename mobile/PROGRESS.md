@@ -49,5 +49,5 @@ unchecked item. Remove this file (or mark DONE) when the app has reached parity.
 - [ ] Tests (unit), typecheck, lint
 - [ ] Web build screenshots against demo backend; polish
 - [ ] Android: local APK build check
-- [ ] CI + release workflow, docs, NOTES, CHANGELOG
+- [x] CI + release workflow, docs, NOTES, CHANGELOG
 - [ ] DONE

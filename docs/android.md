@@ -11,16 +11,12 @@ Notifications go through [ntfy](https://ntfy.sh): install the ntfy app (on F-Dro
 it works without Google services), subscribe to your topic and add the same topic in
 **Settings → Notifications**. Tapping a notification opens the matching page in Tallied.
 
-## Planned: a native wrapper
+## The native app
 
-A small Android app is planned as a Trusted Web Activity / WebView shell around your own
-server, adding what a PWA cannot do well:
+There is a native app for Android (and iOS) in `mobile/`, with everything the web app does,
+biometric app lock and a design made for phones. Signed APKs are published as GitHub
+Releases and install and update through Obtainium. See [`mobile.md`](mobile.md) for
+installing, cutting releases and building for iOS.
 
-- **Share target**: share a CSV/camt/MT940 export or a receipt from another app straight
-  into the Tallied importer.
-- **Quick-add tile** and home-screen widget (balance, safe-to-spend until payday).
-- **Biometric unlock** before showing the app.
-- Server address chosen on first start; no data on the phone besides the session.
-
-It will live in `android/` and be built by CI as a signed APK attached to releases, so it
-can be installed with Obtainium or added to an F-Droid repository.
+Still planned for the app: a share target (send a statement export or receipt from another
+app into the importer), a quick-add tile and a home-screen widget.

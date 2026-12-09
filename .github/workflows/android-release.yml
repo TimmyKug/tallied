@@ -1,0 +1,132 @@
+name: Android release
+
+# Builds a signed APK and publishes it as a GitHub Release, for Obtainium (docs/mobile.md).
+# Push a tag such as android-v0.2.0, or run it by hand with a version.
+
+on:
+  push:
+    tags: ["android-v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, e.g. 0.2.0 (tags the current commit as android-v<version>)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Check signing secrets
+        working-directory: .
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=""
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Signing secrets missing::Add these repository secrets:$missing (see docs/mobile.md). Releases are never signed with a debug key."
+            exit 1
+          fi
+
+      - name: Work out the version
+        working-directory: .
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then v="${GITHUB_REF_NAME#android-v}"; else v="${INPUT_VERSION#v}"; fi
+          if ! [[ "$v" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::Version '$v' is not MAJOR.MINOR.PATCH"; exit 1
+          fi
+          major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
+          if [ "$minor" -gt 999 ] || [ "$patch" -gt 999 ]; then echo "::error::Minor and patch must be below 1000"; exit 1; fi
+          # versionCode grows with every version: 0.2.1 -> 2001, 1.0.0 -> 1000000.
+          code=$(( major * 1000000 + minor * 1000 + patch ))
+          if [ "$code" -lt 1 ]; then echo "::error::Version must be above 0.0.0"; exit 1; fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "Version $v, versionCode $code"
+
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: mobile/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+
+      - name: Set version in app.json
+        run: |
+          node -e '
+            const fs = require("fs");
+            const app = JSON.parse(fs.readFileSync("app.json", "utf8"));
+            app.expo.version = process.env.VERSION;
+            app.expo.android.versionCode = Number(process.env.VERSION_CODE);
+            fs.writeFileSync("app.json", JSON.stringify(app, null, 2) + "\n");
+          '
+
+      - run: pnpm exec expo prebuild --platform android --no-install --clean
+        env:
+          CI: "1"
+
+      - name: Build signed APK
+        working-directory: mobile/android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          TALLIED_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TALLIED_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TALLIED_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          export TALLIED_KEYSTORE="$RUNNER_TEMP/release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$TALLIED_KEYSTORE"
+          ./gradlew assembleRelease --no-daemon
+          rm -f "$TALLIED_KEYSTORE"
+
+      - name: Verify signature
+        working-directory: mobile/android/app/build/outputs/apk/release
+        run: |
+          apk=$(ls *.apk | head -1)
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          certs=$("$apksigner" verify --print-certs "$apk")
+          echo "$certs"
+          if echo "$certs" | grep -q "CN=Android Debug"; then echo "::error::APK is signed with a debug key"; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$apk" "$RUNNER_TEMP/out/tallied-$VERSION.apk"
+          (cd "$RUNNER_TEMP/out" && sha256sum "tallied-$VERSION.apk" > "tallied-$VERSION.apk.sha256")
+
+      - name: Publish release
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="android-v$VERSION"
+          notes="Tallied for Android $VERSION. Install with Obtainium or download the APK below; see docs/mobile.md."
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "$RUNNER_TEMP"/out/* --clobber
+          else
+            gh release create "$tag" "$RUNNER_TEMP"/out/* --target "$GITHUB_SHA" --title "Tallied for Android $VERSION" --notes "$notes"
+          fi
