@@ -521,6 +521,8 @@ export function inputStyle(c: Colors): TextStyle {
     fontSize: 15,
     fontFamily: fonts.sans,
     color: c.text,
+    // The web build (development only) would draw the browser's focus outline on top.
+    ...(Platform.OS === "web" ? { outlineWidth: 0 } : {}),
   };
 }
 
@@ -561,7 +563,7 @@ export function SearchInput({ value, onChangeText, placeholder = "Search…", au
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="search"
-        style={{ flex: 1, fontSize: 15, fontFamily: fonts.sans, color: c.text, paddingVertical: 10 }}
+        style={{ flex: 1, fontSize: 15, fontFamily: fonts.sans, color: c.text, paddingVertical: 10, ...(Platform.OS === "web" ? { outlineWidth: 0 } : {}) }}
       />
       {value ? (
         <Pressable onPress={() => onChangeText("")} hitSlop={10} accessibilityLabel="Clear search">
