@@ -41,7 +41,7 @@ unchecked item. Remove this file (or mark DONE) when the app has reached parity.
 - [x] Subscriptions: list by status, detect, confirm/dismiss/cancel/edit, cancellation letter, upcoming
 - [x] Reports: cash flow, categories, payees, net worth, forecast, money flow
 - [x] Rules: list, create/edit (triggers/actions), apply, from transaction
-- [ ] Import: file picker, detect, preview, mapping, import, history (undo), profiles
+- [x] Import: file picker, detect, preview, mapping, import, history (undo), profiles
 - [ ] Settings: profile, categories, tags, banks (FinTS connections, sync, TAN), notifications channels, API tokens, users (admin), activity/audit, jobs, export, danger zone
 - [ ] Notifications (events) inbox with unread badge, deep links
 - [ ] Search / command palette
