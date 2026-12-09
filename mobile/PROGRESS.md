@@ -45,7 +45,7 @@ unchecked item. Remove this file (or mark DONE) when the app has reached parity.
 - [x] Settings: profile, categories, tags, banks (FinTS connections, sync, TAN), notifications channels, API tokens, users (admin), activity/audit, jobs, export, danger zone
 - [x] Notifications (events) inbox with unread badge, deep links
 - [x] Search / command palette
-- [ ] App icon, splash, adaptive icon
+- [x] App icon, splash, adaptive icon
 - [ ] Tests (unit), typecheck, lint
 - [ ] Web build screenshots against demo backend; polish
 - [ ] Android: local APK build check
