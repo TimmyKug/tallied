@@ -2,7 +2,7 @@
 
 import { type ReactNode, useMemo, useState } from "react";
 import { type LayoutChangeEvent, type GestureResponderEvent, Text, View } from "react-native";
-import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText, TSpan } from "react-native-svg";
 import { arcPath, coverTicks, monotonePath, nearestIndex, niceTicks, paddedExtent, scale } from "@/lib/chart";
 import { date, money, monthLabel, toNum } from "@/lib/format";
 import { fonts, useTheme } from "@/lib/theme";
@@ -321,6 +321,105 @@ export function BarList({ rows, currency = "EUR", onPress }: { rows: { key: stri
           </View>
         </View>
       ))}
+    </View>
+  );
+}
+
+export type FlowData = { nodes: { name: string; color: string; kind: string }[]; links: { source: number; target: number; value: string }[] };
+
+/** Money flow: income sources → budget pool → categories (a three-column Sankey). */
+export function MoneyFlow({ data }: { data: FlowData }) {
+  const { c } = useTheme();
+  const [width, onLayout] = useWidth();
+  const pool = data.nodes.findIndex((n) => n.kind === "pool");
+  const ins = data.links.filter((l) => l.target === pool && toNum(l.value) > 0);
+  const outs = data.links.filter((l) => l.source === pool && toNum(l.value) > 0);
+  const rows = Math.max(ins.length, outs.length, 3);
+  const height = Math.max(220, rows * 34);
+  const geo = useMemo(() => {
+    if (!width || pool < 0) return null;
+    const nw = 10;
+    const pad = 8;
+    const x0 = 0;
+    const x1 = Math.round(width * 0.4);
+    const x2 = Math.round(width * 0.6);
+    const sumIn = ins.reduce((a, l) => a + toNum(l.value), 0);
+    const sumOut = outs.reduce((a, l) => a + toNum(l.value), 0);
+    const total = Math.max(sumIn, sumOut, 1);
+    const k = Math.min((height - pad * Math.max(ins.length - 1, 0)) / total, (height - pad * Math.max(outs.length - 1, 0)) / total);
+    const stack = (ls: typeof ins) => {
+      const used = ls.reduce((a, l) => a + toNum(l.value) * k, 0) + pad * Math.max(ls.length - 1, 0);
+      let y = (height - used) / 2;
+      return ls.map((l) => {
+        const h = Math.max(1.5, toNum(l.value) * k);
+        const r = { y, h };
+        y += h + pad;
+        return r;
+      });
+    };
+    const left = stack(ins);
+    const right = stack(outs);
+    const poolH = total * k;
+    const poolY = (height - poolH) / 2;
+    const ribbon = (xa: number, ya: number, xb: number, yb: number, h: number) => {
+      const mx = (xa + xb) / 2;
+      return `M${xa},${ya}C${mx},${ya} ${mx},${yb} ${xb},${yb}L${xb},${yb + h}C${mx},${yb + h} ${mx},${ya + h} ${xa},${ya + h}Z`;
+    };
+    let inOff = poolY + (poolH - sumIn * k) / 2;
+    const inRibbons = ins.map((l, i) => {
+      const h = left[i].h;
+      const d = ribbon(x0 + nw, left[i].y, x1, inOff, h);
+      inOff += h;
+      return d;
+    });
+    let outOff = poolY + (poolH - sumOut * k) / 2;
+    const outRibbons = outs.map((l, i) => {
+      const h = right[i].h;
+      const d = ribbon(x1 + nw, outOff, x2, right[i].y, h);
+      outOff += h;
+      return d;
+    });
+    return { nw, x0, x1, x2, left, right, poolY, poolH, inRibbons, outRibbons };
+  }, [width, pool, ins, outs, height]);
+
+  const node = (i: number) => data.nodes[i];
+  return (
+    <View style={{ height }} onLayout={onLayout}>
+      {geo && (
+        <Svg width={width} height={height}>
+          {ins.map((l, i) => (
+            <Path key={`ri${i}`} d={geo.inRibbons[i]} fill={node(l.source).color ?? c.faint} opacity={0.25} />
+          ))}
+          {outs.map((l, i) => (
+            <Path key={`ro${i}`} d={geo.outRibbons[i]} fill={node(l.target).color ?? c.faint} opacity={0.25} />
+          ))}
+          {ins.map((l, i) => (
+            <G key={`ni${i}`}>
+              <Rect x={geo.x0} y={geo.left[i].y} width={geo.nw} height={geo.left[i].h} rx={3} fill={node(l.source).color ?? c.accent} />
+              {geo.left[i].h > 9 && (
+                <SvgText x={geo.x0 + geo.nw + 6} y={geo.left[i].y + geo.left[i].h / 2 + 4} fontSize={11} fill={c.text} fontFamily={fonts.medium}>
+                  {node(l.source).name.slice(0, 16)}
+                  <TSpan fill={c.muted} fontFamily={fonts.sans}>
+                    {` ${money(l.value, "EUR", { compact: true })}`}
+                  </TSpan>
+                </SvgText>
+              )}
+            </G>
+          ))}
+          <Rect x={geo.x1} y={geo.poolY} width={geo.nw} height={geo.poolH} rx={3} fill={node(pool).color ?? c.accent} />
+          {outs.map((l, i) => (
+            <G key={`no${i}`}>
+              <Rect x={geo.x2} y={geo.right[i].y} width={geo.nw} height={geo.right[i].h} rx={3} fill={node(l.target).color ?? c.faint} />
+              <SvgText x={geo.x2 + geo.nw + 6} y={geo.right[i].y + geo.right[i].h / 2 + 4} fontSize={11} fill={c.text} fontFamily={fonts.medium}>
+                {node(l.target).name.slice(0, 14)}
+                <TSpan fill={c.muted} fontFamily={fonts.sans}>
+                  {` ${money(l.value, "EUR", { compact: true })}`}
+                </TSpan>
+              </SvgText>
+            </G>
+          ))}
+        </Svg>
+      )}
     </View>
   );
 }
