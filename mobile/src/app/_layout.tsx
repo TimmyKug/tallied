@@ -1,18 +1,84 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { InstrumentSerif_400Regular } from "@expo-google-fonts/instrument-serif";
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from "@expo-google-fonts/inter";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { useFonts } from "expo-font";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavThemeProvider } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
+import * as SystemUI from "expo-system-ui";
+import { useEffect } from "react";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { ToastProvider } from "@/components/toast";
+import { AuthProvider, useAuth } from "@/lib/auth";
+import { queryClient } from "@/lib/queries";
+import { fonts, ThemeProvider, useTheme } from "@/lib/theme";
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
-SplashScreen.preventAutoHideAsync();
-
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+function Navigator() {
+  const { status } = useAuth();
+  const { c, dark } = useTheme();
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(c.bg).catch(() => {});
+  }, [c.bg]);
+  useEffect(() => {
+    if (status !== "loading") SplashScreen.hideAsync().catch(() => {});
+  }, [status]);
+  if (status === "loading") return null;
+  const base = dark ? DarkTheme : DefaultTheme;
+  const navTheme = {
+    ...base,
+    colors: { ...base.colors, primary: c.accent, background: c.bg, card: c.bg, text: c.text, border: c.border, notification: c.accent },
+  };
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <NavThemeProvider value={navTheme}>
+      <StatusBar style={dark ? "light" : "dark"} />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: c.bg },
+          headerShadowVisible: false,
+          headerTintColor: c.text,
+          headerTitleStyle: { fontFamily: fonts.semibold, fontSize: 17 },
+          headerBackButtonDisplayMode: "minimal",
+          contentStyle: { backgroundColor: c.bg },
+          animation: "slide_from_right",
+        }}
+      >
+        <Stack.Protected guard={status === "signedOut"}>
+          <Stack.Screen name="sign-in" options={{ headerShown: false, animation: "fade" }} />
+        </Stack.Protected>
+        <Stack.Protected guard={status === "locked"}>
+          <Stack.Screen name="lock" options={{ headerShown: false, animation: "fade" }} />
+        </Stack.Protected>
+        <Stack.Protected guard={status === "signedIn"}>
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="tx/[id]" options={{ title: "", presentation: "card" }} />
+          <Stack.Screen name="tx/new" options={{ title: "New transaction", presentation: "modal", animation: "slide_from_bottom" }} />
+          <Stack.Screen name="search" options={{ title: "Search", animation: "fade" }} />
+          <Stack.Screen name="notifications" options={{ title: "Notifications" }} />
+        </Stack.Protected>
+      </Stack>
+    </NavThemeProvider>
+  );
+}
+
+export default function RootLayout() {
+  const [loaded] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, InstrumentSerif_400Regular });
+  if (!loaded) return null;
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <QueryClientProvider client={queryClient}>
+            <AuthProvider>
+              <ToastProvider>
+                <Navigator />
+              </ToastProvider>
+            </AuthProvider>
+          </QueryClientProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
