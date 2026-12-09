@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { PiggyBank, Plus, Target, Trash2 } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, View } from "react-native";
@@ -40,7 +40,13 @@ import type { Budget, BudgetStatus, Category, Goal } from "@/lib/types";
 export default function Budgets() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
-  const [tab, setTab] = useState<"budgets" | "goals">("budgets");
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [tab, setTab] = useState<"budgets" | "goals">(params.tab === "goals" ? "goals" : "budgets");
+  const [seenParam, setSeenParam] = useState(params.tab);
+  if (params.tab !== seenParam) {
+    setSeenParam(params.tab);
+    if (params.tab === "goals" || params.tab === "budgets") setTab(params.tab);
+  }
   const budgets = useBudgets();
   const goals = useGoals();
   const [pulling, setPulling] = useState(false);

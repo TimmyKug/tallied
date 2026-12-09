@@ -65,6 +65,15 @@ function Navigator() {
           <Stack.Screen name="rules/index" options={{ title: "" }} />
           <Stack.Screen name="rules/edit" options={{ title: "Rule", presentation: "modal", animation: "slide_from_bottom" }} />
           <Stack.Screen name="import" options={{ title: "" }} />
+          <Stack.Screen name="settings/index" options={{ title: "" }} />
+          <Stack.Screen name="settings/profile" options={{ title: "" }} />
+          <Stack.Screen name="settings/banks" options={{ title: "" }} />
+          <Stack.Screen name="settings/categories" options={{ title: "" }} />
+          <Stack.Screen name="settings/notifications" options={{ title: "" }} />
+          <Stack.Screen name="settings/tokens" options={{ title: "" }} />
+          <Stack.Screen name="settings/activity" options={{ title: "" }} />
+          <Stack.Screen name="settings/users" options={{ title: "" }} />
+          <Stack.Screen name="settings/danger" options={{ title: "" }} />
         </Stack.Protected>
       </Stack>
     </NavThemeProvider>

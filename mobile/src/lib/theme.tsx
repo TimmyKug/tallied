@@ -2,6 +2,7 @@
 
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useColorScheme } from "react-native";
+import { setNumberLocale } from "./format";
 import { getPref, setPref } from "./storage";
 
 export const light = {
@@ -65,14 +66,21 @@ export function alpha(color: string, a: number) {
 
 export type ThemePref = "system" | "light" | "dark";
 
-type ThemeCtx = { c: Colors; dark: boolean; pref: ThemePref; setPref: (p: ThemePref) => void };
-const Ctx = createContext<ThemeCtx>({ c: light, dark: false, pref: "system", setPref: () => {} });
+type ThemeCtx = { c: Colors; dark: boolean; pref: ThemePref; setPref: (p: ThemePref) => void; numbers: string; setNumbers: (n: string) => void };
+const Ctx = createContext<ThemeCtx>({ c: light, dark: false, pref: "system", setPref: () => {}, numbers: "", setNumbers: () => {} });
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const system = useColorScheme();
   const [pref, setP] = useState<ThemePref>("system");
+  const [numbers, setN] = useState("");
   useEffect(() => {
     getPref("theme").then((v) => v && setP(v as ThemePref));
+    getPref("numbers").then((v) => {
+      if (v) {
+        setNumberLocale(v);
+        setN(v);
+      }
+    });
   }, []);
   const isDark = pref === "system" ? system === "dark" : pref === "dark";
   const value = useMemo(
@@ -84,8 +92,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         setP(p);
         setPref("theme", p);
       },
+      /** Number format: "" follows the phone, or a locale such as "de-DE". */
+      numbers,
+      setNumbers: (n: string) => {
+        setNumberLocale(n || null);
+        setN(n);
+        setPref("numbers", n);
+      },
     }),
-    [isDark, pref],
+    [isDark, pref, numbers],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

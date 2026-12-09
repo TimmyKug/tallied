@@ -42,9 +42,9 @@ unchecked item. Remove this file (or mark DONE) when the app has reached parity.
 - [x] Reports: cash flow, categories, payees, net worth, forecast, money flow
 - [x] Rules: list, create/edit (triggers/actions), apply, from transaction
 - [x] Import: file picker, detect, preview, mapping, import, history (undo), profiles
-- [ ] Settings: profile, categories, tags, banks (FinTS connections, sync, TAN), notifications channels, API tokens, users (admin), activity/audit, jobs, export, danger zone
-- [ ] Notifications (events) inbox with unread badge, deep links
-- [ ] Search / command palette
+- [x] Settings: profile, categories, tags, banks (FinTS connections, sync, TAN), notifications channels, API tokens, users (admin), activity/audit, jobs, export, danger zone
+- [x] Notifications (events) inbox with unread badge, deep links
+- [x] Search / command palette
 - [ ] App icon, splash, adaptive icon
 - [ ] Tests (unit), typecheck, lint
 - [ ] Web build screenshots against demo backend; polish

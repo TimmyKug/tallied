@@ -548,7 +548,7 @@ export function Input({ style, multiline, ...rest }: TextInputProps) {
   );
 }
 
-export function SearchInput({ value, onChangeText, placeholder = "Search…", autoFocus }: { value: string; onChangeText: (s: string) => void; placeholder?: string; autoFocus?: boolean }) {
+export function SearchInput({ value, onChangeText, placeholder = "Search…", autoFocus, onSubmitEditing }: { value: string; onChangeText: (s: string) => void; placeholder?: string; autoFocus?: boolean; onSubmitEditing?: () => void }) {
   const { c } = useTheme();
   return (
     <View style={[inputStyle(c), { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12 }]}>
@@ -563,6 +563,7 @@ export function SearchInput({ value, onChangeText, placeholder = "Search…", au
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="search"
+        onSubmitEditing={onSubmitEditing}
         style={{ flex: 1, fontSize: 15, fontFamily: fonts.sans, color: c.text, paddingVertical: 10, ...(Platform.OS === "web" ? { outlineWidth: 0 } : {}) }}
       />
       {value ? (
