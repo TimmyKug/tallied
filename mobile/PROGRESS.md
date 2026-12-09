@@ -46,8 +46,8 @@ unchecked item. Remove this file (or mark DONE) when the app has reached parity.
 - [x] Notifications (events) inbox with unread badge, deep links
 - [x] Search / command palette
 - [x] App icon, splash, adaptive icon
-- [ ] Tests (unit), typecheck, lint
-- [ ] Web build screenshots against demo backend; polish
+- [x] Tests (unit), typecheck, lint
+- [x] Web build screenshots against demo backend; polish
 - [ ] Android: local APK build check
 - [x] CI + release workflow, docs, NOTES, CHANGELOG
 - [ ] DONE
