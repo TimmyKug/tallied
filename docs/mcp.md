@@ -16,7 +16,10 @@ money and help with the tedious parts: categorising, tagging, writing rules.
   | `write:annotations` | categories, tags, notes, payee names, budgets on transactions |
   | `write:rules` | create and change rules |
   | `write:subscriptions` | confirm, dismiss or cancel detected subscriptions |
-  | `write:transactions` | create, edit and delete transactions |
+  | `write:budgets` | create, change and delete budgets and savings goals |
+  | `write:transactions` | create, edit and delete transactions, accounts and imports (implies every `write:` scope) |
+  | `sync:banks` | start a bank sync (no logins, PINs or TANs; if the bank wants a TAN, you get a notification) |
+  | `as:owner` | the token's edits count as yours: they lock fields like your edits in the app. Grants nothing else. For a service that applies changes you approved one by one; never give it to an assistant directly |
   | `admin` | everything, including tokens and bank connections |
 
   Give an assistant `read,write:annotations` (and `write:rules`, `write:subscriptions` if

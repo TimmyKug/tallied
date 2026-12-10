@@ -848,12 +848,22 @@ def tan_media(
 def sync_now(
     cid: int,
     body: SyncIn | None = None,
-    caller: Caller = Depends(require_session_or_admin),
+    caller: Caller = Depends(require("sync:banks")),
     db: Session = Depends(get_db),
 ):
-    """Sync now. Returns the result, or a TAN challenge to answer at ``…/tan``."""
+    """Sync now. Returns the result, or a TAN challenge to answer at ``…/tan``.
+
+    A token with ``sync:banks`` syncs like the nightly worker: no TAN dialog; if the bank wants
+    one, the owner gets the usual notification and the answer says ``tan_required``."""
     c = _conn(db, caller, cid)
     sync = _fints()
+    if not caller.is_user:
+        result = _fints_call(db, sync.sync_connection, db, c.id, interactive=False)
+        db.commit()
+        if result is None:
+            db.refresh(c)
+            return {"status": c.status, "connection_id": c.id, "message": c.status_message}
+        return result.as_dict()
     if c.status == "tan_required":
         c.status = "ok" if c.last_success_at else "new"
     result = _fints_call(

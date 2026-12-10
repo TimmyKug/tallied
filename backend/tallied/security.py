@@ -19,7 +19,13 @@ SCOPES = {
     "write:annotations": "Set categories, tags, notes, payee names and budgets on transactions",
     "write:rules": "Create and edit rules",
     "write:subscriptions": "Confirm, edit and dismiss subscriptions",
+    "write:budgets": "Create, edit and delete budgets and savings goals",
     "write:transactions": "Create, edit and delete transactions (full ledger access)",
+    "sync:banks": "Start a bank sync (no access to bank logins, PINs or TANs)",
+    "as:owner": (
+        "Edits count as the owner's own and lock fields like edits in the app (for a service"
+        " that applies changes the owner approved; grants nothing by itself)"
+    ),
     "admin": "Everything, including bank connections and settings",
 }
 

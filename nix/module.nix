@@ -307,7 +307,9 @@ in
             "write:annotations"
             "write:rules"
             "write:subscriptions"
+            "write:budgets"
             "write:transactions"
+            "sync:banks"
           ]
         );
         default = [

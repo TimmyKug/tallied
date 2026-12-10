@@ -27,6 +27,11 @@ First version.
 - "Start over" (Settings → Profile) deletes all your finance data (accounts, transactions,
   imports, budgets, subscriptions, rules, tags, bank connections; categories back to the
   defaults) after you type your username; login, tokens and notification settings stay.
+- API token scopes `write:budgets` (budgets and savings goals, before only with
+  `write:transactions`), `sync:banks` (start a bank sync like the nightly one: no logins,
+  PINs or TAN dialog) and `as:owner`: a token's edits count as the owner's own and lock
+  fields, for a service that applies changes the owner approved. It opens no owner-only
+  endpoint (tokens, users, bank connections, settings).
 - Logins are usernames (e.g. `timmy`); Tallied never sends email, so it doesn't ask for one.
   Existing logins keep working. `tallied rename-user OLD NEW` changes a username,
   `tallied make-admin USERNAME` makes an admin.

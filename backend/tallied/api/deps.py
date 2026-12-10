@@ -34,8 +34,15 @@ class Caller:
 
     @property
     def is_user(self) -> bool:
-        """True for the human (browser session or admin token): their edits lock fields."""
+        """True for the human (browser session or admin token): owner-only endpoints."""
         return self.is_session or "admin" in self.scopes
+
+    @property
+    def acts_as_owner(self) -> bool:
+        """Edits count as the owner's own (lock fields, train the classifier): the human, or a
+        token with ``as:owner`` (a service applying changes the owner approved). Unlike
+        ``is_user`` this opens no owner-only endpoint."""
+        return self.is_user or "as:owner" in self.scopes
 
 
 def _unauthorized() -> HTTPException:

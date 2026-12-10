@@ -538,8 +538,8 @@ def create_transaction(
             caller.user.id,
             [_spec(s) for s in body.splits],
             title=body.title,
-            created_by="user" if caller.is_user else caller.actor,
-            lock_fields=caller.is_user,
+            created_by="user" if caller.acts_as_owner else caller.actor,
+            lock_fields=caller.acts_as_owner,
         )
     except LedgerError as e:
         raise _422(e) from e
@@ -603,7 +603,7 @@ def _set_field(tx: Transaction, field: str, value: Any, caller: Caller) -> bool:
     """Set an annotation field honouring locks. Returns True if changed."""
     prov = dict(tx.provenance or {})
     lock = prov.get(field, {})
-    if lock.get("locked") and not caller.is_user:
+    if lock.get("locked") and not caller.acts_as_owner:
         raise HTTPException(409, f"{field} was set by the owner and is locked")
     current = [t.name for t in tx.tags] if field == "tags" else getattr(tx, field)
     if field == "tags":
@@ -613,7 +613,8 @@ def _set_field(tx: Transaction, field: str, value: Any, caller: Caller) -> bool:
         return False
     if field != "tags":
         setattr(tx, field, value)
-    prov[field] = {"by": "user" if caller.is_user else caller.actor, "locked": caller.is_user}
+    owner = caller.acts_as_owner
+    prov[field] = {"by": "user" if owner else caller.actor, "locked": owner}
     tx.provenance = prov
     return True
 
@@ -643,7 +644,7 @@ def update_transaction(
     )
     try:
         for f in data.get("unlock") or []:
-            if caller.is_user and f in (tx.provenance or {}):
+            if caller.acts_as_owner and f in (tx.provenance or {}):
                 prov = dict(tx.provenance)
                 prov[f] = {**prov[f], "locked": False}
                 tx.provenance = prov
@@ -705,7 +706,7 @@ def update_transaction(
         after=audit.jsonable({k: v for k, v in data.items() if k != "unlock"}),
     )
     db.commit()
-    if caller.is_user and data.get("category_id"):
+    if caller.acts_as_owner and data.get("category_id"):
         from tallied.automation.memory import remember_category
 
         remember_category(db, tx)

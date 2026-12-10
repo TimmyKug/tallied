@@ -69,7 +69,7 @@ def list_budgets(
 @router.post("/budgets", response_model=BudgetOut, status_code=201)
 def create_budget(
     body: BudgetIn,
-    caller: Caller = Depends(require("write:transactions")),
+    caller: Caller = Depends(require("write:budgets")),
     db: Session = Depends(get_db),
 ):
     b = Budget(user_id=caller.user.id, currency=caller.user.currency, **body.model_dump())
@@ -85,7 +85,7 @@ def create_budget(
 def update_budget(
     budget_id: int,
     body: BudgetIn,
-    caller: Caller = Depends(require("write:transactions")),
+    caller: Caller = Depends(require("write:budgets")),
     db: Session = Depends(get_db),
 ):
     b = _owned(db, Budget, budget_id, caller)
@@ -98,7 +98,7 @@ def update_budget(
 @router.delete("/budgets/{budget_id}", status_code=204)
 def delete_budget(
     budget_id: int,
-    caller: Caller = Depends(require("write:transactions")),
+    caller: Caller = Depends(require("write:budgets")),
     db: Session = Depends(get_db),
 ):
     db.delete(_owned(db, Budget, budget_id, caller))
@@ -219,7 +219,7 @@ def list_piggy_banks(caller: Caller = Depends(require("read")), db: Session = De
 @router.post("/piggy-banks", response_model=PiggyBankOut, status_code=201)
 def create_piggy_bank(
     body: PiggyBankIn,
-    caller: Caller = Depends(require("write:transactions")),
+    caller: Caller = Depends(require("write:budgets")),
     db: Session = Depends(get_db),
 ):
     p = PiggyBank(user_id=caller.user.id, **body.model_dump())
@@ -232,7 +232,7 @@ def create_piggy_bank(
 def update_piggy_bank(
     piggy_id: int,
     body: PiggyBankUpdate,
-    caller: Caller = Depends(require("write:transactions")),
+    caller: Caller = Depends(require("write:budgets")),
     db: Session = Depends(get_db),
 ):
     p = _owned(db, PiggyBank, piggy_id, caller)
@@ -245,7 +245,7 @@ def update_piggy_bank(
 @router.delete("/piggy-banks/{piggy_id}", status_code=204)
 def delete_piggy_bank(
     piggy_id: int,
-    caller: Caller = Depends(require("write:transactions")),
+    caller: Caller = Depends(require("write:budgets")),
     db: Session = Depends(get_db),
 ):
     db.delete(_owned(db, PiggyBank, piggy_id, caller))
@@ -276,7 +276,7 @@ def create_rule(
     _validate_rule(body)
     r = Rule(
         user_id=caller.user.id,
-        created_by="user" if caller.is_user else caller.actor,
+        created_by="user" if caller.acts_as_owner else caller.actor,
         **body.model_dump(),
     )
     db.add(r)
