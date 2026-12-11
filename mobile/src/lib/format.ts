@@ -88,10 +88,12 @@ const asDate = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00` :
 export function date(iso: string | null | undefined, style: "short" | "long" | "day" | "month" = "short") {
   if (!iso) return "–";
   const d = asDate(iso);
-  if (style === "day") return d.toLocaleDateString(uiLocale, { weekday: "long", day: "numeric", month: "long" });
+  // The year only when it isn't this one, so older bookings (imported history) say which year.
+  const year = d.getFullYear() !== new Date().getFullYear() ? ({ year: "numeric" } as const) : {};
+  if (style === "day") return d.toLocaleDateString(uiLocale, { weekday: "long", day: "numeric", month: "long", ...year });
   if (style === "long") return d.toLocaleDateString(uiLocale, { day: "numeric", month: "long", year: "numeric" });
   if (style === "month") return d.toLocaleDateString(uiLocale, { month: "long", year: "numeric" });
-  return d.toLocaleDateString(uiLocale, { day: "numeric", month: "short" });
+  return d.toLocaleDateString(uiLocale, { day: "numeric", month: "short", ...year });
 }
 
 export function monthLabel(iso: string, long = false) {

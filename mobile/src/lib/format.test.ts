@@ -1,7 +1,7 @@
 // Unit tests for pure helpers: `node --test src/lib/*.test.ts` (Node 22.18+ runs TypeScript).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normaliseServer, parseAmount, relDays, relTime, timeAgo, todayIso } from "./format.ts";
+import { date, normaliseServer, parseAmount, relDays, relTime, timeAgo, todayIso } from "./format.ts";
 
 test("parseAmount understands German and English input", () => {
   const cases: [string, string][] = [
@@ -56,5 +56,13 @@ test("format helpers don't need Intl.RelativeTimeFormat (missing in Hermes)", ()
     assert.match(relDays("2020-01-01"), /months ago$/);
   } finally {
     Intl.RelativeTimeFormat = saved;
+  }
+});
+
+test("dates say the year when it isn't this one", () => {
+  const thisYear = new Date().getFullYear();
+  for (const style of ["day", "short"] as const) {
+    assert.ok(date(`${thisYear - 1}-03-05`, style).includes(String(thisYear - 1)), style);
+    assert.ok(!date(`${thisYear}-03-05`, style).includes(String(thisYear)), style);
   }
 });
