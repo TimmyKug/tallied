@@ -1,5 +1,6 @@
 """Finanzguru exports: all linked accounts in one file. Synthetic data only."""
 
+import json
 from decimal import Decimal
 
 from sqlalchemy import func
@@ -651,3 +652,93 @@ def test_new_import_brings_tags_and_note(client, db):
     assert r["created"] == 1, r
     tx = db.scalar(select(Transaction))
     assert [t.name for t in tx.tags] == ["Holiday"] and tx.notes == "for mum"
+
+
+PAYPAL = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"  # Finanzguru-only accounts, no IBAN
+CASH = "12121212-3434-5656-7878-909090909090"
+
+
+def _fg_import(client, rows, keys):
+    data = "\n".join([HEADER, *rows]).encode()
+    mapping = json.dumps({k: "new" for k in keys})
+    r = client.post(
+        "/api/imports",
+        files={"file": ("export.csv", data)},
+        data={"format": "finanzguru", "accounts": mapping},
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _types(db):
+    from sqlalchemy import select
+
+    from tallied.db.models import Transaction
+
+    return sorted(
+        (str(t.amount), t.type.value, t.source.name, t.destination.name)
+        for t in db.scalars(select(Transaction))
+    )
+
+
+def _r(d, acct, name, amount, party, iban, transfer, bid):
+    return row(d, acct, name, amount, party, iban, "x", "Other", "Other", transfer, "Other", bid)
+
+
+def test_funding_iban_on_a_credit_never_pairs_with_another_account(client, db):
+    """A PayPal credit naming the bank's IBAN (how Finanzguru shows the funding source) and a
+    cash booking of the same amount on the same day are two bookings, not a transfer; and as
+    the bank's statement in the file has no such debit, none is invented on the bank."""
+    rows = [
+        _r("10/25/26", CASH, "Cash", "-41.75", "Market", "", "yes", "c1"),
+        _r("10/25/26", PAYPAL, "Paypal", "41.75", "Friend", GIRO, "yes", "p1"),
+        _r("10/20/26", GIRO, "Giro", "-5.00", "Bakery", "", "no", "g1"),
+        _r("10/30/26", GIRO, "Giro", "-6.00", "Bakery", "", "no", "g2"),
+    ]
+    r = _fg_import(client, rows, [CASH, PAYPAL, GIRO])
+    assert r["transfers_matched"] == 0 and r["transfers_unpaired"] == 2, r
+    kinds = _types(db)
+    assert ("41.7500", "transfer", "Cash", "Paypal") not in kinds, kinds
+    assert not any(k[1] == "transfer" for k in kinds), kinds
+    bal = {
+        a["name"]: Decimal(a["balance"])
+        for a in client.get("/api/accounts").json()
+        if a["balance"] is not None
+    }
+    assert bal["Giro"] == Decimal("-11.00")  # only its own two bookings
+    assert bal["Paypal"] == Decimal("41.75") and bal["Cash"] == Decimal("-41.75")
+
+
+def test_real_top_up_from_the_bank_still_pairs(client, db):
+    rows = [
+        _r("10/11/26", GIRO, "Giro", "-9.00", "PayPal Europe", "", "yes", "g1"),
+        _r("10/11/26", PAYPAL, "Paypal", "9.00", "Bank account", GIRO, "yes", "p1"),
+        _r("10/10/26", CASH, "Cash", "-9.00", "Kiosk", "", "yes", "c1"),
+    ]
+    r = _fg_import(client, rows, [CASH, PAYPAL, GIRO])
+    assert r["transfers_matched"] == 1, r
+    kinds = _types(db)
+    assert ("9.0000", "transfer", "Giro", "Paypal") in kinds, kinds
+    assert ("9.0000", "transfer", "Cash", "Paypal") not in kinds, kinds
+
+
+def test_equally_close_candidates_in_two_accounts_pair_with_neither(client, db):
+    rows = [
+        _r("10/11/26", CASH, "Cash", "-20.00", "Someone", "", "yes", "c1"),
+        _r("10/12/26", PAYPAL, "Paypal", "20.00", "Someone", "", "yes", "p1"),
+        _r("10/10/26", POT, "Savings pot", "20.00", "Someone", "", "yes", "s1"),
+    ]
+    r = _fg_import(client, rows, [CASH, PAYPAL, POT])
+    assert r["transfers_matched"] == 0 and r["transfers_unpaired"] == 3, r
+    assert not any(k[1] == "transfer" for k in _types(db))
+
+
+def test_own_iban_outside_the_files_dates_still_becomes_a_transfer(client, db):
+    """The other account's rows in the file start later: its older statement isn't here, so a
+    booking naming its IBAN is still a transfer (matched when that statement comes)."""
+    rows = [
+        _r("9/1/26", PAYPAL, "Paypal", "15.00", "Bank account", GIRO, "no", "p1"),
+        _r("10/20/26", GIRO, "Giro", "-5.00", "Bakery", "", "no", "g1"),
+    ]
+    _fg_import(client, rows, [PAYPAL, GIRO])
+    assert ("15.0000", "transfer", "Giro", "Paypal") in _types(db)

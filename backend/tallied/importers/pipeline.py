@@ -286,7 +286,7 @@ def import_entries(
                 other = db.get(Account, e.transfer_account_id)
                 if other is None or other.user_id != user_id:
                     other = None
-            if other is None:
+            if other is None and not e.transfer_blocked:
                 other = ledger.find_own_account_by_iban(db, user_id, cp_iban)
             if other is not None and other.id == account.id:
                 # Money out and back in on the same account (sub-accounts sharing an IBAN, or
@@ -321,7 +321,9 @@ def import_entries(
                 destination_id=(other.id if other else None) if out else account.id,
                 source_name=None if out else name,
                 destination_name=name if out else None,
-                counterparty_iban=cp_iban if other is None else None,
+                # A blocked transfer keeps its IBAN only for display (set below), so the
+                # ledger doesn't make it a transfer to that account after all.
+                counterparty_iban=cp_iban if other is None and not e.transfer_blocked else None,
                 counterparty_name=e.counterparty_name,
                 category_name=e.category_hint,
                 pending=e.pending,
@@ -343,6 +345,8 @@ def import_entries(
                         "category_id": {"by": f"import:{source}", "locked": False},
                     }
             raw.transaction_id = group.splits[0].id
+            if e.transfer_blocked and cp_iban:
+                group.splits[0].counterparty_iban = cp_iban
             new_txs.extend(group.splits)
             stats.created += 1
         except (ledger.LedgerError, IntegrityError) as err:

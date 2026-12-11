@@ -21,6 +21,10 @@ First version.
   bookings count once; the opening balance comes from Finanzguru's running balance, and
   the result shows whether Tallied's balance matches Finanzguru's. Transfers between the
   file's accounts become transfers (left out of income and spending) even without IBANs.
+  Both sides must agree: a row whose counterparty IBAN names another account never pairs
+  with a third account's booking, equally close candidates in two accounts pair with
+  neither, and a booking naming an account whose rows are in the same file, but that has
+  no matching booking there, stays an ordinary booking instead of inventing one.
   Re-imports and overlaps with the bank sync never
   create duplicates; every import can be undone. The import list shows every import that is
   still active (a multi-account file is one entry with one Undo), plus "Undo all".

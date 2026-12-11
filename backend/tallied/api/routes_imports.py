@@ -365,41 +365,75 @@ def _pair_fg_transfers(pairs: list[tuple[Any, Account]]) -> int:
     """Link both sides of transfers between accounts in the file, so they become transfers
     (left out of income/spending) even where Tallied knows no IBAN (Revolut, card accounts).
 
-    A row pairs with an opposite row of the same amount in another of the file's accounts
-    within 4 days when Finanzguru flags it as a transfer, or when its counterparty IBAN is
-    that account's. Returns how many flagged transfers found no other side."""
-    file_keys = {fg.key for fg, _acct in pairs}
+    A money-out row pairs with a money-in row of the same amount in another of the file's
+    accounts within 4 days when Finanzguru flags it as a transfer, or when its counterparty
+    IBAN is that account's. Neither row's counterparty IBAN may point at a different account
+    (a PayPal credit funded from the bank names the bank, so it never pairs with a cash
+    booking), and when equally close candidates sit in different accounts, nothing is paired
+    rather than guessing.
+
+    A row whose counterparty IBAN is another account of the file, on a day that account's
+    rows cover, but that found no other side there, stays an ordinary booking: the other
+    statement is right here and has no such booking, so none is invented.
+
+    Returns how many flagged or own-IBAN rows found no other side."""
+    iban_of = {acct.id: ledger.normalize_iban(acct.iban) or fg.iban for fg, acct in pairs}
+    by_iban = {i: aid for aid, i in iban_of.items() if i}
+    by_iban.update({fg.key: acct.id for fg, acct in pairs if fg.key not in by_iban})
+    covers = {
+        acct.id: (min(e.booking_date for e in fg.entries), max(e.booking_date for e in fg.entries))
+        for fg, acct in pairs
+        if fg.entries
+    }
+
+    def elsewhere(e: Any, other_id: int) -> bool:
+        """e's counterparty IBAN names some account other than `other_id`."""
+        cp = e.counterparty_iban
+        if not cp:
+            return False
+        if iban_of.get(other_id):
+            return cp != iban_of[other_id]
+        return cp in by_iban and by_iban[cp] != other_id
+
     rows = [
         (acct, e)
         for fg, acct in pairs
         for e in fg.entries
-        if e.extra.get("finanzguru_transfer")
-        or (e.counterparty_iban and e.counterparty_iban in file_keys)
+        if e.extra.get("finanzguru_transfer") or (e.counterparty_iban in by_iban)
     ]
     incoming = [(acct, e) for acct, e in rows if e.amount > 0]
     used: set[int] = set()
     for acct, e in sorted((r for r in rows if r[1].amount < 0), key=lambda r: r[1].booking_date):
-        best = None
+        cands = []
         for i, (acct2, e2) in enumerate(incoming):
             if i in used or acct2.id == acct.id or e2.amount != -e.amount:
                 continue
             days = abs((e2.booking_date - e.booking_date).days)
-            if days > 4:
+            if days > 4 or elsewhere(e, acct2.id) or elsewhere(e2, acct.id):
                 continue
-            # The IBAN, when present, must point at the other account.
-            if e.counterparty_iban and acct2.iban and e.counterparty_iban != acct2.iban:
-                continue
-            if best is None or days < best[0]:
-                best = (days, i)
-        if best is not None:
-            used.add(best[1])
-            acct2, e2 = incoming[best[1]]
-            e.transfer_account_id, e2.transfer_account_id = acct2.id, acct.id
-    return sum(
-        1
-        for _acct, e in rows
-        if e.transfer_account_id is None and e.extra.get("finanzguru_transfer")
-    )
+            cands.append((days, i, acct2.id))
+        if not cands:
+            continue
+        closest = min(c[0] for c in cands)
+        best = [c for c in cands if c[0] == closest]
+        if len({c[2] for c in best}) > 1:
+            continue  # as close in two different accounts: don't guess
+        used.add(best[0][1])
+        acct2, e2 = incoming[best[0][1]]
+        e.transfer_account_id, e2.transfer_account_id = acct2.id, acct.id
+
+    unpaired = 0
+    for acct, e in rows:
+        if e.transfer_account_id is not None:
+            continue
+        target = by_iban.get(e.counterparty_iban) if e.counterparty_iban else None
+        if target is not None and target != acct.id and target in covers:
+            first, last = covers[target]
+            if first <= e.booking_date <= last:
+                e.transfer_blocked = True
+        if e.transfer_blocked or e.extra.get("finanzguru_transfer"):
+            unpaired += 1
+    return unpaired
 
 
 def _import_finanzguru(

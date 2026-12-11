@@ -34,6 +34,9 @@ class Entry:
     # Your own account on the other side, when the importer knows it without an IBAN
     # (e.g. Finanzguru transfers between two accounts in the same file).
     transfer_account_id: int | None = None
+    # Not a transfer even though the counterparty IBAN is an own account: that account's
+    # statement is in the same import and has no matching booking (Finanzguru exports).
+    transfer_blocked: bool = False
     # Tags and a note the source already has (e.g. Finanzguru). Not part of the fingerprint:
     # re-importing the same file finds the booking and adds them to it.
     tags: list[str] = field(default_factory=list)
