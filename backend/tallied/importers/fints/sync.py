@@ -747,6 +747,18 @@ def sync_connection(
         return None
 
 
+def _follow_resumed_dialog(client: Any) -> None:
+    """Point a paged fetch that was waiting for approval at the resumed dialog.
+
+    python-fints remembers the dialog a paged fetch (statements, holdings) started on, and
+    fetches the next page (bank note 3040) on it. After a TAN, that dialog is the paused one
+    and ``resume_dialog`` has replaced it with a new object, so the next page failed with
+    "Cannot init() a paused dialog". Drop this once python-fints follows the standing dialog.
+    """
+    if getattr(client, "_touchdown_dialog", None) is not None:
+        client._touchdown_dialog = client._standing_dialog
+
+
 def submit_tan(
     db: Session, connection_id: int, token: str, tan: str = ""
 ) -> SyncResult | TanChallenge:
@@ -767,6 +779,7 @@ def submit_tan(
     client, runner = pending.client, pending.runner
     try:
         with client.resume_dialog(pending.dialog_data):
+            _follow_resumed_dialog(client)
             response = client.send_tan(pending.challenge, tan)
             if isinstance(response, NeedTANResponse):
                 # Decoupled approval not given yet: keep waiting in the same dialog.

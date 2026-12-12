@@ -212,6 +212,71 @@ def test_sync_with_decoupled_tan(client, fints_on, monkeypatch):
     )  # expired / used
 
 
+class _Dialog:
+    def __init__(self):
+        self.paused = False
+
+
+class PagedCamtBank(FakeBank):
+    """Statements need approval, and the bank has a second page (note 3040).
+
+    Like python-fints, the next page is fetched on the dialog the fetch started on.
+    """
+
+    def __init__(self):
+        super().__init__(approve_after=1)
+        self._standing_dialog = None
+        self._touchdown_dialog = None
+
+    def __enter__(self):
+        super().__enter__()
+        self._standing_dialog = _Dialog()
+
+    def __exit__(self, *exc):
+        super().__exit__(*exc)
+        self._standing_dialog = None
+
+    def get_transactions_xml(self, account, start, end):
+        self._touchdown_dialog = self._standing_dialog
+        return FakeTan()
+
+    def pause_dialog(self):
+        self._standing_dialog.paused = True
+        return super().pause_dialog()
+
+    @contextmanager
+    def resume_dialog(self, data):
+        self._standing_dialog = _Dialog()
+        with super().resume_dialog(data):
+            yield self
+        self._standing_dialog = None
+
+    def send_tan(self, challenge, tan):
+        if self._touchdown_dialog.paused:
+            raise RuntimeError("Cannot init() a paused dialog")
+        return [(DATA / "camt052.xml").read_bytes()], []
+
+
+def test_statement_pages_after_approval_use_the_resumed_dialog(client, fints_on, monkeypatch):
+    bank = PagedCamtBank()
+    monkeypatch.setattr(fsync, "make_client", lambda conn: bank)
+    conn = _connect(client)
+    r = client.post(f"/api/bank-connections/{conn['id']}/sync").json()
+    assert r["status"] == "tan_required"
+    r2 = client.post(f"/api/bank-connections/{conn['id']}/tan", json={"token": r["token"]})
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["accounts"][0]["imported"] == 4
+
+
+def test_python_fints_still_pages_on_the_remembered_dialog():
+    # The workaround in submit_tan relies on these internals; if they change, revisit it.
+    from fints.client import FinTS3Client
+
+    source = inspect.getsource(FinTS3Client._continue_fetch_with_touchdowns)
+    assert "self._touchdown_dialog" in source
+    assert "_standing_dialog" in inspect.getsource(FinTS3Client.resume_dialog)
+
+
 def test_unattended_sync_records_tan_required(client, fints_on, monkeypatch, db):
     bank = FakeBank(init_tan=True)
     monkeypatch.setattr(fsync, "make_client", lambda conn: bank)
