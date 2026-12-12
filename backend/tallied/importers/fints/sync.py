@@ -31,6 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import func, select
@@ -415,10 +416,13 @@ def _statement_entries(
         txs = runner.call(f"mt940:{iban}", client.get_transactions, sepa, start, end)
         return entries_from_transactions(txs or []), "fints-mt940"
     entries: list[Entry] = []
-    for doc in booked or []:
+    # python-fints lists one "pending" entry per response page, None when a page has none.
+    booked = [doc for doc in booked or [] if doc]
+    pending = [doc for doc in pending or [] if doc]
+    for doc in booked:
         for st in parse_camt(doc):
             entries.extend(st.entries)
-    for doc in pending or []:
+    for doc in pending:
         for st in parse_camt(doc):
             for e in st.entries:
                 e.pending = True
@@ -602,6 +606,16 @@ def _align_opening_balance(db: Session, acct: Account, bank_balance: Decimal) ->
     db.flush()
 
 
+def _where(e: Exception) -> str:
+    """Where our own error was raised (file and line), so a report from a phone is enough."""
+    tb = e.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    if tb is None:
+        return ""
+    return f" (at {Path(tb.tb_frame.f_code.co_filename).name}:{tb.tb_lineno})"
+
+
 def _explain(e: Exception, client: Any = None) -> str:
     """A message for the user. When the bank refused (9xxx), its reason leads and the
     library's own error (e.g. "Could not find system_id") only goes to the log. When it only
@@ -626,7 +640,7 @@ def _explain(e: Exception, client: Any = None) -> str:
         return f"The bank refused the request. It said: {reason}"[:500]
     if reason:
         # Only warnings and notes (3xxx): the bank didn't refuse, Tallied failed afterwards.
-        return f"Sync failed in Tallied: {text}. The bank's notes: {reason}"[:500]
+        return f"Sync failed in Tallied: {text}{_where(e)}. The bank's notes: {reason}"[:500]
     if "9800" in text or "dialog abgebrochen" in lowered:
         return f"The bank ended the dialog: {text}"[:500]
     return text[:500]

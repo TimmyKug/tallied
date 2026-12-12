@@ -268,6 +268,19 @@ def test_statement_pages_after_approval_use_the_resumed_dialog(client, fints_on,
     assert r2.json()["accounts"][0]["imported"] == 4
 
 
+def test_pages_without_pending_entries(client, fints_on, monkeypatch):
+    # python-fints adds None to the pending list for a page without pending entries.
+    class NoPending(FakeBank):
+        def get_transactions_xml(self, account, start, end):
+            return [(DATA / "camt052.xml").read_bytes()], [None, None]
+
+    monkeypatch.setattr(fsync, "make_client", lambda conn: NoPending())
+    conn = _connect(client)
+    r = client.post(f"/api/bank-connections/{conn['id']}/sync")
+    assert r.status_code == 200, r.text
+    assert r.json()["accounts"][0]["imported"] == 4
+
+
 def test_python_fints_still_pages_on_the_remembered_dialog():
     # The workaround in submit_tan relies on these internals; if they change, revisit it.
     from fints.client import FinTS3Client
@@ -557,3 +570,12 @@ def test_bank_notes_alone_dont_hide_our_own_error():
     text = fsync._explain(KeyError("946"), c)
     assert text.startswith("Sync failed in Tallied: '946'"), text
     assert "3040" in text and "refused" not in text
+
+
+def test_our_own_error_says_where_it_happened():
+    c = SimpleNamespace(tallied_bank_messages=[("3040", "Es liegen noch weitere Umsätze vor")])
+    try:
+        None[:2]  # type: ignore[index]
+    except TypeError as e:
+        text = fsync._explain(e, c)
+    assert "(at test_fints.py:" in text, text
