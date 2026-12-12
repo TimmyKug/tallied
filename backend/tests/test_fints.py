@@ -414,3 +414,84 @@ def test_remove_connection(client, fints_on):
     conn = _connect(client)
     assert client.delete(f"/api/bank-connections/{conn['id']}").status_code == 204
     assert client.get("/api/bank-connections").json() == []
+
+
+class _MechClient:
+    """Stand-in for python-fints' client: knows TAN methods only after fetching them."""
+
+    instances: list[_MechClient] = []
+
+    def __init__(self, *args, from_data=None, **kwargs):
+        self.known = {"946": object()} if from_data else {}
+        self.fetched = 0
+        self.selected = None
+        self.selected_tan_medium = None
+        _MechClient.instances.append(self)
+
+    def process_response_message(self, dialog, message, internal_send=True):
+        return None
+
+    def get_tan_mechanisms(self):
+        return self.known
+
+    def fetch_tan_mechanisms(self):
+        self.fetched += 1
+        self.known = {"946": object(), "942": object()}
+
+    def set_tan_mechanism(self, mechanism):
+        self.selected = mechanism
+
+
+def test_choosing_a_tan_method_keeps_the_banks_parameters(client, fints_on, db, monkeypatch):
+    """Choosing SecureGo (946) used to drop the saved client state, so the next step looked
+    the method up in an empty list and failed with KeyError '946'."""
+    import fints.client
+
+    from tallied.db.models import BankConnection
+
+    monkeypatch.setattr(fints.client, "FinTS3PinTanClient", _MechClient)
+    conn = _connect(client)
+    row = db.get(BankConnection, conn["id"])
+    row.client_state = fsync._box().encrypt(b"state")
+    db.commit()
+    r = client.patch(f"/api/bank-connections/{conn['id']}", json={"tan_mechanism": "946"})
+    assert r.status_code == 200, r.text
+    db.refresh(row)
+    assert row.client_state is not None
+    c = fsync.make_client(row)
+    assert c.selected == "946" and c.fetched == 0
+
+
+def test_tan_method_without_saved_state_fetches_the_banks_parameters_first(
+    client, fints_on, db, monkeypatch
+):
+    import fints.client
+
+    from tallied.db.models import BankConnection
+
+    monkeypatch.setattr(fints.client, "FinTS3PinTanClient", _MechClient)
+    conn = _connect(client)
+    row = db.get(BankConnection, conn["id"])
+    row.tan_mechanism, row.client_state = "946", None
+    db.commit()
+    c = fsync.make_client(row)
+    assert c.fetched == 1 and c.selected == "946"
+    row.tan_mechanism = "999999"  # not offered (any more)
+    with pytest.raises(fsync.FintsError, match="no longer offers"):
+        fsync.make_client(row)
+
+
+def test_bank_notes_alone_dont_hide_our_own_error():
+    """Only 3xxx (warnings, notes such as "approve in the app" or "more entries follow"):
+    the bank didn't refuse, so the error is ours and has to be shown."""
+    from types import SimpleNamespace
+
+    c = SimpleNamespace(
+        tallied_bank_messages=[
+            ("3956", "Starke Kundenauthentifizierung noch ausstehend."),
+            ("3040", "Es liegen noch weitere Umsätze vor"),
+        ]
+    )
+    text = fsync._explain(KeyError("946"), c)
+    assert text.startswith("Sync failed in Tallied: '946'"), text
+    assert "3040" in text and "refused" not in text

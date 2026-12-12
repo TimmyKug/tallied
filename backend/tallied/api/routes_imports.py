@@ -811,8 +811,10 @@ def update_connection(
         for _iban, aid in data["account_map"].items():
             if aid is not None:
                 _account(db, caller, aid)
-    if "tan_mechanism" in data or "login" in data or "customer_id" in data:
+    if "login" in data or "customer_id" in data:
         c.client_state = None  # re-negotiate with the bank
+    # A new TAN method keeps the state: it holds the bank's parameters and the methods this
+    # login may use, which python-fints needs to use the method (make_client selects it).
     for k, v in data.items():
         setattr(c, k, v)
     audit.record(

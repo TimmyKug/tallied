@@ -240,11 +240,28 @@ def make_client(conn: BankConnection) -> Any:
         from_data=state,
     )
     _record_bank_messages(client)
-    if conn.tan_mechanism and not state:
-        client.set_tan_mechanism(conn.tan_mechanism)
+    if conn.tan_mechanism:
+        _use_mechanism(client, conn.tan_mechanism)
     if conn.tan_medium:
         client.selected_tan_medium = conn.tan_medium
     return client
+
+
+def _use_mechanism(client: Any, mechanism: str) -> None:
+    """Select the user's TAN method. python-fints looks the method up in the bank's
+    parameters (BPD) and the methods the bank allows this login; a client without them (no
+    saved state yet) fails with a bare KeyError, so they're fetched first in that case."""
+    if mechanism not in client.get_tan_mechanisms():
+        try:
+            client.fetch_tan_mechanisms()
+        except Exception as e:
+            raise FintsError(_explain(e, client)) from e
+        if mechanism not in client.get_tan_mechanisms():
+            raise FintsError(
+                f"The bank no longer offers the chosen TAN method ({mechanism}). "
+                "Choose it again: Settings → Banks → the connection → TAN method."
+            )
+    client.set_tan_mechanism(mechanism)
 
 
 def _record_bank_messages(client: Any) -> None:
@@ -332,7 +349,7 @@ def list_tan_mechanisms(db: Session, conn: BankConnection) -> list[dict[str, Any
 
 def set_tan_mechanism(db: Session, conn: BankConnection, mechanism: str) -> None:
     client = make_client(conn)
-    client.set_tan_mechanism(mechanism)
+    _use_mechanism(client, mechanism)
     conn.tan_mechanism = mechanism
     _save_state(conn, client)
     db.flush()
@@ -586,8 +603,9 @@ def _align_opening_balance(db: Session, acct: Account, bank_balance: Decimal) ->
 
 
 def _explain(e: Exception, client: Any = None) -> str:
-    """A message for the user. When the bank gave a reason, that leads; the library's own
-    error (e.g. "Could not find system_id") only goes to the log."""
+    """A message for the user. When the bank refused (9xxx), its reason leads and the
+    library's own error (e.g. "Could not find system_id") only goes to the log. When it only
+    sent warnings and notes (3xxx), the failure was on our side, so that error is shown."""
     text = str(e) or type(e).__name__
     reason = _bank_reason(client) if client is not None else ""
     seen = f"{reason} {text}"
@@ -603,8 +621,12 @@ def _explain(e: Exception, client: Any = None) -> str:
         return "The bank refused the login or PIN." + (
             f" The bank said: {reason}" if reason else ""
         )
-    if reason:
+    codes = [code for code, _text in getattr(client, "tallied_bank_messages", None) or []]
+    if reason and any(code[:1] == "9" for code in codes):
         return f"The bank refused the request. It said: {reason}"[:500]
+    if reason:
+        # Only warnings and notes (3xxx): the bank didn't refuse, Tallied failed afterwards.
+        return f"Sync failed in Tallied: {text}. The bank's notes: {reason}"[:500]
     if "9800" in text or "dialog abgebrochen" in lowered:
         return f"The bank ended the dialog: {text}"[:500]
     return text[:500]
