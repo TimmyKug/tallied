@@ -65,6 +65,8 @@ First version.
 - Depot holdings: fetched over FinTS where the bank offers it (HKWPD), or entered by hand.
   Depots count at market value in balances and net worth, with gains on the purchase
   price and the value over time; the cash forecast leaves them out.
+- Dates in the transaction list and on a transaction show the year when it isn't the
+  current one, so imported history says which year it's from (web, and app 0.1.4).
 
 **Automation**
 - Rules with dry-run preview; payee memory; a small local classifier; built-in knowledge of
