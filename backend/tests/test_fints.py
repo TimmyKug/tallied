@@ -419,14 +419,11 @@ def test_remove_connection(client, fints_on):
 class _MechClient:
     """Stand-in for python-fints' client: knows TAN methods only after fetching them."""
 
-    instances: list[_MechClient] = []
-
     def __init__(self, *args, from_data=None, **kwargs):
         self.known = {"946": object()} if from_data else {}
         self.fetched = 0
         self.selected = None
         self.selected_tan_medium = None
-        _MechClient.instances.append(self)
 
     def process_response_message(self, dialog, message, internal_send=True):
         return None
