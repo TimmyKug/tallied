@@ -12,6 +12,12 @@ First version.
   subcategories, tags, notes; raw bank data kept next to your edits.
 - Bank sync over FinTS (German banks), read-only by construction, with app approval
   (decoupled TAN) and reminders before the 90-day approval runs out.
+- Trade Republic sync through pytr (optional `traderepublic` extra; unofficial API):
+  card payments, transfers, interest and dividends are bookings on a cash account; buys,
+  sells and savings plans are transfers to a depot account, so investing is never income
+  or spending; fees and taxes are separate expenses; depot positions at market value.
+  Login confirmed in the Trade Republic app, phone stays logged in; read-only allowlist
+  blocks orders, savings plans and payouts. See `docs/traderepublic.md`.
 - File imports: CSV and Excel with a mapping wizard (exports of Sparkasse, Volksbanks, DKB,
   ING, comdirect and N26 recognised as they are, including the file's own account),
   camt.052/053 (also zipped) and MT940. Finanzguru exports (Excel or CSV) are imported

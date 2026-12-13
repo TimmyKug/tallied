@@ -24,6 +24,8 @@ dependencies = [
 
 [project.optional-dependencies]
 mcp = ["mcp>=1.2"]
+# Trade Republic sync through pytr (an unofficial client): see docs/traderepublic.md.
+traderepublic = ["pytr>=0.4.10"]
 
 [project.scripts]
 tallied = "tallied.cli:main"

@@ -24,6 +24,13 @@ UI that is pleasant to use. Records *and* budgeting.
   push notification.
 - **Pluggable importers**: FinTS, CSV/statement import, later PSD2 aggregators for
   banks without FinTS and other countries.
+- **Trade Republic through pytr** (2026-12-13): no FinTS, no official API, so the
+  community client pytr (MIT) is used as an optional extra, behind its own read-only
+  allowlist (`importers/traderepublic/guard.py`): pytr itself can trade and pay out. v2
+  web login (confirmed in the app, no browser-made WAF token, phone stays logged in);
+  cookies kept encrypted in `broker_connections`. Trades are booked as transfers between
+  a cash and a depot account (fees and taxes apart) until trades get their own model.
+  Accepted risk: Trade Republic can break it at any time; the sync then fails visibly.
 - **Raw bank data is kept unchanged** (append-only), separate from the editable data, so
   imports can be replayed and nothing is lost.
 - **Assistant API**: an AI assistant may read everything and write categories, tags,
@@ -116,4 +123,7 @@ UI that is pleasant to use. Records *and* budgeting.
   pages, transaction editing, import, FinTS sync with TAN, settings), biometric lock, light
   and dark theme; signed APK releases via `.github/workflows/android-release.yml` for
   Obtainium, CI build of an unsigned APK on pull requests ([`mobile.md`](mobile.md)).
+- 2026-12-13: Trade Republic sync through pytr (optional extra): timeline into a cash
+  account, trades as transfers to a depot account, positions at market value; login
+  confirmed in the app; read-only allowlist. 167 backend tests.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

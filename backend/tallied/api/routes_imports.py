@@ -1,4 +1,5 @@
-"""File imports (CSV, camt, MT940), import history, CSV profiles and FinTS bank connections."""
+"""File imports (CSV, camt, MT940), import history, CSV profiles, FinTS bank connections and
+broker connections (Trade Republic)."""
 
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from tallied.db.models import (
     Account,
     AccountType,
     BankConnection,
+    BrokerConnection,
     ImportBatch,
     ImportProfile,
     RawRecord,
@@ -937,5 +939,271 @@ def cancel_tan(
 
     cancel_pending(c.id)
     if c.status == "tan_required":
+        c.status = "ok" if c.last_success_at else "new"
+    db.commit()
+
+
+# --- broker connections (Trade Republic) -----------------------------------------------------
+
+
+class BrokerConnectionIn(BaseModel):
+    name: str = Field("Trade Republic", min_length=1, max_length=200)
+    # International format, as Trade Republic's login wants it: +4915112345678.
+    phone: str = Field(pattern=r"^\+\d{7,15}$")
+    pin: str = Field(pattern=r"^\d{4}$")
+
+
+class BrokerConnectionUpdate(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=200)
+    phone: str | None = Field(None, pattern=r"^\+\d{7,15}$")
+    pin: str | None = Field(None, pattern=r"^\d{4}$")
+    enabled: bool | None = None
+    # "cash" / "depot" → account ID, or null to ignore that side.
+    account_map: dict[str, int | None] | None = None
+
+
+class LoginIn(BaseModel):
+    token: str
+    code: str = Field("", max_length=12)
+
+
+def _tr():
+    from tallied.importers.traderepublic import sync
+
+    if not sync.available():
+        raise HTTPException(
+            503,
+            "Trade Republic sync isn't installed on this server (the `traderepublic` extra) "
+            "or the server has no secret key; see docs/traderepublic.md",
+        )
+    return sync
+
+
+def _broker_out(c: BrokerConnection) -> dict[str, Any]:
+    phone = c.login or ""
+    return {
+        "id": c.id,
+        "kind": c.kind,
+        "name": c.name,
+        # Enough to recognise the number, not to read it off a screen share.
+        "phone_hint": f"{phone[:3]}…{phone[-3:]}" if len(phone) > 6 else phone,
+        "has_pin": bool(c.pin_encrypted),
+        "has_session": bool(c.session_state),
+        "status": c.status,
+        "status_message": c.status_message,
+        "last_sync_at": c.last_sync_at,
+        "last_success_at": c.last_success_at,
+        "account_map": c.account_map or {},
+        "enabled": c.enabled,
+    }
+
+
+def _broker(db: Session, caller: Caller, cid: int) -> BrokerConnection:
+    c = db.get(BrokerConnection, cid)
+    if not c or c.user_id != caller.user.id:
+        raise HTTPException(404, "broker connection not found")
+    return c
+
+
+def _tr_call(db: Session, fn, *args, **kwargs):
+    sync = _tr()
+    try:
+        out = fn(*args, **kwargs)
+    except sync.TradeRepublicError as e:
+        db.commit()  # keep the recorded status
+        raise HTTPException(502, str(e)) from e
+    db.commit()
+    return out
+
+
+@router.get("/broker-connections/available")
+def brokers_available(caller: Caller = Depends(require("read"))):
+    from tallied.importers.traderepublic import sync
+
+    return {"traderepublic": sync.available()}
+
+
+@router.get("/broker-connections")
+def list_brokers(caller: Caller = Depends(require("read")), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(BrokerConnection)
+        .where(BrokerConnection.user_id == caller.user.id)
+        .order_by(BrokerConnection.id)
+    ).all()
+    return [_broker_out(c) for c in rows]
+
+
+@router.post("/broker-connections", status_code=201)
+def create_broker(
+    body: BrokerConnectionIn,
+    caller: Caller = Depends(require_session_or_admin),
+    db: Session = Depends(get_db),
+):
+    """Store the login. Nothing is sent to Trade Republic until the first sync."""
+    sync = _tr()
+    same = db.scalar(
+        select(BrokerConnection).where(
+            BrokerConnection.user_id == caller.user.id,
+            BrokerConnection.kind == "traderepublic",
+            BrokerConnection.login == body.phone,
+        )
+    )
+    if same is not None:
+        sync.cancel_pending(same.id)
+        same.name = body.name
+        same.pin_encrypted = sync.encrypt_pin(body.pin)
+        same.session_state = None
+        if same.status == "error":
+            same.status, same.status_message = "new", None
+        db.commit()
+        return _broker_out(same)
+    c = BrokerConnection(
+        user_id=caller.user.id,
+        kind="traderepublic",
+        name=body.name,
+        login=body.phone,
+        pin_encrypted=sync.encrypt_pin(body.pin),
+        account_map={},
+    )
+    db.add(c)
+    db.flush()
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="create",
+        object_type="broker_connection",
+        object_id=c.id,
+        before=None,
+        after={"name": c.name, "kind": c.kind},
+    )
+    db.commit()
+    return _broker_out(c)
+
+
+@router.patch("/broker-connections/{cid}")
+def update_broker(
+    cid: int,
+    body: BrokerConnectionUpdate,
+    caller: Caller = Depends(require_session_or_admin),
+    db: Session = Depends(get_db),
+):
+    c = _broker(db, caller, cid)
+    data = body.model_dump(exclude_unset=True)
+    if data.get("pin") or data.get("phone"):
+        sync = _tr()
+        if data.get("pin"):
+            c.pin_encrypted = sync.encrypt_pin(data["pin"])
+        if data.get("phone"):
+            c.login = data["phone"]
+        c.session_state = None  # a new login starts a new session
+        if c.status == "error":
+            c.status, c.status_message = "new", None
+    data.pop("pin", None)
+    data.pop("phone", None)
+    if data.get("account_map") is not None:
+        for key, aid in data["account_map"].items():
+            if key not in ("cash", "depot"):
+                raise HTTPException(422, "account_map keys are 'cash' and 'depot'")
+            if aid is not None:
+                _account(db, caller, aid)
+    elif "account_map" in data:
+        data.pop("account_map")
+    for k, v in data.items():
+        setattr(c, k, v)
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="update",
+        object_type="broker_connection",
+        object_id=c.id,
+        before=None,
+        after=dict(data),
+    )
+    db.commit()
+    return _broker_out(c)
+
+
+@router.delete("/broker-connections/{cid}", status_code=204)
+def delete_broker(
+    cid: int, caller: Caller = Depends(require_session_or_admin), db: Session = Depends(get_db)
+):
+    c = _broker(db, caller, cid)
+    from tallied.importers.traderepublic.sync import cancel_pending
+
+    cancel_pending(c.id)
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="delete",
+        object_type="broker_connection",
+        object_id=c.id,
+        before={"name": c.name},
+        after=None,
+    )
+    db.delete(c)
+    db.commit()
+
+
+@router.post("/broker-connections/{cid}/sync")
+def sync_broker(
+    cid: int,
+    body: SyncIn | None = None,
+    caller: Caller = Depends(require("sync:banks")),
+    db: Session = Depends(get_db),
+):
+    """Sync now. Returns the result, or a login to confirm at ``…/login``.
+
+    A token with ``sync:banks`` syncs like the worker: if Trade Republic wants a new login,
+    the owner gets the usual notification and the answer says ``login_required``."""
+    c = _broker(db, caller, cid)
+    sync = _tr()
+    if not caller.is_user:
+        result = _tr_call(db, sync.sync_connection, db, c.id, interactive=False)
+        if result is None:
+            db.refresh(c)
+            return {"status": c.status, "connection_id": c.id, "message": c.status_message}
+        return result.as_dict()
+    result = _tr_call(
+        db,
+        sync.sync_connection,
+        db,
+        c.id,
+        interactive=True,
+        history_days=body.history_days if body else None,
+    )
+    if result is None:
+        raise HTTPException(409, "connection is disabled")
+    return result.as_dict()
+
+
+@router.post("/broker-connections/{cid}/login")
+def confirm_broker_login(
+    cid: int,
+    body: LoginIn,
+    caller: Caller = Depends(require_session_or_admin),
+    db: Session = Depends(get_db),
+):
+    """Send the authenticator code, or poll the app confirmation with an empty code."""
+    c = _broker(db, caller, cid)
+    sync = _tr()
+    result = _tr_call(db, sync.confirm_login, db, c.id, body.token, body.code)
+    if result is None:
+        db.refresh(c)
+        return {"status": c.status, "connection_id": c.id, "message": c.status_message}
+    return result.as_dict()
+
+
+@router.delete("/broker-connections/{cid}/login", status_code=204)
+def cancel_broker_login(
+    cid: int, caller: Caller = Depends(require_session_or_admin), db: Session = Depends(get_db)
+):
+    c = _broker(db, caller, cid)
+    from tallied.importers.traderepublic.sync import cancel_pending
+
+    cancel_pending(c.id)
+    if c.status == "login_required" and c.session_state:
         c.status = "ok" if c.last_success_at else "new"
     db.commit()

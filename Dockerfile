@@ -14,9 +14,9 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 COPY backend/pyproject.toml backend/uv.lock ./
-RUN uv sync --frozen --no-dev --extra mcp --no-install-project
+RUN uv sync --frozen --no-dev --extra mcp --extra traderepublic --no-install-project
 COPY backend/ ./
-RUN uv sync --frozen --no-dev --extra mcp
+RUN uv sync --frozen --no-dev --extra mcp --extra traderepublic
 
 FROM python:3.13-slim
 RUN useradd --system --uid 10001 --home-dir /app tallied

@@ -278,7 +278,11 @@ function suggestUrl(blz: string): string | null {
 }
 
 type Challenge = { status: "tan_required"; token: string; challenge: string; decoupled: boolean; image: string | null };
-type SyncOk = { status: "ok"; accounts: { name: string; imported: number; created: boolean; in_sync: boolean; bank_balance: string | null }[]; stats: { created: number } };
+type SyncOk = {
+  status: "ok";
+  accounts: { name: string; imported: number; created: boolean; in_sync: boolean; bank_balance: string | null; holdings?: number }[];
+  stats: { created: number };
+};
 
 function Banks() {
   const { data: meta } = useMeta();
@@ -301,6 +305,7 @@ function Banks() {
           </Empty>
         </Card>
         <ProductId />
+        <Brokers />
       </>
     );
   }
@@ -356,6 +361,7 @@ function Banks() {
         </p>
       </Card>
       <ProductId />
+      <Brokers />
       <AddBank open={adding} onClose={() => setAdding(false)} onCreated={(c) => (setAdding(false), setSyncing(c))} />
       <SyncDialog conn={syncing} onClose={() => (setSyncing(null), conns.refetch())} />
     </>
@@ -597,6 +603,221 @@ function SyncDialog({ conn, onClose }: { conn: Conn | null; onClose: () => void 
               <li key={a.name} className="flex items-center justify-between px-4 py-2.5 text-sm">
                 <span>{a.name} {a.created && <Badge tone="accent">new</Badge>}</span>
                 <span className="text-muted">{a.imported} new {a.in_sync ? "· balance matches" : "· balance differs"}</span>
+              </li>
+            ))}
+          </ul>
+          <Button className="w-full" onClick={close}>Done</Button>
+        </div>
+      )}
+      {state.phase === "error" && (
+        <div className="space-y-4">
+          <ErrorNote error={state.error instanceof ApiError ? state.error.message : state.error} />
+          <Button className="w-full" onClick={() => setState({ phase: "idle" })}>Try again</Button>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+// --- brokers without FinTS (Trade Republic) --------------------------------------------------
+
+type Broker = {
+  id: number;
+  kind: string;
+  name: string;
+  phone_hint: string;
+  has_session: boolean;
+  status: string;
+  status_message: string | null;
+  last_sync_at: string | null;
+  last_success_at: string | null;
+  enabled: boolean;
+};
+type BrokerLogin = { status: "login_required"; token: string; needs_code: boolean; challenge: string };
+
+function Brokers() {
+  const available = useQuery({ queryKey: ["broker-available"], queryFn: () => get<{ traderepublic: boolean }>("/broker-connections/available") });
+  const brokers = useQuery({ queryKey: ["broker-connections"], queryFn: () => get<Broker[]>("/broker-connections") });
+  const [adding, setAdding] = useState(false);
+  const [syncing, setSyncing] = useState<Broker | null>(null);
+  const toast = useToast();
+  const remove = useMutation({
+    mutationFn: (id: number) => del(`/broker-connections/${id}`),
+    onSuccess: () => (brokers.refetch(), toast.ok("Connection removed")),
+    onError: (e) => toast.error(e),
+  });
+  if (available.data && !available.data.traderepublic && !brokers.data?.length) {
+    return (
+      <Card className="p-5 text-sm text-muted">
+        Trade Republic sync isn't installed on this server. It's optional: see the Trade Republic guide in the docs.
+      </Card>
+    );
+  }
+  return (
+    <>
+      <Card>
+        <CardHeader
+          title="Trade Republic"
+          subtitle="Through pytr, an unofficial client. Read-only: orders, savings plans and payouts are blocked in code."
+          action={<Button size="sm" variant="primary" icon={Plus} onClick={() => setAdding(true)}>Connect</Button>}
+        />
+        {brokers.data?.length === 0 && <p className="px-5 pb-5 text-sm text-muted">Not connected.</p>}
+        <ul className="divide-y divide-line/60 pb-2">
+          {brokers.data?.map((c) => (
+            <li key={c.id} className="flex flex-wrap items-center gap-3 px-5 py-4">
+              <span className="inline-flex size-10 items-center justify-center rounded-xl bg-surface-2"><Smartphone className="size-5 text-muted" /></span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2 font-medium">
+                  {c.name}
+                  {c.status === "ok" && <Badge tone="pos">connected</Badge>}
+                  {c.status === "login_required" && <Badge tone="warn">login needed</Badge>}
+                  {c.status === "error" && <Badge tone="neg">error</Badge>}
+                  {c.status === "new" && <Badge>not synced yet</Badge>}
+                </span>
+                <span className="block text-xs text-muted">
+                  {c.phone_hint} · {c.last_success_at ? <>Last sync {timeAgo(c.last_success_at)}</> : "Never synced"}
+                </span>
+                {c.status_message && <span className="mt-1 block text-xs text-neg">{c.status_message}</span>}
+              </span>
+              <Button size="sm" icon={RefreshCw} onClick={() => setSyncing(c)}>Sync now</Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={Trash2}
+                aria-label={`Remove ${c.name}`}
+                title="Remove connection"
+                loading={remove.isPending && remove.variables === c.id}
+                onClick={() => confirm(`Remove the connection to ${c.name}? Its accounts and transactions stay.`) && remove.mutate(c.id)}
+              />
+            </li>
+          ))}
+        </ul>
+        <p className="px-5 pb-5 text-xs text-muted">
+          Buys, sells and savings plans are booked as transfers to a depot account, so investing never counts as income or spending. Logging in keeps your phone
+          logged in; Trade Republic asks you to confirm in its app.
+        </p>
+      </Card>
+      <AddBroker open={adding} onClose={() => setAdding(false)} onCreated={(c) => (setAdding(false), brokers.refetch(), setSyncing(c))} />
+      <BrokerSyncDialog conn={syncing} onClose={() => (setSyncing(null), brokers.refetch())} />
+    </>
+  );
+}
+
+function AddBroker({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (c: Broker) => void }) {
+  const [f, setF] = useState({ name: "Trade Republic", phone: "", pin: "" });
+  const create = useMutation({
+    mutationFn: () => post<Broker>("/broker-connections", { ...f, phone: f.phone.replace(/[\s/-]/g, "").replace(/^00/, "+").replace(/^0/, "+49") }),
+    onSuccess: (c) => (setF((x) => ({ ...x, pin: "" })), onCreated(c)),
+  });
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  return (
+    <Dialog open={open} onClose={onClose} title="Connect Trade Republic">
+      <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), create.mutate())}>
+        <p className="text-sm text-muted">
+          Tallied logs in like Trade Republic's web app, through the open-source client pytr. Trade Republic doesn't offer this officially, so it can stop
+          working when they change something.
+        </p>
+        <Field label="Name"><Input required value={f.name} onChange={set("name")} /></Field>
+        <Field label="Phone number" hint="The one you log in with, e.g. +49 151 23456789.">
+          <Input required type="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} placeholder="+49…" />
+        </Field>
+        <Field label="PIN" hint="Your 4-digit Trade Republic PIN. Stored encrypted.">
+          <Input required type="password" inputMode="numeric" pattern="\d{4}" maxLength={4} autoComplete="current-password" value={f.pin} onChange={set("pin")} />
+        </Field>
+        <ErrorNote error={create.error} />
+        <Button variant="primary" className="w-full" type="submit" loading={create.isPending}>Continue to login</Button>
+      </form>
+    </Dialog>
+  );
+}
+
+function BrokerSyncDialog({ conn, onClose }: { conn: Broker | null; onClose: () => void }) {
+  const [state, setState] = useState<{ phase: "idle" | "running" | "login" | "done" | "error"; login?: BrokerLogin; result?: SyncOk; error?: unknown }>({ phase: "idle" });
+  const [code, setCode] = useState("");
+  const [history, setHistory] = useState("");
+  const poll = useRef<number | null>(null);
+  const refresh = useLedgerRefresh();
+  const stop = () => {
+    if (poll.current) window.clearTimeout(poll.current);
+    poll.current = null;
+  };
+  useEffect(() => {
+    if (conn) setState({ phase: "idle" });
+    return stop;
+  }, [conn]);
+
+  const handle = (r: BrokerLogin | SyncOk) => {
+    if (r.status === "ok") {
+      stop();
+      refresh();
+      setState({ phase: "done", result: r });
+    } else {
+      setState({ phase: "login", login: r });
+      if (!r.needs_code) poll.current = window.setTimeout(() => send(r.token, ""), 3000);
+    }
+  };
+  const fail = (e: unknown) => {
+    stop();
+    setState({ phase: "error", error: e });
+  };
+  const start = () => {
+    setState({ phase: "running" });
+    post<BrokerLogin | SyncOk>(`/broker-connections/${conn!.id}/sync`, history ? { history_days: Number(history) } : {}).then(handle, fail);
+  };
+  const send = (token: string, value: string) =>
+    post<BrokerLogin | SyncOk>(`/broker-connections/${conn!.id}/login`, { token, code: value }).then(handle, fail);
+  const close = () => {
+    stop();
+    if (state.phase === "login" && conn) del(`/broker-connections/${conn.id}/login`).catch(() => {});
+    onClose();
+  };
+
+  return (
+    <Dialog open={!!conn} onClose={close} title={conn ? `Sync ${conn.name}` : "Sync"}>
+      {state.phase === "idle" && (
+        <div className="space-y-4">
+          <p className="text-sm text-muted">
+            Tallied reads your timeline since the last sync{conn?.last_success_at ? "" : " (the first time: all of it)"} and your depot's current positions.
+          </p>
+          {conn?.last_success_at && (
+            <Field label="Read again">
+              <Select value={history} onChange={(e) => setHistory(e.target.value)}>
+                <option value="">Since last sync</option>
+                <option value="90">Last 90 days</option>
+                <option value="3650">Everything</option>
+              </Select>
+            </Field>
+          )}
+          <Button variant="primary" className="w-full" onClick={start}>Start sync</Button>
+        </div>
+      )}
+      {state.phase === "running" && (
+        <div className="flex flex-col items-center gap-3 py-8 text-sm text-muted"><Spinner className="size-8" /> Reading from Trade Republic… the first time can take a few minutes.</div>
+      )}
+      {state.phase === "login" && state.login && (
+        <div className="space-y-4 text-center">
+          <Smartphone className="mx-auto size-10 text-accent" />
+          <p className="text-sm">{state.login.challenge}</p>
+          {state.login.needs_code ? (
+            <form className="flex gap-2" onSubmit={(e) => (e.preventDefault(), setState((s) => ({ ...s, phase: "running" })), send(state.login!.token, code))}>
+              <Input autoFocus inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" />
+              <Button variant="primary" type="submit">Send</Button>
+            </form>
+          ) : (
+            <p className="flex items-center justify-center gap-2 text-xs text-muted"><Spinner className="size-4" /> Waiting for your confirmation…</p>
+          )}
+        </div>
+      )}
+      {state.phase === "done" && state.result && (
+        <div className="space-y-4">
+          <p className="font-display text-3xl">{state.result.stats.created ?? 0} new transactions</p>
+          <ul className="divide-y divide-line rounded-2xl border border-line">
+            {state.result.accounts.map((a) => (
+              <li key={a.name} className="flex items-center justify-between px-4 py-2.5 text-sm">
+                <span>{a.name} {a.created && <Badge tone="accent">new</Badge>}</span>
+                <span className="text-muted">
+                  {a.holdings !== undefined ? `${a.holdings} positions` : `${a.imported} new ${a.in_sync ? "· balance matches" : "· balance differs"}`}
+                </span>
               </li>
             ))}
           </ul>
