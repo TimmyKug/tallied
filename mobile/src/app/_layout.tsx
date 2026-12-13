@@ -1,7 +1,4 @@
-import { InstrumentSerif_400Regular } from "@expo-google-fonts/instrument-serif";
-import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from "@expo-google-fonts/inter";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { useFonts } from "expo-font";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -9,10 +6,12 @@ import * as SystemUI from "expo-system-ui";
 import { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { DialogHost } from "@/components/dialog";
 import { ToastProvider } from "@/components/toast";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { queryClient } from "@/lib/queries";
-import { fonts, ThemeProvider, useTheme } from "@/lib/theme";
+import { Platform } from "react-native";
+import { ThemeProvider, type as typeScale, useTheme } from "@/lib/theme";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -39,10 +38,11 @@ function Navigator() {
           headerStyle: { backgroundColor: c.bg },
           headerShadowVisible: false,
           headerTintColor: c.text,
-          headerTitleStyle: { fontFamily: fonts.semibold, fontSize: 17 },
+          // Material 3 small top app bar on Android; iOS keeps its own navigation bar.
+          headerTitleStyle: Platform.OS === "ios" ? { fontWeight: "600", fontSize: 17 } : { fontSize: typeScale.titleLarge.fontSize, fontWeight: "400" },
           headerBackButtonDisplayMode: "minimal",
           contentStyle: { backgroundColor: c.bg },
-          animation: "slide_from_right",
+          animation: Platform.OS === "ios" ? "default" : "slide_from_right",
         }}
       >
         <Stack.Protected guard={status === "signedOut"}>
@@ -81,8 +81,6 @@ function Navigator() {
 }
 
 export default function RootLayout() {
-  const [loaded] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, InstrumentSerif_400Regular });
-  if (!loaded) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
@@ -90,7 +88,9 @@ export default function RootLayout() {
           <QueryClientProvider client={queryClient}>
             <AuthProvider>
               <ToastProvider>
-                <Navigator />
+                <DialogHost>
+                  <Navigator />
+                </DialogHost>
               </ToastProvider>
             </AuthProvider>
           </QueryClientProvider>

@@ -1,0 +1,7 @@
+{
+  "name": "system-colors",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Android 12+ wallpaper colour (Material You) for Tallied's dynamic colour theme.",
+  "main": "index.ts"
+}

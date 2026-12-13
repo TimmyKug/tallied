@@ -72,7 +72,7 @@ export default function Tokens() {
               </T>
             </Pressable>
             <T v="small" tone="muted">
-              Give it <T v="small" style={{ fontFamily: fonts.semibold }}>read</T> to answer questions, plus <T v="small" style={{ fontFamily: fonts.semibold }}>write:annotations</T> to let it categorise and tag. It never overrides what you set by hand.
+              Give it <T v="small" style={{ ...fonts.semibold }}>read</T> to answer questions, plus <T v="small" style={{ ...fonts.semibold }}>write:annotations</T> to let it categorise and tag. It never overrides what you set by hand.
             </T>
           </View>
         </Card>
@@ -140,7 +140,7 @@ function NewToken({ open, onClose }: { open: boolean; onClose: () => void }) {
                   <Pressable
                     key={k}
                     onPress={() => setScopes(on ? scopes.filter((s) => s !== k) : [...scopes, k])}
-                    style={{ flexDirection: "row", gap: 12, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: on ? c.accent : c.border, backgroundColor: on ? c.accentSoft : c.surface }}
+                    style={{ flexDirection: "row", gap: 12, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: on ? c.accent : c.border, backgroundColor: on ? c.accentSoft : c.card }}
                   >
                     <View style={{ width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, borderColor: on ? c.accent : c.faint, backgroundColor: on ? c.accent : "transparent", marginTop: 1 }} />
                     <View style={{ flex: 1 }}>

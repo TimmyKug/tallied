@@ -68,7 +68,7 @@ export default function Budgets() {
             }}
             tintColor={c.accent}
             colors={[c.accent]}
-            progressBackgroundColor={c.surface}
+            progressBackgroundColor={c.card}
           />
         }
       >

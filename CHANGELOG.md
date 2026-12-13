@@ -97,6 +97,13 @@ First version.
   that); a screen that fails now shows a recovery screen (retry, restart, sign out) instead
   of closing the app.
 - App 0.1.2: a much smaller download (64-bit ARM phones only, native code compressed).
+- App 0.2.0: new design following Material 3, Google's design system: Material colours,
+  type and shapes, a navigation bar with an active indicator, a search bar on the
+  overview, grouped lists, outlined text fields with their label in the border, segmented
+  buttons, filter chips, Material switches, snackbars and dialogs. On Android 12 and later
+  the colours follow the wallpaper (Settings → Appearance → Colours switches back to
+  Tallied's teal). Text uses the phone's own font; on iOS, switches, confirmations, back
+  navigation and the title bar stay iOS's own.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it

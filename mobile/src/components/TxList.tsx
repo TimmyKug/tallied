@@ -121,7 +121,7 @@ export function TxList({
           return (
             <View
               style={{
-                backgroundColor: c.surface,
+                backgroundColor: c.card,
                 borderLeftWidth: card.borderWidth,
                 borderRightWidth: card.borderWidth,
                 borderBottomWidth: last ? card.borderWidth : 0,
@@ -155,7 +155,7 @@ export function TxList({
             }}
             tintColor={c.accent}
             colors={[c.accent]}
-            progressBackgroundColor={c.surface}
+            progressBackgroundColor={c.card}
           />
         }
       />

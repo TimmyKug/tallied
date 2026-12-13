@@ -157,7 +157,7 @@ export default function Import() {
               borderWidth: 2,
               borderStyle: "dashed",
               borderColor: pressed ? c.accent : c.border,
-              backgroundColor: pressed ? c.accentSoft : c.surface,
+              backgroundColor: pressed ? c.accentSoft : c.card,
               borderRadius: 24,
               paddingVertical: 48,
               paddingHorizontal: 20,

@@ -309,7 +309,7 @@ function AddBank({ open, onClose, onCreated }: { open: boolean; onClose: () => v
                   <Pressable
                     key={m.id}
                     onPress={() => setMech(m.id)}
-                    style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 16, borderWidth: 1, borderColor: on ? c.accent : c.border, backgroundColor: on ? c.accentSoft : c.surface }}
+                    style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 16, borderWidth: 1, borderColor: on ? c.accent : c.border, backgroundColor: on ? c.accentSoft : c.card }}
                   >
                     <Smartphone size={18} color={on ? c.accent : c.muted} />
                     <T style={{ flex: 1 }}>{m.name}</T>
