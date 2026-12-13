@@ -105,6 +105,9 @@ jobs:
       - run: TALLIED_URL=http://localhost:8000 node e2e/smoke.cjs
       - if: failure()
         run: cat /tmp/tallied.log
+      # The demo server holds uv's cache lock; stop it before setup-uv prunes the cache.
+      - if: always()
+        run: pkill -f "tallied serve" || true
 
   nix:
     runs-on: ubuntu-latest
