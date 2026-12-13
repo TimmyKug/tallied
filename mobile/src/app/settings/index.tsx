@@ -11,7 +11,7 @@ import { confirm } from "@/lib/confirm";
 import { shareText } from "@/lib/files";
 import { todayIso } from "@/lib/format";
 import { useMe, useMeta } from "@/lib/queries";
-import { type ThemePref, useTheme } from "@/lib/theme";
+import { type ColourPref, type ThemePref, useTheme } from "@/lib/theme";
 
 const sample = (locale: string | undefined, currency: string) => {
   try {
@@ -22,7 +22,7 @@ const sample = (locale: string | undefined, currency: string) => {
 };
 
 export default function Settings() {
-  const { pref, setPref, numbers, setNumbers } = useTheme();
+  const { pref, setPref, numbers, setNumbers, colours, setColours, canUseWallpaper } = useTheme();
   const { signOut, lockEnabled, setLockEnabled, server } = useAuth();
   const { data: me } = useMe();
   const { data: meta } = useMeta();
@@ -79,6 +79,21 @@ export default function Settings() {
               ]}
             />
           </View>
+          {canUseWallpaper && (
+            <View>
+              <T v="label" tone="muted" style={{ marginBottom: 6 }}>
+                Colours
+              </T>
+              <Segmented<ColourPref>
+                value={colours}
+                onChange={setColours}
+                options={[
+                  { value: "wallpaper", label: "Wallpaper" },
+                  { value: "tallied", label: "Tallied" },
+                ]}
+              />
+            </View>
+          )}
           <View>
             <T v="label" tone="muted" style={{ marginBottom: 6 }}>
               Number format

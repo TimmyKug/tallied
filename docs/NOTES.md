@@ -84,6 +84,17 @@ UI that is pleasant to use. Records *and* budgeting.
   CPU variants (two of them only for emulators), which made 0.1.1 117 MB; one variant and
   compressed native libraries (Android unpacks them on install) make the download a fraction
   of that. 32-bit-only phones can't install it; add an armeabi-v7a APK if one ever needs to.
+- **App design: Material 3, adapted on iOS** (2026-12-13): the app follows Material 3
+  (m3.material.io) on both platforms, as Google's own iOS apps do, instead of a second,
+  Apple-style design that would double the UI and can't be tested without a Mac. Colours
+  are a Material scheme generated (`@material/material-color-utilities`) from a seed:
+  Tallied's teal (`#0d9488`), or on Android 12+ the wallpaper colour read by the local
+  module `mobile/modules/system-colors` (dynamic colour; the user can switch back). Money
+  colours (green/red/amber) are fixed. Text is the system font (Roboto, SF) on the Material
+  type scale; the web app's Inter/Instrument Serif are no longer bundled. On iOS the app
+  keeps the platform's switch, alert, navigation bar, back gesture and row chevrons, and
+  drops Material's Roboto-tuned letter spacing. Icons stay Lucide (shared names with the
+  web app's category icons).
 
 ## Open
 

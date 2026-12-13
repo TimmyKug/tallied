@@ -5,11 +5,11 @@ import { ScrollView, View } from "react-native";
 import { CategoryPicker, type CategoryPick } from "@/components/CategoryPicker";
 import { TagEditor } from "@/components/TagEditor";
 import { useToast } from "@/components/toast";
-import { Button, Card, CategoryDot, DateField, Dot, ErrorNote, Field, Input, Segmented, Select, T } from "@/components/ui";
+import { Button, Card, CategoryDot, DateField, Dot, ErrorNote, Field, FieldButton, Input, Segmented, Select, T } from "@/components/ui";
 import { post } from "@/lib/api";
 import { isOwn, parseAmount, todayIso } from "@/lib/format";
 import { categoryIndex, useAccounts, useCategories, useLedgerRefresh } from "@/lib/queries";
-import { useTheme } from "@/lib/theme";
+import { type as typeScale, useTheme } from "@/lib/theme";
 
 type Kind = "withdrawal" | "deposit" | "transfer";
 
@@ -69,7 +69,7 @@ export default function NewTransaction() {
           placeholder="0.00"
           keyboardType="decimal-pad"
           autoFocus
-          style={{ fontFamily: "InstrumentSerif_400Regular", fontSize: 52, textAlign: "center", borderWidth: 0, backgroundColor: "transparent", minHeight: 76, color: kind === "deposit" ? c.pos : c.text }}
+          style={{ ...typeScale.displayMedium, textAlign: "center", borderWidth: 0, backgroundColor: "transparent", minHeight: 76, color: kind === "deposit" ? c.pos : c.text }}
         />
         <T v="caption" tone="faint">
           {kind === "withdrawal" ? "Money out" : kind === "deposit" ? "Money in" : "Between your accounts"}
@@ -92,18 +92,16 @@ export default function NewTransaction() {
               <Input value={form.counterparty} onChangeText={(counterparty) => setForm({ ...form, counterparty })} placeholder={kind === "deposit" ? "Employer" : "Shop"} />
             </Field>
             <Field label="Category">
-              <Card onPress={() => setPicking(true)} style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 10, backgroundColor: c.surface2, shadowOpacity: 0, elevation: 0 }}>
+              <FieldButton onPress={() => setPicking(true)}>
                 {category ? (
                   <>
                     <CategoryDot size="sm" icon={cat?.icon ?? top?.icon} color={cat?.color ?? top?.color} />
                     <T>{cat ? idx.fullName(cat) : category.name}</T>
                   </>
                 ) : (
-                  <T tone="faint" style={{ paddingVertical: 4, paddingLeft: 4 }}>
-                    Optional: automation will suggest one
-                  </T>
+                  <T tone="muted" numberOfLines={1}>Optional: automation will suggest one</T>
                 )}
-              </Card>
+              </FieldButton>
             </Field>
           </>
         )}

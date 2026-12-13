@@ -2,7 +2,7 @@
   "expo": {
     "name": "Tallied",
     "slug": "tallied",
-    "version": "0.1.4",
+    "version": "0.2.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "tallied",
@@ -30,7 +30,7 @@
         "android.permission.RECORD_AUDIO",
         "android.permission.SYSTEM_ALERT_WINDOW"
       ],
-      "versionCode": 100499
+      "versionCode": 200099
     },
     "web": {
       "output": "single",
@@ -41,11 +41,11 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#f6f3ec",
+          "backgroundColor": "#eff5f2",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 120,
           "dark": {
-            "backgroundColor": "#0b0e13",
+            "backgroundColor": "#0e1513",
             "image": "./assets/images/splash-icon-dark.png"
           }
         }

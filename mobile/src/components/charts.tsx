@@ -1,13 +1,16 @@
 // SVG charts themed with the design tokens. Touch and drag to read values.
 
 import { type ReactNode, useMemo, useState } from "react";
-import { type LayoutChangeEvent, type GestureResponderEvent, Text, View } from "react-native";
+import { type LayoutChangeEvent, type GestureResponderEvent, Platform, Text, View } from "react-native";
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText, TSpan } from "react-native-svg";
 import { arcPath, coverTicks, monotonePath, nearestIndex, niceTicks, paddedExtent, scale } from "@/lib/chart";
 import { date, money, monthLabel, toNum } from "@/lib/format";
 import { fonts, useTheme } from "@/lib/theme";
 import type { CashFlowPoint, CategorySlice } from "@/lib/types";
 import { T } from "./ui";
+
+// The web build (screenshots) would draw SVG text in a serif font; phones use the system font.
+const SVG_FONT = Platform.OS === "web" ? "system-ui, sans-serif" : undefined;
 
 function useWidth(initial = 0) {
   const [w, setW] = useState(initial);
@@ -43,7 +46,7 @@ function Tip({ x, width, children }: { x: number; width: number; children: React
         top: 0,
         left,
         width: w,
-        backgroundColor: c.surface,
+        backgroundColor: c.card,
         borderRadius: 12,
         borderWidth: 1,
         borderColor: c.border,
@@ -65,8 +68,8 @@ function TipLine({ color, label, value }: { color: string; label: string; value:
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
       <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />
-      <Text style={{ color: c.muted, fontFamily: fonts.sans, fontSize: 11, flex: 1 }}>{label}</Text>
-      <Text style={{ color: c.text, fontFamily: fonts.semibold, fontSize: 11, fontVariant: ["tabular-nums"] }}>{value}</Text>
+      <Text style={{ color: c.muted, ...fonts.sans, fontSize: 11, flex: 1 }}>{label}</Text>
+      <Text style={{ color: c.text, ...fonts.semibold, fontSize: 11, fontVariant: ["tabular-nums"] }}>{value}</Text>
     </View>
   );
 }
@@ -133,13 +136,13 @@ export function BalanceArea({
           {geo.ticks.map((t) => (
             <G key={t}>
               <Line x1={axisW} x2={width} y1={geo.y(t)} y2={geo.y(t)} stroke={c.border} strokeDasharray="3 6" />
-              <SvgText x={axisW - 6} y={geo.y(t) + 4} fontSize={10} fill={c.faint} textAnchor="end" fontFamily={fonts.sans}>
+              <SvgText fontFamily={SVG_FONT} x={axisW - 6} y={geo.y(t) + 4} fontSize={10} fill={c.faint} textAnchor="end">
                 {money(t, currency, { compact: true })}
               </SvgText>
             </G>
           ))}
           {xLabels.map((i, k) => (
-            <SvgText key={i} x={geo.pts[i].x} y={height - 4} fontSize={10} fill={c.faint} textAnchor={k === 0 ? "start" : k === 2 ? "end" : "middle"} fontFamily={fonts.sans}>
+            <SvgText fontFamily={SVG_FONT} key={i} x={geo.pts[i].x} y={height - 4} fontSize={10} fill={c.faint} textAnchor={k === 0 ? "start" : k === 2 ? "end" : "middle"}>
               {date(data[i].date)}
             </SvgText>
           ))}
@@ -149,7 +152,7 @@ export function BalanceArea({
           {idx !== null && (
             <G>
               <Line x1={geo.pts[idx].x} x2={geo.pts[idx].x} y1={top} y2={height - bottom} stroke={c.faint} strokeDasharray="3 3" />
-              <Circle cx={geo.pts[idx].x} cy={geo.pts[idx].y} r={4.5} fill={col} stroke={c.surface} strokeWidth={2} />
+              <Circle cx={geo.pts[idx].x} cy={geo.pts[idx].y} r={4.5} fill={col} stroke={c.card} strokeWidth={2} />
             </G>
           )}
         </Svg>
@@ -199,7 +202,7 @@ export function CashFlowBars({ data, height = 220 }: { data: CashFlowPoint[]; he
           {geo.ticks.map((t) => (
             <G key={t}>
               <Line x1={axisW} x2={width} y1={geo.y(t)} y2={geo.y(t)} stroke={c.border} strokeDasharray="3 6" />
-              <SvgText x={axisW - 6} y={geo.y(t) + 4} fontSize={10} fill={c.faint} textAnchor="end" fontFamily={fonts.sans}>
+              <SvgText fontFamily={SVG_FONT} x={axisW - 6} y={geo.y(t) + 4} fontSize={10} fill={c.faint} textAnchor="end">
                 {money(t, "EUR", { compact: true })}
               </SvgText>
             </G>
@@ -210,7 +213,7 @@ export function CashFlowBars({ data, height = 220 }: { data: CashFlowPoint[]; he
               {bar(geo.centers[i] - geo.bw - 1.5, toNum(d.income), c.accent, "i")}
               {bar(geo.centers[i] + 1.5, toNum(d.expense), c.faint, "e")}
               {(data.length <= 6 || i % 2 === data.length % 2) && (
-                <SvgText x={geo.centers[i]} y={height - 4} fontSize={10} fill={idx === i ? c.text : c.faint} textAnchor="middle" fontFamily={fonts.sans}>
+                <SvgText fontFamily={SVG_FONT} x={geo.centers[i]} y={height - 4} fontSize={10} fill={idx === i ? c.text : c.faint} textAnchor="middle">
                   {monthLabel(d.period)}
                 </SvgText>
               )}
@@ -397,9 +400,9 @@ export function MoneyFlow({ data }: { data: FlowData }) {
             <G key={`ni${i}`}>
               <Rect x={geo.x0} y={geo.left[i].y} width={geo.nw} height={geo.left[i].h} rx={3} fill={node(l.source).color ?? c.accent} />
               {geo.left[i].h > 9 && (
-                <SvgText x={geo.x0 + geo.nw + 6} y={geo.left[i].y + geo.left[i].h / 2 + 4} fontSize={11} fill={c.text} fontFamily={fonts.medium}>
+                <SvgText fontFamily={SVG_FONT} x={geo.x0 + geo.nw + 6} y={geo.left[i].y + geo.left[i].h / 2 + 4} fontSize={11} fill={c.text} fontWeight="500">
                   {node(l.source).name.slice(0, 16)}
-                  <TSpan fill={c.muted} fontFamily={fonts.sans}>
+                  <TSpan fontFamily={SVG_FONT} fill={c.muted}>
                     {` ${money(l.value, "EUR", { compact: true })}`}
                   </TSpan>
                 </SvgText>
@@ -410,9 +413,9 @@ export function MoneyFlow({ data }: { data: FlowData }) {
           {outs.map((l, i) => (
             <G key={`no${i}`}>
               <Rect x={geo.x2} y={geo.right[i].y} width={geo.nw} height={geo.right[i].h} rx={3} fill={node(l.target).color ?? c.faint} />
-              <SvgText x={geo.x2 + geo.nw + 6} y={geo.right[i].y + geo.right[i].h / 2 + 4} fontSize={11} fill={c.text} fontFamily={fonts.medium}>
+              <SvgText fontFamily={SVG_FONT} x={geo.x2 + geo.nw + 6} y={geo.right[i].y + geo.right[i].h / 2 + 4} fontSize={11} fill={c.text} fontWeight="500">
                 {node(l.target).name.slice(0, 14)}
-                <TSpan fill={c.muted} fontFamily={fonts.sans}>
+                <TSpan fontFamily={SVG_FONT} fill={c.muted}>
                   {` ${money(l.value, "EUR", { compact: true })}`}
                 </TSpan>
               </SvgText>

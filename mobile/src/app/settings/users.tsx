@@ -4,7 +4,7 @@ import { Plus, Trash2 } from "lucide-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { useToast } from "@/components/toast";
-import { Badge, Button, Card, Divider, ErrorNote, Field, IconButton, Initials, Input, Row, Screen, Sheet, SheetBody, T, ToggleRow } from "@/components/ui";
+import { Badge, Button, Card, Divider, ErrorNote, Field, IconButton, Initials, Input, Row, Screen, Sheet, SheetBody, T, ToggleRow, ErrorState } from "@/components/ui";
 import { del, get, patch, post } from "@/lib/api";
 import { confirm } from "@/lib/confirm";
 import { date, timeAgo } from "@/lib/format";
@@ -20,6 +20,7 @@ export default function Users() {
     <>
       <Stack.Screen options={{ title: "", headerRight: () => <IconButton icon={Plus} label="Add user" tone="accent" onPress={() => setEditing("new")} /> }} />
       <Screen title="Users" subtitle="Everyone has their own, separate finances. Admins manage users and the FinTS product ID." onRefresh={() => users.refetch()}>
+        {users.error ? <ErrorState error={users.error} onRetry={() => users.refetch()} /> : null}
         <Card>
           {users.data?.map((u, i) => (
             <View key={u.id}>

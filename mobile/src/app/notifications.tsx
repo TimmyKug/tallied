@@ -42,7 +42,7 @@ export default function Notifications() {
               const to = appRoute(e.link);
               if (to) router.push(to as Href);
             }}
-            style={({ pressed }) => ({ flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 14, backgroundColor: pressed ? c.surface2 : !e.read_at ? c.surface : "transparent" })}
+            style={({ pressed }) => ({ flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 14, backgroundColor: pressed ? c.surface2 : !e.read_at ? c.card : "transparent" })}
           >
             <View style={{ width: 8, height: 8, borderRadius: 4, marginTop: 7, backgroundColor: e.read_at ? "transparent" : c.accent }} />
             <View style={{ flex: 1, minWidth: 0 }}>

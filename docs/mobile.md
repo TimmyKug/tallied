@@ -124,5 +124,14 @@ set it is signed with that key (`mobile/plugins/release-signing.js`).
 
 Layout: `src/app/` holds the screens (expo-router: `(tabs)/` for Overview, Transactions,
 Budgets, Reports and More; `settings/`, `accounts/`, `subscriptions/`, `rules/`, `tx/`),
-`src/components/ui.tsx` the design system (colours from the web app's `index.css`),
-`src/lib/` the API client, auth, queries and formatting helpers (with `node --test` tests).
+`src/components/ui.tsx` the design system, `src/lib/` the API client, auth, queries and
+formatting helpers (with `node --test` tests), and `modules/system-colors` a small native
+module that reads Android's wallpaper colour.
+
+Design: the app follows [Material 3](https://m3.material.io) on Android and iOS. Tokens live
+in `src/lib/theme.tsx`: a Material colour scheme generated from a seed colour (Tallied's teal,
+or the wallpaper colour on Android 12+, which users can turn off under Settings → Appearance →
+Colours), the system font on the Material type scale, and Material's corner radii. Screens use
+the components in `ui.tsx` (buttons, fields, lists, chips, sheets…) rather than their own
+styling. On iOS the components switch to the platform's own switch, alert, navigation bar and
+row chevrons.

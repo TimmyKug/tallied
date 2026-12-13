@@ -1,4 +1,6 @@
-// Design-system primitives for the app. Pages use these and stay free of raw styling.
+// Design-system primitives for the app, following Material 3 (m3.material.io). Pages use these
+// and stay free of raw styling. Where iOS users expect their platform's own controls (switches,
+// dialogs, chevrons on tappable rows), the components use those on iOS.
 
 import DateTimePicker from "@react-native-community/datetimepicker";
 import * as Haptics from "expo-haptics";
@@ -13,6 +15,7 @@ import {
   ChevronDown,
   ChevronRight,
   Circle,
+  CircleAlert,
   Coffee,
   Coins,
   Dumbbell,
@@ -52,7 +55,7 @@ import {
   X,
   Zap,
 } from "lucide-react-native";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { Children, createContext, isValidElement, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -61,6 +64,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  type PressableProps,
   RefreshControl,
   ScrollView,
   type StyleProp,
@@ -76,28 +80,52 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { date as fmtDate, initials, money, todayIso } from "@/lib/format";
-import { alpha, type Colors, fonts, useTheme } from "@/lib/theme";
+import { alpha, type Colors, fonts, shape, type as typeScale, useTheme } from "@/lib/theme";
+
+const ios = Platform.OS === "ios";
 
 export const haptic = () => {
   if (Platform.OS !== "web") Haptics.selectionAsync().catch(() => {});
 };
 
+/** The colour behind the current content: outlined fields cut their label's notch out of it. */
+const SurfaceCtx = createContext<string | null>(null);
+export function useSurface() {
+  const { c } = useTheme();
+  return useContext(SurfaceCtx) ?? c.bg;
+}
+export const SurfaceProvider = SurfaceCtx.Provider;
+
+/** Press feedback: Material ripple on Android, a dimmed state elsewhere. */
+export function ripple(color: string): Pick<PressableProps, "android_ripple"> {
+  return { android_ripple: { color: alpha(color, 0.12), foreground: true } };
+}
+const pressedStyle = (pressed: boolean, c: Colors): ViewStyle | false => pressed && Platform.OS !== "android" && { backgroundColor: alpha(c.text, 0.08) };
+
 // --- text ----------------------------------------------------------------------------------
 
-type Tone = "text" | "muted" | "faint" | "accent" | "pos" | "neg" | "warn" | "accentInk";
-type Variant = "body" | "small" | "caption" | "label" | "title" | "heading" | "display" | "hero" | "overline";
+type Tone = "text" | "muted" | "faint" | "accent" | "pos" | "neg" | "warn" | "accentInk" | "onAccentSoft";
+type Legacy = "body" | "small" | "caption" | "label" | "title" | "heading" | "display" | "hero" | "overline";
+type Variant = Legacy | keyof typeof typeScale;
 
-const variants: Record<Variant, TextStyle> = {
-  body: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 21 },
-  small: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },
-  caption: { fontFamily: fonts.sans, fontSize: 11.5, lineHeight: 15 },
-  label: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 18 },
-  title: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 21, letterSpacing: -0.2 },
-  heading: { fontFamily: fonts.display, fontSize: 28, lineHeight: 32 },
-  display: { fontFamily: fonts.display, fontSize: 36, lineHeight: 40, letterSpacing: -0.5 },
-  hero: { fontFamily: fonts.display, fontSize: 56, lineHeight: 60, letterSpacing: -1 },
-  overline: { fontFamily: fonts.medium, fontSize: 11.5, lineHeight: 15, letterSpacing: 0.8, textTransform: "uppercase" },
+// The app's text roles on the Material 3 type scale.
+const legacy: Record<Legacy, keyof typeof typeScale> = {
+  body: "bodyLarge",
+  small: "bodyMedium",
+  caption: "bodySmall",
+  label: "labelLarge",
+  title: "titleMedium",
+  heading: "headlineSmall",
+  display: "headlineMedium",
+  hero: "displayMedium",
+  overline: "titleSmall",
 };
+
+function textStyle(v: Variant): TextStyle {
+  const s: TextStyle = typeScale[v in legacy ? legacy[v as Legacy] : (v as keyof typeof typeScale)];
+  // Material's letter spacing is tuned for Roboto; SF has its own tracking built in.
+  return ios && (s.letterSpacing ?? 0) > 0 ? { ...s, letterSpacing: 0 } : s;
+}
 
 export function T({
   v = "body",
@@ -109,25 +137,18 @@ export function T({
   ...rest
 }: TextProps & { v?: Variant; tone?: Tone; weight?: "medium" | "semibold" | "bold"; num?: boolean; center?: boolean }) {
   const { c } = useTheme();
-  const color = tone === "text" ? c.text : tone === "accentInk" ? c.accentInk : c[tone];
+  const color = tone === "text" ? c.text : c[tone];
   return (
     <Text
       {...rest}
-      style={[
-        variants[v],
-        { color },
-        weight && { fontFamily: fonts[weight] },
-        num && { fontVariant: ["tabular-nums"] },
-        center && { textAlign: "center" },
-        style,
-      ]}
+      style={[textStyle(v), { color }, weight && fonts[weight], num && { fontVariant: ["tabular-nums"] }, center && { textAlign: "center" }, style]}
     />
   );
 }
 
 // --- layout --------------------------------------------------------------------------------
 
-/** A scrolling page with optional pull-to-refresh and a large serif title. */
+/** A scrolling page with optional pull-to-refresh and a large title (Material's large top app bar). */
 export function Screen({
   title,
   subtitle,
@@ -164,43 +185,47 @@ export function Screen({
   const header = title ? <PageTitle title={title} subtitle={subtitle} actions={actions} /> : null;
   if (!scroll) {
     return (
-      <View style={{ flex: 1, backgroundColor: c.bg }}>
-        {header && <View style={{ paddingHorizontal: 16 }}>{header}</View>}
-        {children}
-        {footer}
-      </View>
+      <SurfaceProvider value={c.bg}>
+        <View style={{ flex: 1, backgroundColor: c.bg }}>
+          {header && <View style={{ paddingHorizontal: 16 }}>{header}</View>}
+          {children}
+          {footer}
+        </View>
+      </SurfaceProvider>
     );
   }
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={[padded && { paddingHorizontal: 16 }, { paddingBottom: 40, paddingTop: 4 }]}
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          refresh ? (
-            <RefreshControl refreshing={!!refreshing || pulling} onRefresh={refresh} tintColor={c.accent} colors={[c.accent]} progressBackgroundColor={c.surface} />
-          ) : undefined
-        }
-      >
-        {header}
-        {children}
-      </ScrollView>
-      {footer}
-    </View>
+    <SurfaceProvider value={c.bg}>
+      <View style={{ flex: 1, backgroundColor: c.bg }}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={[padded && { paddingHorizontal: 16 }, { paddingBottom: 96, paddingTop: 4 }]}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            refresh ? (
+              <RefreshControl refreshing={!!refreshing || pulling} onRefresh={refresh} tintColor={c.accent} colors={[c.accent]} progressBackgroundColor={c.surfaceContainerHigh} />
+            ) : undefined
+          }
+        >
+          {header}
+          {children}
+        </ScrollView>
+        {footer}
+      </View>
+    </SurfaceProvider>
   );
 }
 
 export function PageTitle({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 12, marginTop: 8, marginBottom: 18 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 4, marginBottom: 20 }}>
       <View style={{ flex: 1 }}>
-        <T v="display" accessibilityRole="header">
+        <T v="headlineMedium" accessibilityRole="header">
           {title}
         </T>
         {subtitle ? (
           typeof subtitle === "string" ? (
-            <T v="small" tone="muted" style={{ marginTop: 4 }}>
+            <T v="bodyMedium" tone="muted" style={{ marginTop: 4 }}>
               {subtitle}
             </T>
           ) : (
@@ -208,7 +233,7 @@ export function PageTitle({ title, subtitle, actions }: { title: string; subtitl
           )
         ) : null}
       </View>
-      {actions && <View style={{ flexDirection: "row", gap: 8 }}>{actions}</View>}
+      {actions && <View style={{ flexDirection: "row", gap: 4 }}>{actions}</View>}
     </View>
   );
 }
@@ -221,52 +246,35 @@ export function HStack({ children, gap = 8, style, align = "center" }: { childre
   return <View style={[{ flexDirection: "row", alignItems: align, gap }, style]}>{children}</View>;
 }
 
-export function cardStyle(c: Colors, dark: boolean): ViewStyle {
-  return {
-    backgroundColor: c.surface,
-    borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: c.border,
-    ...(dark
-      ? {}
-      : Platform.select({
-          ios: { shadowColor: c.shadow, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 6 } },
-          android: { elevation: 1.5 },
-          default: { boxShadow: "0 1px 2px #1a140a0d, 0 8px 24px -12px #1a140a1f" } as ViewStyle,
-        })),
-  };
+/** Material 3 filled card on the page background. */
+export function cardStyle(c: Colors, _dark?: boolean): ViewStyle {
+  return { backgroundColor: c.card, borderRadius: 20 };
 }
 
 export function Card({ children, style, onPress }: { children: ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void }) {
-  const { c, dark } = useTheme();
-  if (onPress) {
-    return (
-      <Pressable onPress={onPress} style={({ pressed }) => [cardStyle(c, dark), pressed && { opacity: 0.85 }, style]}>
-        {children}
-      </Pressable>
-    );
-  }
-  return <View style={[cardStyle(c, dark), style]}>{children}</View>;
+  const { c } = useTheme();
+  const body = onPress ? (
+    <Pressable onPress={onPress} {...ripple(c.text)} style={({ pressed }) => [cardStyle(c), { overflow: "hidden" }, pressedStyle(pressed, c), style]}>
+      {children}
+    </Pressable>
+  ) : (
+    <View style={[cardStyle(c), style]}>{children}</View>
+  );
+  return <SurfaceProvider value={c.card}>{body}</SurfaceProvider>;
 }
 
 export function CardHeader({ title, subtitle, action, onAction }: { title: string; subtitle?: string; action?: string; onAction?: () => void }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingHorizontal: 18, paddingTop: 16, paddingBottom: 10 }}>
-      <View style={{ flex: 1 }}>
-        <T v="title">{title}</T>
+    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingLeft: 16, paddingRight: 8, paddingTop: 16, paddingBottom: 8 }}>
+      <View style={{ flex: 1, paddingRight: action ? 0 : 8 }}>
+        <T v="titleMedium">{title}</T>
         {subtitle && (
-          <T v="small" tone="muted" style={{ marginTop: 2 }}>
+          <T v="bodyMedium" tone="muted" style={{ marginTop: 2 }}>
             {subtitle}
           </T>
         )}
       </View>
-      {action && (
-        <Pressable onPress={onAction} hitSlop={10}>
-          <T v="label" tone="accent">
-            {action}
-          </T>
-        </Pressable>
-      )}
+      {action && <Button title={action} variant="ghost" size="sm" onPress={onAction} style={{ marginTop: -4 }} />}
     </View>
   );
 }
@@ -276,7 +284,17 @@ export function Divider({ inset = 0 }: { inset?: number }) {
   return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.border, marginLeft: inset }} />;
 }
 
-/** A tappable list row: leading element, title/subtitle, trailing value and chevron. */
+/** Leading icon of a list row: in a tonal circle, as Android's own settings show them. */
+export function RowIcon({ icon: Icon, danger }: { icon: LucideIcon; danger?: boolean }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: danger ? c.errorContainer : c.secondaryContainer }}>
+      <Icon size={20} color={danger ? c.onErrorContainer : c.onSecondaryContainer} />
+    </View>
+  );
+}
+
+/** A Material 3 list item: leading element, headline/supporting text, trailing element. */
 export function Row({
   leading,
   title,
@@ -285,35 +303,25 @@ export function Row({
   onPress,
   chevron,
   danger,
-  icon: Icon,
+  icon,
 }: {
   leading?: ReactNode;
   title: ReactNode;
   subtitle?: ReactNode;
   trailing?: ReactNode;
   onPress?: () => void;
+  /** Shows that the row opens another screen (iOS convention; Android rows show nothing). */
   chevron?: boolean;
   danger?: boolean;
   icon?: LucideIcon;
 }) {
   const { c } = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={!onPress}
-      android_ripple={onPress ? { color: c.surface3 } : undefined}
-      style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: 52 }, pressed && Platform.OS === "ios" && { backgroundColor: c.surface2 }]}
-    >
-      {Icon ? (
-        <View style={{ width: 34, height: 34, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: danger ? alpha(c.neg, 0.12) : c.surface2 }}>
-          <Icon size={18} color={danger ? c.neg : c.muted} />
-        </View>
-      ) : (
-        leading
-      )}
+  const body = (
+    <>
+      {icon ? <RowIcon icon={icon} danger={danger} /> : leading}
       <View style={{ flex: 1, minWidth: 0 }}>
         {typeof title === "string" ? (
-          <T weight="medium" numberOfLines={1} tone={danger ? "neg" : "text"}>
+          <T v="bodyLarge" numberOfLines={1} tone={danger ? "neg" : "text"}>
             {title}
           </T>
         ) : (
@@ -321,7 +329,7 @@ export function Row({
         )}
         {subtitle ? (
           typeof subtitle === "string" ? (
-            <T v="small" tone="muted" numberOfLines={2}>
+            <T v="bodyMedium" tone="muted" numberOfLines={2}>
               {subtitle}
             </T>
           ) : (
@@ -330,46 +338,62 @@ export function Row({
         ) : null}
       </View>
       {trailing}
-      {chevron && <ChevronRight size={18} color={c.faint} />}
+      {chevron && ios && <ChevronRight size={18} color={c.faint} />}
+    </>
+  );
+  const layout: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 16, paddingVertical: 12, minHeight: 56 };
+  // A row without an action is plain content: a disabled button would hide its own buttons from screen readers.
+  if (!onPress) return <View style={layout}>{body}</View>;
+  return (
+    <Pressable onPress={onPress} {...ripple(c.text)} style={({ pressed }) => [layout, pressedStyle(pressed, c)]}>
+      {body}
     </Pressable>
   );
 }
 
-/** Group of rows on a card with hairline dividers. */
+/** Rows as a Material 3 Expressive list group: each row its own tile, the group's outer corners rounded. */
 export function List({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  const items = (Array.isArray(children) ? children.flat() : [children]).filter(Boolean);
+  const { c } = useTheme();
+  const items = Children.toArray(children).filter(Boolean);
   return (
-    <Card style={[{ overflow: "hidden" }, style]}>
-      {items.map((child, i) => (
-        <View key={i}>
-          {i > 0 && <Divider inset={16} />}
-          {child}
-        </View>
-      ))}
-    </Card>
+    <SurfaceProvider value={c.card}>
+      <View style={[{ gap: 2 }, style]}>
+        {items.map((child, i) => (
+          <View
+            key={i}
+            style={{
+              backgroundColor: c.card,
+              overflow: "hidden",
+              borderTopLeftRadius: i === 0 ? 20 : 4,
+              borderTopRightRadius: i === 0 ? 20 : 4,
+              borderBottomLeftRadius: i === items.length - 1 ? 20 : 4,
+              borderBottomRightRadius: i === items.length - 1 ? 20 : 4,
+            }}
+          >
+            {child}
+          </View>
+        ))}
+      </View>
+    </SurfaceProvider>
   );
 }
 
+/** List subheader. */
 export function SectionLabel({ children, action, onAction }: { children: string; action?: string; onAction?: () => void }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", marginTop: 22, marginBottom: 8, paddingHorizontal: 4 }}>
-      <T v="overline" tone="faint" style={{ flex: 1 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", marginTop: 24, marginBottom: 8, paddingLeft: 16, minHeight: 32 }}>
+      <T v="titleSmall" tone="accent" style={{ flex: 1 }} accessibilityRole="header">
         {children}
       </T>
-      {action && (
-        <Pressable onPress={onAction} hitSlop={10}>
-          <T v="label" tone="accent">
-            {action}
-          </T>
-        </Pressable>
-      )}
+      {action && <Button title={action} variant="ghost" size="sm" onPress={onAction} />}
     </View>
   );
 }
 
 // --- buttons -------------------------------------------------------------------------------
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+/** primary: filled · secondary: tonal · outline: outlined · ghost: text · danger: tonal error */
+type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger";
 
 export function Button({
   title,
@@ -393,38 +417,46 @@ export function Button({
   flex?: boolean;
 }) {
   const { c } = useTheme();
-  const bg = { primary: c.accent, secondary: c.surface2, ghost: "transparent", danger: alpha(c.neg, 0.12) }[variant];
-  const fg = { primary: c.accentInk, secondary: c.text, ghost: c.muted, danger: c.neg }[variant];
-  const h = size === "sm" ? 34 : size === "lg" ? 52 : 44;
+  const off = disabled || loading;
+  const bg = off
+    ? variant === "ghost" || variant === "outline"
+      ? "transparent"
+      : alpha(c.text, 0.12)
+    : { primary: c.primary, secondary: c.secondaryContainer, outline: "transparent", ghost: "transparent", danger: c.errorContainer }[variant];
+  const fg = off ? alpha(c.text, 0.38) : { primary: c.onPrimary, secondary: c.onSecondaryContainer, outline: c.primary, ghost: c.primary, danger: c.onErrorContainer }[variant];
+  const h = size === "sm" ? 32 : size === "lg" ? 56 : 40;
+  const pad = variant === "ghost" ? 12 : size === "lg" ? 24 : size === "sm" ? 14 : Icon ? 16 : 24;
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled: !!off, busy: !!loading }}
       onPress={() => {
         haptic();
         onPress?.();
       }}
-      disabled={disabled || loading}
+      disabled={off}
+      {...ripple(fg)}
       style={({ pressed }) => [
         {
           height: h,
-          paddingHorizontal: size === "sm" ? 12 : 18,
-          borderRadius: size === "lg" ? 16 : 12,
+          paddingHorizontal: pad,
+          borderRadius: h / 2,
           backgroundColor: bg,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "center",
           gap: 8,
-          borderWidth: variant === "secondary" ? StyleSheet.hairlineWidth : 0,
-          borderColor: c.border,
-          opacity: disabled ? 0.5 : 1,
-          transform: [{ scale: pressed ? 0.98 : 1 }],
+          overflow: "hidden",
+          borderWidth: variant === "outline" ? 1 : 0,
+          borderColor: off ? alpha(c.text, 0.12) : c.outline,
         },
+        pressed && Platform.OS !== "android" && { opacity: 0.85 },
         flex && { flex: 1 },
         style,
       ]}
     >
-      {loading ? <ActivityIndicator size="small" color={fg} /> : Icon ? <Icon size={size === "sm" ? 15 : 18} color={fg} /> : null}
-      <Text style={{ color: fg, fontFamily: fonts.semibold, fontSize: size === "sm" ? 13 : 15 }} numberOfLines={1}>
+      {loading ? <ActivityIndicator size="small" color={fg} /> : Icon ? <Icon size={size === "lg" ? 22 : 18} color={fg} /> : null}
+      <Text style={[textStyle(size === "lg" ? "titleMedium" : "labelLarge"), { color: fg }]} numberOfLines={1}>
         {title}
       </Text>
     </Pressable>
@@ -444,12 +476,13 @@ export function IconButton({
   label: string;
   onPress?: () => void;
   tone?: "muted" | "accent" | "text" | "neg";
+  /** Filled (accent) or tonal (other tones) container. */
   filled?: boolean;
   badge?: boolean;
   size?: number;
 }) {
   const { c } = useTheme();
-  const color = c[tone];
+  const color = filled ? (tone === "accent" ? c.onPrimary : c.onSecondaryContainer) : c[tone];
   return (
     <Pressable
       accessibilityRole="button"
@@ -458,133 +491,187 @@ export function IconButton({
         haptic();
         onPress?.();
       }}
-      hitSlop={6}
+      hitSlop={4}
+      android_ripple={{ color: alpha(color, 0.12), borderless: !filled, radius: size / 2 }}
       style={({ pressed }) => ({
         width: size,
         height: size,
-        borderRadius: size / 2.8,
+        borderRadius: size / 2,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: filled ? (tone === "accent" ? c.accent : c.surface2) : pressed ? c.surface2 : "transparent",
+        backgroundColor: filled ? (tone === "accent" ? c.primary : c.secondaryContainer) : pressed && Platform.OS !== "android" ? alpha(c.text, 0.08) : "transparent",
       })}
     >
-      <Icon size={size * 0.47} color={filled && tone === "accent" ? c.accentInk : color} />
-      {badge && <View style={{ position: "absolute", top: size * 0.2, right: size * 0.2, width: 9, height: 9, borderRadius: 5, backgroundColor: c.accent, borderWidth: 2, borderColor: c.bg }} />}
+      <Icon size={Math.round(size * 0.6)} color={color} />
+      {badge && <View style={{ position: "absolute", top: size * 0.2, right: size * 0.2, width: 6, height: 6, borderRadius: 3, backgroundColor: c.error }} />}
     </Pressable>
   );
 }
 
-/** Floating action button. */
-export function Fab({ icon: Icon, label, onPress }: { icon: LucideIcon; label: string; onPress: () => void }) {
+/** Floating action button; with `extended` it shows its label. */
+export function Fab({ icon: Icon, label, onPress, extended }: { icon: LucideIcon; label: string; onPress: () => void; extended?: boolean }) {
   const { c } = useTheme();
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={() => {
-        haptic();
-        onPress();
-      }}
-      style={({ pressed }) => ({
+    <View
+      style={{
         position: "absolute",
-        right: 18,
-        bottom: 18,
-        width: 58,
-        height: 58,
-        borderRadius: 20,
-        backgroundColor: c.accent,
-        alignItems: "center",
-        justifyContent: "center",
-        transform: [{ scale: pressed ? 0.95 : 1 }],
+        right: 16,
+        bottom: 16,
+        borderRadius: 16,
+        backgroundColor: c.primaryContainer,
         ...Platform.select({
-          ios: { shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 12, shadowOffset: { width: 0, height: 6 } },
-          android: { elevation: 6 },
-          default: {},
+          ios: { shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
+          android: { elevation: 3 },
+          default: { boxShadow: "0 1px 3px rgba(0,0,0,.3), 0 4px 8px 3px rgba(0,0,0,.15)" } as ViewStyle,
         }),
-      })}
+      }}
     >
-      <Icon size={26} color={c.accentInk} />
-    </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={() => {
+          haptic();
+          onPress();
+        }}
+        {...ripple(c.onPrimaryContainer)}
+        style={({ pressed }) => ({
+          height: 56,
+          minWidth: 56,
+          paddingHorizontal: extended ? 16 : 0,
+          borderRadius: 16,
+          overflow: "hidden",
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 12,
+          opacity: pressed && Platform.OS !== "android" ? 0.85 : 1,
+        })}
+      >
+        <Icon size={24} color={c.onPrimaryContainer} />
+        {extended && <Text style={[textStyle("labelLarge"), { color: c.onPrimaryContainer }]}>{label}</Text>}
+      </Pressable>
+    </View>
   );
 }
 
 // --- form controls -------------------------------------------------------------------------
 
-export function inputStyle(c: Colors): TextStyle {
+/** Material 3 outlined text field. */
+export function inputStyle(c: Colors, focus = false): TextStyle {
   return {
-    minHeight: 46,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: c.border,
-    backgroundColor: c.surface2,
-    paddingHorizontal: 14,
-    fontSize: 15,
-    fontFamily: fonts.sans,
+    minHeight: 56,
+    borderRadius: shape.xs,
+    borderWidth: focus ? 2 : 1,
+    borderColor: focus ? c.primary : c.outline,
+    backgroundColor: "transparent",
+    // Keep the text still when the focused border gets thicker.
+    paddingHorizontal: focus ? 15 : 16,
+    ...textStyle("bodyLarge"),
     color: c.text,
     // The web build (development only) would draw the browser's focus outline on top.
-    ...(Platform.OS === "web" ? { outlineWidth: 0 } : {}),
+    ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as unknown as TextStyle) : {}),
   };
+}
+
+/** A field's label, which an outlined field shows in a notch of its border. */
+const FieldLabel = createContext<string | null>(null);
+
+function Notch({ label, focus, error }: { label: string | null; focus?: boolean; error?: boolean }) {
+  const { c } = useTheme();
+  const bg = useSurface();
+  if (!label) return null;
+  return (
+    <View pointerEvents="none" style={{ position: "absolute", left: 12, top: -8, paddingHorizontal: 4, backgroundColor: bg }}>
+      <Text style={[textStyle("bodySmall"), { color: error ? c.error : focus ? c.primary : c.muted }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
 }
 
 export function Input({ style, multiline, ...rest }: TextInputProps) {
   const { c } = useTheme();
+  const label = useContext(FieldLabel);
   const [focus, setFocus] = useState(false);
   return (
-    <TextInput
-      placeholderTextColor={c.faint}
-      selectionColor={c.accent}
-      {...rest}
-      multiline={multiline}
-      onFocus={(e) => {
-        setFocus(true);
-        rest.onFocus?.(e);
-      }}
-      onBlur={(e) => {
-        setFocus(false);
-        rest.onBlur?.(e);
-      }}
-      style={[inputStyle(c), multiline && { minHeight: 90, paddingTop: 12, textAlignVertical: "top" }, focus && { borderColor: c.accent }, style]}
-    />
+    <View>
+      <TextInput
+        placeholderTextColor={c.muted}
+        selectionColor={c.primary}
+        cursorColor={c.primary}
+        accessibilityLabel={label ?? undefined}
+        {...rest}
+        multiline={multiline}
+        onFocus={(e) => {
+          setFocus(true);
+          rest.onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocus(false);
+          rest.onBlur?.(e);
+        }}
+        style={[inputStyle(c, focus), multiline && { minHeight: 112, paddingTop: 16, paddingBottom: 12, textAlignVertical: "top" }, style]}
+      />
+      <Notch label={label} focus={focus} />
+    </View>
   );
 }
 
-export function SearchInput({ value, onChangeText, placeholder = "Search…", autoFocus, onSubmitEditing }: { value: string; onChangeText: (s: string) => void; placeholder?: string; autoFocus?: boolean; onSubmitEditing?: () => void }) {
+/** An outlined field that opens something (a picker) instead of taking text. */
+export function FieldButton({ onPress, children, accessibilityLabel }: { onPress: () => void; children: ReactNode; accessibilityLabel?: string }) {
+  const { c } = useTheme();
+  const label = useContext(FieldLabel);
+  return (
+    <View>
+      <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label ?? undefined} onPress={onPress} {...ripple(c.text)} style={[inputStyle(c), { flexDirection: "row", alignItems: "center", gap: 12, paddingRight: 12, overflow: "hidden" }]}>
+        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 12 }}>{children}</View>
+        <ChevronDown size={20} color={c.muted} />
+      </Pressable>
+      <Notch label={label} />
+    </View>
+  );
+}
+
+/** Material 3 search bar: a pill on a tonal container. */
+export function SearchInput({ value, onChangeText, placeholder = "Search", autoFocus, onSubmitEditing }: { value: string; onChangeText: (s: string) => void; placeholder?: string; autoFocus?: boolean; onSubmitEditing?: () => void }) {
   const { c } = useTheme();
   return (
-    <View style={[inputStyle(c), { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12 }]}>
-      <Search size={17} color={c.faint} />
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 12, height: 48, borderRadius: 24, paddingLeft: 16, paddingRight: 8, backgroundColor: c.surfaceContainerHigh }}>
+      <Search size={20} color={c.muted} style={{ flexShrink: 0 }} />
       <TextInput
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={c.faint}
-        selectionColor={c.accent}
+        placeholderTextColor={c.muted}
+        selectionColor={c.primary}
+        cursorColor={c.primary}
         autoFocus={autoFocus}
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="search"
         onSubmitEditing={onSubmitEditing}
-        style={{ flex: 1, fontSize: 15, fontFamily: fonts.sans, color: c.text, paddingVertical: 10, ...(Platform.OS === "web" ? { outlineWidth: 0 } : {}) }}
+        style={[textStyle("bodyLarge"), { flex: 1, minWidth: 0, color: c.text, paddingVertical: 8, ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as unknown as TextStyle) : {}) }]}
       />
-      {value ? (
-        <Pressable onPress={() => onChangeText("")} hitSlop={10} accessibilityLabel="Clear search">
-          <X size={17} color={c.faint} />
-        </Pressable>
-      ) : null}
+      {value ? <IconButton icon={X} label="Clear search" size={36} onPress={() => onChangeText("")} /> : null}
     </View>
   );
 }
 
+/** A labelled form control. Text fields, selects and dates show the label in their border. */
 export function Field({ label, hint, children, style }: { label: string; hint?: ReactNode; children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const only = Children.count(children) === 1 && isValidElement(children) ? children : null;
+  const notched = only != null && (only.type === Input || only.type === Select || only.type === DateField || only.type === FieldButton);
   return (
-    <View style={[{ marginBottom: 14 }, style]}>
-      <T v="label" tone="muted" style={{ marginBottom: 6 }}>
-        {label}
-      </T>
-      {children}
+    <View style={[{ marginBottom: 16, marginTop: notched ? 8 : 0 }, style]}>
+      {!notched && (
+        <T v="titleSmall" tone="muted" style={{ marginBottom: 8 }}>
+          {label}
+        </T>
+      )}
+      <FieldLabel.Provider value={notched ? label : null}>{children}</FieldLabel.Provider>
       {hint ? (
         typeof hint === "string" ? (
-          <T v="caption" tone="faint" style={{ marginTop: 5 }}>
+          <T v="bodySmall" tone="muted" style={{ marginTop: 4, paddingHorizontal: 16 }}>
             {hint}
           </T>
         ) : (
@@ -595,33 +682,86 @@ export function Field({ label, hint, children, style }: { label: string; hint?: 
   );
 }
 
-export function Toggle({ value, onValueChange, disabled }: { value: boolean; onValueChange: (v: boolean) => void; disabled?: boolean }) {
+/** Material 3 switch (Android, web); iOS shows its own. */
+export function Toggle({ value, onValueChange, disabled, label }: { value: boolean; onValueChange: (v: boolean) => void; disabled?: boolean; label?: string }) {
   const { c } = useTheme();
+  const [pos] = useState(() => new Animated.Value(value ? 1 : 0));
+  const [pressed, setPressed] = useState(false);
+  useEffect(() => {
+    Animated.timing(pos, { toValue: value ? 1 : 0, duration: 200, useNativeDriver: false }).start();
+  }, [value, pos]);
+  const change = (v: boolean) => {
+    haptic();
+    onValueChange(v);
+  };
+  if (ios) {
+    return <Switch value={value} disabled={disabled} onValueChange={change} trackColor={{ false: c.surface3, true: c.primary }} ios_backgroundColor={c.surface3} accessibilityLabel={label} />;
+  }
+  // Thumb: 16 off, 24 on, 28 while pressed; its centre moves from 14 to 34 inside the 2-pt border.
+  const size = pressed ? 28 : pos.interpolate({ inputRange: [0, 1], outputRange: [16, 24] });
+  const left = pos.interpolate({ inputRange: [0, 1], outputRange: pressed ? [0, 20] : [6, 22] });
+  const top = pressed ? 0 : pos.interpolate({ inputRange: [0, 1], outputRange: [6, 2] });
   return (
-    <Switch
-      value={value}
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value, disabled }}
       disabled={disabled}
-      onValueChange={(v) => {
-        haptic();
-        onValueChange(v);
-      }}
-      trackColor={{ false: c.surface3, true: c.accent }}
-      thumbColor={Platform.OS === "android" ? (value ? c.accentInk : "#f4f4f5") : undefined}
-      ios_backgroundColor={c.surface3}
-    />
+      onPress={() => change(!value)}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      hitSlop={8}
+      style={{ opacity: disabled ? 0.38 : 1 }}
+    >
+      <View
+        style={{
+          width: 52,
+          height: 32,
+          borderRadius: 16,
+          borderWidth: 2,
+          borderColor: value ? c.primary : c.outline,
+          backgroundColor: value ? c.primary : c.surfaceContainerHighest,
+          justifyContent: "center",
+        }}
+      >
+        <Animated.View
+          style={{
+            position: "absolute",
+            width: size,
+            height: size,
+            borderRadius: 14,
+            left,
+            top,
+            backgroundColor: value ? c.onPrimary : c.outline,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {value && <Check size={16} color={c.primary} strokeWidth={3} />}
+        </Animated.View>
+      </View>
+    </Pressable>
   );
 }
 
-/** Label + toggle row. */
+/** Label + switch row; the whole row toggles. */
 export function ToggleRow({ title, subtitle, value, onValueChange }: { title: string; subtitle?: string; value: boolean; onValueChange: (v: boolean) => void }) {
-  return <Row title={title} subtitle={subtitle} trailing={<Toggle value={value} onValueChange={onValueChange} />} />;
+  return <Row title={title} subtitle={subtitle} onPress={() => onValueChange(!value)} trailing={<Toggle value={value} onValueChange={onValueChange} label={title} />} />;
 }
 
+/** Material 3 segmented buttons. */
 export function Segmented<V extends string>({ options, value, onChange, style }: { options: { value: V; label: string }[]; value: V; onChange: (v: V) => void; style?: StyleProp<ViewStyle> }) {
   const { c } = useTheme();
+  // The selected segment shows a check mark when every segment has room for it.
+  const [width, setWidth] = useState(0);
+  const check = width / options.length >= 104;
   return (
-    <View style={[{ flexDirection: "row", backgroundColor: c.surface2, borderRadius: 12, padding: 3, borderWidth: StyleSheet.hairlineWidth, borderColor: c.border }, style]}>
-      {options.map((o) => {
+    <View
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={[{ flexDirection: "row", height: 40, borderRadius: 20, borderWidth: 1, borderColor: c.outline, overflow: "hidden" }, style]}
+      accessibilityRole="tablist"
+    >
+      {options.map((o, i) => {
         const on = o.value === value;
         return (
           <Pressable
@@ -632,9 +772,21 @@ export function Segmented<V extends string>({ options, value, onChange, style }:
               haptic();
               onChange(o.value);
             }}
-            style={{ flex: 1, paddingVertical: 8, paddingHorizontal: 6, borderRadius: 9, alignItems: "center", backgroundColor: on ? c.surface : "transparent", ...(on && Platform.OS === "ios" ? { shadowColor: "#000", shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } } : {}) }}
+            {...ripple(c.text)}
+            style={{
+              flex: 1,
+              flexDirection: "row",
+              gap: 6,
+              paddingHorizontal: 8,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: on ? c.secondaryContainer : "transparent",
+              borderLeftWidth: i ? 1 : 0,
+              borderLeftColor: c.outline,
+            }}
           >
-            <Text numberOfLines={1} style={{ fontFamily: on ? fonts.semibold : fonts.medium, fontSize: 13, color: on ? c.text : c.muted }}>
+            {on && check && <Check size={18} color={c.onSecondaryContainer} />}
+            <Text numberOfLines={1} style={[textStyle("labelLarge"), { color: on ? c.onSecondaryContainer : c.text }]}>
               {o.label}
             </Text>
           </Pressable>
@@ -644,34 +796,63 @@ export function Segmented<V extends string>({ options, value, onChange, style }:
   );
 }
 
+/** Material 3 filter chip. A `color` (a category's) tints it when selected. */
 export function Chip({ label, selected, onPress, color, icon: Icon }: { label: string; selected?: boolean; onPress?: () => void; color?: string | null; icon?: LucideIcon }) {
   const { c } = useTheme();
-  const tint = color ?? c.accent;
+  const fg = selected ? (color ? c.text : c.onSecondaryContainer) : c.muted;
+  const Lead = selected && !Icon && !color ? Check : Icon;
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!selected }}
       onPress={() => {
         haptic();
         onPress?.();
       }}
+      {...ripple(c.text)}
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 6,
-        paddingHorizontal: 12,
-        height: 34,
-        borderRadius: 17,
-        borderWidth: 1,
-        borderColor: selected ? tint : c.border,
-        backgroundColor: selected ? alpha(tint, 0.14) : c.surface,
+        gap: 8,
+        paddingLeft: Lead ? 8 : 16,
+        paddingRight: 16,
+        height: 32,
+        borderRadius: shape.sm,
+        overflow: "hidden",
+        borderWidth: selected ? 0 : 1,
+        borderColor: c.outlineVariant,
+        backgroundColor: selected ? (color ? alpha(color, 0.2) : c.secondaryContainer) : "transparent",
       }}
     >
-      {Icon && <Icon size={14} color={selected ? tint : c.muted} />}
-      <Text style={{ fontFamily: fonts.medium, fontSize: 13, color: selected ? (color ? c.text : c.accent) : c.muted }}>{label}</Text>
+      {Lead && <Lead size={18} color={selected && color ? color : fg} />}
+      <Text style={[textStyle("labelLarge"), { color: fg }]}>{label}</Text>
     </Pressable>
   );
 }
 
-/** Pick one value from a list, in a bottom sheet with search. */
+/** Material 3 checkbox (display only: the row around it handles the tap). */
+export function Checkbox({ checked }: { checked: boolean }) {
+  const { c } = useTheme();
+  return (
+    <View
+      style={{
+        width: 18,
+        height: 18,
+        borderRadius: 2,
+        borderWidth: checked ? 0 : 2,
+        borderColor: c.muted,
+        backgroundColor: checked ? c.primary : "transparent",
+        alignItems: "center",
+        justifyContent: "center",
+        margin: 3,
+      }}
+    >
+      {checked && <Check size={14} color={c.onPrimary} strokeWidth={3} />}
+    </View>
+  );
+}
+
+/** Material 3 exposed dropdown: an outlined field that opens a bottom sheet with the choices. */
 export function Select<V extends string | number>({
   value,
   options,
@@ -692,21 +873,30 @@ export function Select<V extends string | number>({
   searchable?: boolean;
 }) {
   const { c } = useTheme();
+  const label = useContext(FieldLabel);
   const [open, setOpen] = useState(false);
   const current = options.find((o) => o.value === value);
   return (
     <>
-      <Pressable onPress={() => setOpen(true)} style={[inputStyle(c), { flexDirection: "row", alignItems: "center", gap: 8 }]}>
-        {current?.leading}
-        <Text numberOfLines={1} style={{ flex: 1, fontFamily: fonts.sans, fontSize: 15, color: current ? c.text : c.faint }}>
-          {current?.label ?? (allowNone && value == null ? noneLabel : placeholder)}
-        </Text>
-        <ChevronDown size={18} color={c.faint} />
-      </Pressable>
+      <View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label ?? title ?? placeholder}
+          onPress={() => setOpen(true)}
+          style={[inputStyle(c, open), { flexDirection: "row", alignItems: "center", gap: 12, paddingRight: 12 }]}
+        >
+          {current?.leading}
+          <Text numberOfLines={1} style={[textStyle("bodyLarge"), { flex: 1, color: current || (allowNone && value == null) ? c.text : c.muted }]}>
+            {current?.label ?? (allowNone && value == null ? noneLabel : placeholder)}
+          </Text>
+          <ChevronDown size={20} color={c.muted} />
+        </Pressable>
+        <Notch label={label} focus={open} />
+      </View>
       <PickerSheet
         open={open}
         onClose={() => setOpen(false)}
-        title={title ?? placeholder}
+        title={title ?? label ?? placeholder}
         options={allowNone ? [{ value: null, label: noneLabel }, ...options] : options}
         value={value ?? null}
         searchable={searchable ?? options.length > 8}
@@ -762,30 +952,36 @@ export function PickerSheet<V>({
         keyboardShouldPersistTaps="handled"
         style={{ flexGrow: 0 }}
         contentContainerStyle={{ paddingBottom: 12 }}
-        renderItem={({ item }) => (
-          <Pressable
-            onPress={() => {
-              haptic();
-              if (!multi) setQ("");
-              onPick(item.value);
-            }}
-            android_ripple={{ color: c.surface3 }}
-            style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 20, paddingVertical: 12, minHeight: 50 }}
-          >
-            {item.leading}
-            <View style={{ flex: 1 }}>
-              <T weight={isOn(item.value) ? "semibold" : undefined} numberOfLines={1}>
-                {item.label}
-              </T>
-              {item.hint && (
-                <T v="caption" tone="muted" numberOfLines={1}>
-                  {item.hint}
+        renderItem={({ item }) => {
+          const on = isOn(item.value);
+          return (
+            <Pressable
+              accessibilityRole={multi ? "checkbox" : "radio"}
+              accessibilityState={{ checked: on }}
+              onPress={() => {
+                haptic();
+                if (!multi) setQ("");
+                onPick(item.value);
+              }}
+              {...ripple(c.text)}
+              style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 24, paddingVertical: 8, minHeight: 56 }, on && !multi && { backgroundColor: c.secondaryContainer }, pressedStyle(pressed, c)]}
+            >
+              {multi && <Checkbox checked={on} />}
+              {item.leading}
+              <View style={{ flex: 1 }}>
+                <T v="bodyLarge" numberOfLines={1} style={on && !multi ? { color: c.onSecondaryContainer } : undefined}>
+                  {item.label}
                 </T>
-              )}
-            </View>
-            {isOn(item.value) ? <Check size={18} color={c.accent} /> : multi ? <Circle size={18} color={c.border} /> : null}
-          </Pressable>
-        )}
+                {item.hint && (
+                  <T v="bodyMedium" tone="muted" numberOfLines={1}>
+                    {item.hint}
+                  </T>
+                )}
+              </View>
+              {on && !multi && <Check size={20} color={c.onSecondaryContainer} />}
+            </Pressable>
+          );
+        }}
         ListEmptyComponent={
           <T tone="muted" center style={{ padding: 24 }}>
             Nothing matches.
@@ -799,6 +995,7 @@ export function PickerSheet<V>({
 /** A date field (YYYY-MM-DD) with the platform date picker. */
 export function DateField({ value, onChange, placeholder = "Pick a date", clearable }: { value: string | null | undefined; onChange: (v: string | null) => void; placeholder?: string; clearable?: boolean }) {
   const { c, dark } = useTheme();
+  const label = useContext(FieldLabel);
   const [open, setOpen] = useState(false);
   if (Platform.OS === "web") {
     return <Input value={value ?? ""} onChangeText={(t) => onChange(t || null)} placeholder="YYYY-MM-DD" />;
@@ -806,14 +1003,13 @@ export function DateField({ value, onChange, placeholder = "Pick a date", cleara
   const d = value ? new Date(`${value}T12:00:00`) : new Date();
   return (
     <>
-      <Pressable onPress={() => setOpen(true)} style={[inputStyle(c), { flexDirection: "row", alignItems: "center" }]}>
-        <Text style={{ flex: 1, fontFamily: fonts.sans, fontSize: 15, color: value ? c.text : c.faint }}>{value ? fmtDate(value, "long") : placeholder}</Text>
-        {clearable && value ? (
-          <Pressable onPress={() => onChange(null)} hitSlop={10}>
-            <X size={17} color={c.faint} />
-          </Pressable>
-        ) : null}
-      </Pressable>
+      <View>
+        <Pressable accessibilityRole="button" accessibilityLabel={label ?? placeholder} onPress={() => setOpen(true)} style={[inputStyle(c, open), { flexDirection: "row", alignItems: "center", paddingRight: 8 }]}>
+          <Text style={[textStyle("bodyLarge"), { flex: 1, color: value ? c.text : c.muted }]}>{value ? fmtDate(value, "long") : placeholder}</Text>
+          {clearable && value ? <IconButton icon={X} label="Clear date" size={36} onPress={() => onChange(null)} /> : null}
+        </Pressable>
+        <Notch label={label} focus={open} />
+      </View>
       {open && Platform.OS === "android" && (
         <DateTimePicker
           value={d}
@@ -824,11 +1020,11 @@ export function DateField({ value, onChange, placeholder = "Pick a date", cleara
           }}
         />
       )}
-      {Platform.OS === "ios" && (
-        <Sheet open={open} onClose={() => setOpen(false)} title="Date">
+      {ios && (
+        <Sheet open={open} onClose={() => setOpen(false)} title={label ?? "Date"}>
           <View style={{ alignItems: "center", paddingBottom: 16 }}>
-            <DateTimePicker value={d} mode="date" display="inline" accentColor={c.accent} themeVariant={dark ? "dark" : "light"} onChange={(_, picked) => picked && onChange(todayIso(picked))} />
-            <Button title="Done" variant="primary" onPress={() => setOpen(false)} style={{ alignSelf: "stretch", marginHorizontal: 16 }} />
+            <DateTimePicker value={d} mode="date" display="inline" accentColor={c.primary} themeVariant={dark ? "dark" : "light"} onChange={(_, picked) => picked && onChange(todayIso(picked))} />
+            <Button title="Done" variant="primary" onPress={() => setOpen(false)} style={{ alignSelf: "stretch", marginHorizontal: 24 }} />
           </View>
         </Sheet>
       )}
@@ -868,34 +1064,48 @@ export function Money({
   );
 }
 
+/** A small status label. */
 export function Badge({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "accent" | "pos" | "neg" | "warn" }) {
   const { c } = useTheme();
   const map = {
-    neutral: [c.surface2, c.muted],
-    accent: [c.accentSoft, c.accent],
-    pos: [alpha(c.pos, 0.12), c.pos],
-    neg: [alpha(c.neg, 0.12), c.neg],
-    warn: [alpha(c.warn, 0.15), c.warn],
+    neutral: [c.surfaceContainerHighest, c.muted],
+    accent: [c.secondaryContainer, c.onSecondaryContainer],
+    pos: [c.posContainer, c.onPosContainer],
+    neg: [c.errorContainer, c.onErrorContainer],
+    warn: [c.warnContainer, c.onWarnContainer],
   } as const;
   const [bg, fg] = map[tone];
   return (
-    <View style={{ backgroundColor: bg, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, alignSelf: "flex-start" }}>
-      <Text style={{ color: fg, fontFamily: fonts.medium, fontSize: 11 }}>{children}</Text>
+    <View style={{ backgroundColor: bg, borderRadius: shape.sm, paddingHorizontal: 8, paddingVertical: 2, alignSelf: "flex-start" }}>
+      <Text style={[textStyle("labelMedium"), { color: fg }]}>{children}</Text>
     </View>
   );
 }
 
-export function Progress({ value, color, height = 8 }: { value: number; color?: string | null; height?: number }) {
+/** Material 3 linear progress indicator (with the track's gap and stop dot). */
+export function Progress({ value, color, height = 6 }: { value: number; color?: string | null; height?: number }) {
   const { c } = useTheme();
   const v = Math.max(0, Math.min(100, value || 0));
   const [anim] = useState(() => new Animated.Value(0));
+  const [w, setW] = useState(0);
   useEffect(() => {
     Animated.timing(anim, { toValue: v, duration: 700, useNativeDriver: false }).start();
   }, [v, anim]);
-  const bg = value > 100 ? c.neg : value > 85 ? c.warn : (color ?? c.accent);
+  const fill = value > 100 ? c.error : value > 85 ? c.warn : (color ?? c.primary);
+  const gap = v > 0 && v < 100 ? 4 : 0;
+  const width = anim.interpolate({ inputRange: [0, 100], outputRange: [0, w] });
   return (
-    <View style={{ height, borderRadius: height, backgroundColor: c.surface3, overflow: "hidden" }}>
-      <Animated.View style={{ height, borderRadius: height, backgroundColor: bg, width: anim.interpolate({ inputRange: [0, 100], outputRange: ["0%", "100%"] }) }} />
+    <View
+      accessibilityRole="progressbar"
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(v) }}
+      onLayout={(e) => setW(e.nativeEvent.layout.width)}
+      style={{ height, flexDirection: "row" }}
+    >
+      <Animated.View style={{ height, borderRadius: height / 2, backgroundColor: fill, width }} />
+      <View style={{ width: gap }} />
+      <View style={{ flex: 1, height, borderRadius: height / 2, backgroundColor: c.secondaryContainer, alignItems: "flex-end", justifyContent: "center", paddingRight: (height - 4) / 2 }}>
+        {v < 100 && <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: fill }} />}
+      </View>
     </View>
   );
 }
@@ -945,32 +1155,35 @@ const ICONS: Record<string, LucideIcon> = {
 };
 export const ICON_NAMES = Object.keys(ICONS);
 
+/** A category's icon in a circle of its colour. */
 export function CategoryDot({ icon, color, size = "md" }: { icon?: string | null; color?: string | null; size?: "sm" | "md" | "lg" }) {
+  const { c, dark } = useTheme();
   const Icon = (icon && ICONS[icon]) || Circle;
-  const col = color ?? "#8d94a2";
-  const box = size === "sm" ? 28 : size === "md" ? 38 : 46;
+  const col = color ?? c.outline;
+  const box = size === "sm" ? 28 : size === "md" ? 40 : 48;
   return (
-    <View style={{ width: box, height: box, borderRadius: box / 3, backgroundColor: alpha(col, 0.14), alignItems: "center", justifyContent: "center" }}>
-      <Icon size={size === "sm" ? 14 : 19} color={col} strokeWidth={2} />
+    <View style={{ width: box, height: box, borderRadius: box / 2, backgroundColor: alpha(col, dark ? 0.22 : 0.16), alignItems: "center", justifyContent: "center" }}>
+      <Icon size={size === "sm" ? 15 : size === "md" ? 20 : 24} color={col} strokeWidth={2} />
     </View>
   );
 }
 
-export function Initials({ name, color, size = 38 }: { name: string; color?: string | null; size?: number }) {
-  const { c } = useTheme();
+/** A circular avatar with someone's initials. */
+export function Initials({ name, color, size = 40 }: { name: string; color?: string | null; size?: number }) {
+  const { c, dark } = useTheme();
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 3, backgroundColor: color ? alpha(color, 0.14) : c.surface3, alignItems: "center", justifyContent: "center" }}>
-      <Text style={{ fontFamily: fonts.semibold, fontSize: size * 0.32, color: color ?? c.muted }}>{initials(name)}</Text>
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color ? alpha(color, dark ? 0.22 : 0.16) : c.primaryContainer, alignItems: "center", justifyContent: "center" }}>
+      <Text style={[fonts.medium, { fontSize: size * 0.38, color: color ?? c.onPrimaryContainer }]}>{initials(name)}</Text>
     </View>
   );
 }
 
 export function Dot({ color, size = 10 }: { color?: string | null; size?: number }) {
   const { c } = useTheme();
-  return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color ?? c.faint }} />;
+  return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color ?? c.outline }} />;
 }
 
-export function Skeleton({ height = 16, width, radius = 10, style }: { height?: number; width?: ViewStyle["width"]; radius?: number; style?: StyleProp<ViewStyle> }) {
+export function Skeleton({ height = 16, width, radius = 8, style }: { height?: number; width?: ViewStyle["width"]; radius?: number; style?: StyleProp<ViewStyle> }) {
   const { c } = useTheme();
   const [pulse] = useState(() => new Animated.Value(0.5));
   useEffect(() => {
@@ -983,15 +1196,15 @@ export function Skeleton({ height = 16, width, radius = 10, style }: { height?: 
     loop.start();
     return () => loop.stop();
   }, [pulse]);
-  return <Animated.View style={[{ height, width, borderRadius: radius, backgroundColor: c.surface2, opacity: pulse }, style]} />;
+  return <Animated.View style={[{ height, width, borderRadius: radius, backgroundColor: c.surfaceContainerHighest, opacity: pulse }, style]} />;
 }
 
-/** Placeholder list while a screen loads. */
+/** Placeholder list while a screen loads, shaped like a list group. */
 export function LoadingList({ rows = 6 }: { rows?: number }) {
   return (
-    <View style={{ gap: 10 }}>
+    <View style={{ gap: 2 }}>
       {Array.from({ length: rows }, (_, i) => (
-        <Skeleton key={i} height={58} radius={16} />
+        <Skeleton key={i} height={64} radius={i === 0 || i === rows - 1 ? 20 : 4} />
       ))}
     </View>
   );
@@ -1001,18 +1214,18 @@ export function Empty({ icon: Icon, title, children, action }: { icon: LucideIco
   const { c } = useTheme();
   return (
     <View style={{ alignItems: "center", paddingHorizontal: 24, paddingVertical: 48 }}>
-      <View style={{ width: 52, height: 52, borderRadius: 18, backgroundColor: c.accentSoft, alignItems: "center", justifyContent: "center", marginBottom: 14 }}>
-        <Icon size={24} color={c.accent} />
+      <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: c.secondaryContainer, alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
+        <Icon size={32} color={c.onSecondaryContainer} />
       </View>
-      <T v="title" center>
+      <T v="titleLarge" center>
         {title}
       </T>
       {children ? (
-        <T v="small" tone="muted" center style={{ marginTop: 6, maxWidth: 320 }}>
+        <T v="bodyMedium" tone="muted" center style={{ marginTop: 8, maxWidth: 320 }}>
           {children}
         </T>
       ) : null}
-      {action && <View style={{ marginTop: 18 }}>{action}</View>}
+      {action && <View style={{ marginTop: 24 }}>{action}</View>}
     </View>
   );
 }
@@ -1021,8 +1234,9 @@ export function ErrorNote({ error }: { error: unknown }) {
   const { c } = useTheme();
   if (!error) return null;
   return (
-    <View style={{ backgroundColor: alpha(c.neg, 0.1), borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, marginVertical: 8 }}>
-      <T v="small" tone="neg">
+    <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-start", backgroundColor: c.errorContainer, borderRadius: shape.md, padding: 12, marginVertical: 8 }}>
+      <CircleAlert size={20} color={c.onErrorContainer} />
+      <T v="bodyMedium" style={{ flex: 1, color: c.onErrorContainer }}>
         {error instanceof Error ? error.message : String(error)}
       </T>
     </View>
@@ -1034,23 +1248,23 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
   const { c } = useTheme();
   return (
     <View style={{ alignItems: "center", paddingHorizontal: 24, paddingVertical: 48 }}>
-      <View style={{ width: 52, height: 52, borderRadius: 18, backgroundColor: alpha(c.neg, 0.12), alignItems: "center", justifyContent: "center", marginBottom: 14 }}>
-        <X size={24} color={c.neg} />
+      <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: c.errorContainer, alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
+        <CircleAlert size={32} color={c.onErrorContainer} />
       </View>
-      <T v="title" center>
+      <T v="titleLarge" center>
         Couldn't load this
       </T>
-      <T v="small" tone="muted" center style={{ marginTop: 6, maxWidth: 320 }}>
+      <T v="bodyMedium" tone="muted" center style={{ marginTop: 8, maxWidth: 320 }}>
         {error instanceof Error ? error.message : String(error)}
       </T>
-      {onRetry && <Button title="Try again" onPress={onRetry} style={{ marginTop: 18 }} />}
+      {onRetry && <Button title="Try again" variant="primary" onPress={onRetry} style={{ marginTop: 24 }} />}
     </View>
   );
 }
 
 // --- overlays ------------------------------------------------------------------------------
 
-/** Bottom sheet on a transparent modal: backdrop tap or the close button dismisses it. */
+/** Material 3 modal bottom sheet: the scrim or the close button dismisses it. */
 export function Sheet({
   open,
   onClose,
@@ -1071,31 +1285,33 @@ export function Sheet({
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior={ios ? "padding" : "height"} style={{ flex: 1 }}>
         <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay }]} onPress={onClose} accessibilityLabel="Close" />
         <View style={{ flex: 1 }} pointerEvents="box-none" />
-        <View
-          style={{
-            backgroundColor: c.surface,
-            borderTopLeftRadius: 28,
-            borderTopRightRadius: 28,
-            maxHeight: "92%",
-            ...(fill ? { height: "88%" } : {}),
-            paddingBottom: Math.max(insets.bottom, 12),
-          }}
-        >
-          <View style={{ alignItems: "center", paddingTop: 8 }}>
-            <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: c.surface3 }} />
-          </View>
-          {title !== undefined && (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 20, paddingRight: 10, paddingTop: 6, paddingBottom: 8 }}>
-              <View style={{ flex: 1 }}>{typeof title === "string" ? <T v="heading">{title}</T> : title}</View>
-              <IconButton icon={X} label="Close" onPress={onClose} />
+        <SurfaceProvider value={c.surfaceContainerLow}>
+          <View
+            style={{
+              backgroundColor: c.surfaceContainerLow,
+              borderTopLeftRadius: shape.xl,
+              borderTopRightRadius: shape.xl,
+              maxHeight: "92%",
+              ...(fill ? { height: "88%" } : {}),
+              paddingBottom: Math.max(insets.bottom, 12),
+            }}
+          >
+            <View style={{ alignItems: "center", paddingTop: 16, paddingBottom: title !== undefined ? 4 : 16 }}>
+              <View style={{ width: 32, height: 4, borderRadius: 2, backgroundColor: alpha(c.muted, 0.4) }} />
             </View>
-          )}
-          {children}
-          {footer}
-        </View>
+            {title !== undefined && (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 24, paddingRight: 12, paddingTop: 4, paddingBottom: 12 }}>
+                <View style={{ flex: 1 }}>{typeof title === "string" ? <T v="titleLarge">{title}</T> : title}</View>
+                <IconButton icon={X} label="Close" onPress={onClose} />
+              </View>
+            )}
+            {children}
+            {footer}
+          </View>
+        </SurfaceProvider>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -1104,7 +1320,7 @@ export function Sheet({
 /** Scrollable body for a Sheet holding a form. */
 export function SheetBody({ children }: { children: ReactNode }) {
   return (
-    <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
       {children}
     </ScrollView>
   );
@@ -1112,20 +1328,26 @@ export function SheetBody({ children }: { children: ReactNode }) {
 
 /** Colour swatches. */
 export function ColorPicker({ value, onChange, colors }: { value: string | null | undefined; onChange: (c: string) => void; colors: string[] }) {
-  const { c } = useTheme();
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-      {colors.map((col) => (
-        <Pressable
-          key={col}
-          accessibilityLabel={col}
-          onPress={() => {
-            haptic();
-            onChange(col);
-          }}
-          style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: col, borderWidth: value === col ? 3 : 0, borderColor: c.text }}
-        />
-      ))}
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+      {colors.map((col) => {
+        const on = value === col;
+        return (
+          <Pressable
+            key={col}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={col}
+            onPress={() => {
+              haptic();
+              onChange(col);
+            }}
+            style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: col, alignItems: "center", justifyContent: "center" }}
+          >
+            {on && <Check size={20} color="#ffffff" strokeWidth={3} />}
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

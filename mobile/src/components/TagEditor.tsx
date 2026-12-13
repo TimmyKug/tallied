@@ -44,7 +44,7 @@ export function TagEditor({ tags, onChange }: { tags: string[]; onChange: (t: st
           selectionColor={c.accent}
           autoCapitalize="none"
           autoCorrect={false}
-          style={{ flex: 1, minWidth: 80, fontFamily: fonts.sans, fontSize: 15, color: c.text, paddingVertical: 4 }}
+          style={{ flex: 1, minWidth: 80, ...fonts.sans, fontSize: 15, color: c.text, paddingVertical: 4 }}
         />
       </View>
       {focused && suggestions.length > 0 && (
