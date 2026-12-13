@@ -11,9 +11,14 @@ from tallied.db import models as m
 def wipe_user_data(db: Session, user_id: int) -> dict[str, int]:
     """Delete all of a user's finance data; the login, tokens and channels stay."""
     from tallied.importers.fints.sync import cancel_pending
+    from tallied.importers.traderepublic.sync import cancel_pending as cancel_broker_login
 
     for cid in db.scalars(select(m.BankConnection.id).where(m.BankConnection.user_id == user_id)):
         cancel_pending(cid)
+    for cid in db.scalars(
+        select(m.BrokerConnection.id).where(m.BrokerConnection.user_id == user_id)
+    ):
+        cancel_broker_login(cid)
     counts: dict[str, int] = {}
     # Order matters: bookings before the accounts, categories, budgets… they point at.
     for model in (
@@ -28,6 +33,7 @@ def wipe_user_data(db: Session, user_id: int) -> dict[str, int]:
         m.Rule,
         m.Tag,
         m.BankConnection,
+        m.BrokerConnection,
         m.Event,
         m.Category,
         m.Account,

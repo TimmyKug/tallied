@@ -24,6 +24,9 @@ code path in Tallied can move money.
 - **Automatic bank sync** with German banks via FinTS, read-only. Approval in your banking
   app (decoupled TAN), photoTAN and chipTAN work. Syncs about four times a day unattended
   and reminds you when the bank wants a fresh approval. [Set-up guide](docs/fints.md).
+- **Trade Republic** (optional, through the unofficial client pytr): card payments,
+  savings plans and trades, with investing booked as transfers to your depot, never as
+  spending. [Guide](docs/traderepublic.md).
 - **Imports** for everything else: CSV and Excel (exports of Sparkasse, Volksbanks, DKB, ING,
   comdirect and N26 are recognised as they are; a column-mapping wizard handles the rest,
   remembers each format and carries over categories from other apps), Finanzguru exports
@@ -101,6 +104,7 @@ Log in as `demo` / `demo-password`.
 
 - [Operator guide](docs/deploy.md): NixOS, Docker, settings, HTTPS, backups
 - [Bank sync with FinTS](docs/fints.md): product registration, connecting a bank, TANs
+- [Trade Republic](docs/traderepublic.md): sync through pytr, what is booked where
 - [AI assistants (MCP)](docs/mcp.md): scopes, tools, client set-up
 - [Android](docs/android.md): install as an app, notifications
 - [App for Android and iOS](docs/mobile.md): install with Obtainium, releases, iOS options

@@ -34,7 +34,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --frozen --extra mcp
+      - run: uv sync --frozen --extra mcp --extra traderepublic
       - run: uv run ruff format --check tallied tests
       - run: uv run ruff check tallied tests
       - run: uv run pyright
@@ -93,7 +93,7 @@ jobs:
       - name: Start a demo instance
         working-directory: backend
         run: |
-          uv sync --frozen
+          uv sync --frozen --extra traderepublic
           export TALLIED_SECRET_KEY=$(uv run tallied gen-key)
           uv run tallied migrate
           uv run tallied demo
@@ -105,6 +105,9 @@ jobs:
       - run: TALLIED_URL=http://localhost:8000 node e2e/smoke.cjs
       - if: failure()
         run: cat /tmp/tallied.log
+      # The demo server holds uv's cache lock; stop it before setup-uv prunes the cache.
+      - if: always()
+        run: pkill -f "tallied serve" || true
 
   nix:
     runs-on: ubuntu-latest

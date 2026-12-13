@@ -6,8 +6,9 @@ from sqlalchemy import select
 
 from tallied.config import get_settings
 from tallied.db import get_sessionmaker
-from tallied.db.models import BankConnection, User
+from tallied.db.models import BankConnection, BrokerConnection, User
 from tallied.importers.fints.sync import fints_enabled
+from tallied.importers.traderepublic.sync import available as brokers_available
 from tallied.worker.queue import enqueue
 
 
@@ -28,6 +29,21 @@ def tick() -> None:
                         "fints_sync",
                         {"connection_id": conn.id},
                         unique_key=f"fints_sync:{conn.id}",
+                    )
+        if brokers_available():
+            interval = timedelta(minutes=settings.fints_sync_interval_minutes)
+            for broker in db.scalars(
+                select(BrokerConnection).where(
+                    BrokerConnection.enabled.is_(True),
+                    BrokerConnection.status.in_(("ok", "error")),
+                )
+            ):
+                if broker.last_sync_at is None or now - broker.last_sync_at >= interval:
+                    enqueue(
+                        db,
+                        "broker_sync",
+                        {"connection_id": broker.id},
+                        unique_key=f"broker_sync:{broker.id}",
                     )
         day = now.strftime("%Y-%m-%d")
         for user_id in db.scalars(select(User.id)):

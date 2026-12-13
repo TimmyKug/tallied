@@ -1,0 +1,136 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "timestamp": "2026-11-02T08:00:00.000+0000",
+    "title": "Erika Mustermann",
+    "subtitle": "",
+    "eventType": "PAYMENT_INBOUND",
+    "status": "EXECUTED",
+    "amount": {"value": 1000.0, "currency": "EUR"},
+    "details": {"sections": []}
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "timestamp": "2026-11-02T09:30:00.000+0000",
+    "title": "iShares Core MSCI World USD (Acc)",
+    "subtitle": "Kauforder",
+    "eventType": "TRADING_TRADE_EXECUTED",
+    "status": "EXECUTED",
+    "icon": "logos/IE00B4L5Y983/v2",
+    "amount": {"value": -501.0, "currency": "EUR"},
+    "details": {"sections": [
+      {"type": "header", "data": {"icon": "logos/IE00B4L5Y983/v2", "status": "executed"}},
+      {"title": "Transaktion", "type": "table", "data": [
+        {"title": "Aktien", "detail": {"text": "4,2"}},
+        {"title": "Gebühr", "detail": {"text": "1,00 €"}}
+      ]}
+    ]}
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000003",
+    "timestamp": "2026-11-03T23:30:00.000+0000",
+    "title": "REWE",
+    "subtitle": "",
+    "eventType": "CARD_TRANSACTION",
+    "status": "EXECUTED",
+    "amount": {"value": -23.45, "currency": "EUR"},
+    "details": {"sections": []}
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000004",
+    "timestamp": "2026-11-15T07:00:00.000+0000",
+    "title": "iShares Core MSCI World USD (Acc)",
+    "subtitle": "Sparplan ausgeführt",
+    "eventType": "SAVINGS_PLAN_EXECUTED",
+    "status": "EXECUTED",
+    "icon": "logos/IE00B4L5Y983/v2",
+    "amount": {"value": -100.0, "currency": "EUR"},
+    "details": {"sections": [
+      {"type": "header", "data": {"icon": "logos/IE00B4L5Y983/v2", "status": "executed"}},
+      {"title": "Transaktion", "type": "table", "data": [
+        {"title": "Aktien", "detail": {"text": "0,8333"}},
+        {"title": "Gebühr", "detail": {"text": "Kostenlos"}}
+      ]}
+    ]}
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000005",
+    "timestamp": "2026-11-20T10:00:00.000+0000",
+    "title": "Vanguard FTSE All-World UCITS ETF",
+    "subtitle": "Verkaufsorder",
+    "eventType": "TRADING_TRADE_EXECUTED",
+    "status": "EXECUTED",
+    "icon": "logos/IE00BK5BQT80/v2",
+    "amount": {"value": 949.0, "currency": "EUR"},
+    "details": {"sections": [
+      {"type": "header", "data": {"icon": "logos/IE00BK5BQT80/v2", "status": "executed"}},
+      {"title": "Transaktion", "type": "table", "data": [
+        {"title": "Aktien", "detail": {"text": "10"}},
+        {"title": "Gebühr", "detail": {"text": "1,00 €"}},
+        {"title": "Steuer", "detail": {"text": "50,00 €"}}
+      ]}
+    ]}
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000006",
+    "timestamp": "2026-11-25T06:00:00.000+0000",
+    "title": "Vanguard FTSE All-World UCITS ETF",
+    "subtitle": "Bardividende",
+    "eventType": "CREDIT",
+    "status": "EXECUTED",
+    "icon": "logos/IE00BK5BQT80/v2",
+    "amount": {"value": 12.34, "currency": "EUR"},
+    "details": {"sections": [{"type": "header", "data": {"icon": "logos/IE00BK5BQT80/v2"}}]}
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000007",
+    "timestamp": "2026-12-01T05:00:00.000+0000",
+    "title": "Zinsen",
+    "subtitle": "",
+    "eventType": "INTEREST_PAYOUT",
+    "status": "EXECUTED",
+    "amount": {"value": 5.67, "currency": "EUR"},
+    "details": {"sections": []}
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000008",
+    "timestamp": "2026-12-02T09:00:00.000+0000",
+    "title": "iShares Core MSCI World USD (Acc)",
+    "subtitle": "Saveback",
+    "eventType": "BENEFITS_SAVEBACK_EXECUTION",
+    "status": "EXECUTED",
+    "icon": "logos/IE00B4L5Y983/v2",
+    "amount": {"value": -15.0, "currency": "EUR"},
+    "details": {"sections": [{"type": "header", "data": {"icon": "logos/IE00B4L5Y983/v2"}}]}
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000009",
+    "timestamp": "2026-12-03T12:00:00.000+0000",
+    "title": "Bäckerei Beispiel",
+    "subtitle": "",
+    "eventType": "CARD_TRANSACTION",
+    "status": "PENDING",
+    "amount": {"value": -4.2, "currency": "EUR"},
+    "details": {"sections": []}
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000010",
+    "timestamp": "2026-12-04T12:00:00.000+0000",
+    "title": "iShares Core MSCI World USD (Acc)",
+    "subtitle": "Kauforder",
+    "eventType": "TRADING_TRADE_EXECUTED",
+    "status": "CANCELED",
+    "icon": "logos/IE00B4L5Y983/v2",
+    "amount": {"value": -200.0, "currency": "EUR"},
+    "details": {"sections": []}
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000011",
+    "timestamp": "2026-12-05T12:00:00.000+0000",
+    "title": "Neue IBAN",
+    "subtitle": "",
+    "eventType": "NEW_TR_IBAN",
+    "status": "EXECUTED",
+    "details": {"sections": []}
+  }
+]

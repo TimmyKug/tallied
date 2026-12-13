@@ -8,10 +8,28 @@
   pnpm,
   fetchPnpmDeps,
   pnpmConfigHook,
+  pytr,
   withMcp ? true,
+  withTradeRepublic ? true,
 }:
 let
   version = (lib.importTOML ../backend/pyproject.toml).project.version;
+
+  # Trade Republic sync needs pytr's v2 web login (0.4.10); nixpkgs may still have an older
+  # one. Playwright is only for a browser-made login token Tallied doesn't use.
+  pytrModule = python3Packages.toPythonModule (
+    pytr.overridePythonAttrs (old: rec {
+      version = "0.4.10";
+      src = python3Packages.fetchPypi {
+        pname = "pytr";
+        inherit version;
+        hash = "sha256-Qdu5RG0pD8NrIUELVUdQQIjn/fSabmN2dckA7DUzgdU=";
+      };
+      dependencies = builtins.filter (d: (d.pname or "") != "playwright") (old.dependencies or [ ]);
+      pythonRemoveDeps = [ "playwright" ];
+      doCheck = false;
+    })
+  );
 
   frontend = stdenvNoCC.mkDerivation (finalAttrs: {
     pname = "tallied-frontend";
@@ -80,7 +98,8 @@ python3Packages.buildPythonApplication {
     ]
     ++ uvicorn.optional-dependencies.standard
     ++ psycopg.optional-dependencies.pool or [ ]
-    ++ lib.optional withMcp mcp;
+    ++ lib.optional withMcp mcp
+    ++ lib.optional withTradeRepublic pytrModule;
 
   # nixpkgs pins slightly different versions than uv.lock; the test suite (run in CI against
   # PostgreSQL) is what guards compatibility.
@@ -90,7 +109,8 @@ python3Packages.buildPythonApplication {
   pythonImportsCheck = [
     "tallied.api.app"
     "tallied.importers.fints.sync"
-  ];
+  ]
+  ++ lib.optional withTradeRepublic "pytr.api";
 
   postInstall = ''
     mkdir -p $out/share/tallied

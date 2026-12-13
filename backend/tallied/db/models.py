@@ -479,6 +479,31 @@ class BankConnection(Timestamped, Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
+class BrokerConnection(Timestamped, Base):
+    """A login at a broker without FinTS (today: Trade Republic, through pytr).
+
+    The PIN and the web session's cookies are encrypted with the instance's secret key.
+    """
+
+    __tablename__ = "broker_connections"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(32), default="traderepublic")
+    name: Mapped[str] = mapped_column(String(200))
+    login: Mapped[str] = mapped_column(String(100))  # phone number
+    pin_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
+    session_state: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # new | ok | error | login_required
+    status: Mapped[str] = mapped_column(String(32), default="new")
+    status_message: Mapped[str | None] = mapped_column(Text)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # "cash" / "depot" → Tallied account ID.
+    account_map: Mapped[dict[str, int]] = mapped_column(JSONType, default=dict)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
 # --- notifications, webhooks, audit --------------------------------------------------------
 
 

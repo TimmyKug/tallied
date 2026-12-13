@@ -30,6 +30,7 @@ from tallied.db.models import (
     OWN_ACCOUNT_TYPES,
     Account,
     BankConnection,
+    BrokerConnection,
     Budget,
     Category,
     Holding,
@@ -145,7 +146,14 @@ def transactions_csv(
 
 
 # Columns never exported, whatever the table.
-_SECRET = {"pin_encrypted", "client_state", "password_hash", "token_hash", "user_id"}
+_SECRET = {
+    "pin_encrypted",
+    "client_state",
+    "session_state",
+    "password_hash",
+    "token_hash",
+    "user_id",
+}
 
 
 def _value(v: Any) -> Any:
@@ -209,6 +217,10 @@ def export_json(caller: Caller = Depends(require("read")), db: Session = Depends
             if caller.is_user
             else {k: v for k, v in r.items() if k not in ("login", "customer_id")}
             for r in all_of(BankConnection)
+        ],
+        "broker_connections": [
+            r if caller.is_user else {k: v for k, v in r.items() if k != "login"}
+            for r in all_of(BrokerConnection)
         ],
         "notification_channels": channels,
         "transaction_groups": all_of(TransactionGroup),
