@@ -8,6 +8,7 @@ import { Badge, Button, Card, CardHeader, Divider, Empty, ErrorNote, Field, Icon
 import { del, get, patch, post, put } from "@/lib/api";
 import { confirm } from "@/lib/confirm";
 import { timeAgo } from "@/lib/format";
+import { isPhone, normalizePhone } from "@/lib/phone";
 import { useLedgerRefresh, useMe, useMeta } from "@/lib/queries";
 import { useTheme } from "@/lib/theme";
 
@@ -29,7 +30,11 @@ type Conn = {
   enabled: boolean;
 };
 type Challenge = { status: "tan_required"; token: string; challenge: string; decoupled: boolean; image: string | null };
-type SyncOk = { status: "ok"; accounts: { name: string; imported: number; created: boolean; in_sync: boolean; bank_balance: string | null }[]; stats: { created: number } };
+type SyncOk = {
+  status: "ok";
+  accounts: { name: string; imported: number; created: boolean; in_sync: boolean; bank_balance: string | null; holdings?: number }[];
+  stats: { created: number };
+};
 type Mech = { id: string; name: string; decoupled: boolean };
 type ProductStatus = { set: boolean; hint: string | null; length: number };
 
@@ -130,6 +135,7 @@ export default function Banks() {
           </T>
         </Card>
         <ProductId />
+        <Brokers />
       </Screen>
       <AddBank
         open={adding}
@@ -473,6 +479,338 @@ function SyncSheet({ conn, onClose }: { conn: Conn | null; onClose: () => void }
                     {a.created && <Badge tone="accent">new</Badge>}
                     <T v="caption" tone={a.in_sync ? "muted" : "warn"}>
                       {a.imported} new · {a.in_sync ? "balance matches" : "balance differs"}
+                    </T>
+                  </View>
+                </View>
+              ))}
+            </Card>
+            <Button title="Done" variant="primary" onPress={close} />
+          </>
+        )}
+        {state.phase === "error" && (
+          <>
+            <ErrorNote error={state.error} />
+            <Button title="Try again" onPress={() => setState({ phase: "idle" })} />
+          </>
+        )}
+      </SheetBody>
+    </Sheet>
+  );
+}
+
+// --- Trade Republic (through pytr) ------------------------------------------------------------
+
+type Broker = {
+  id: number;
+  kind: string;
+  name: string;
+  phone_hint: string;
+  has_session: boolean;
+  status: string;
+  status_message: string | null;
+  last_sync_at: string | null;
+  last_success_at: string | null;
+  enabled: boolean;
+};
+type BrokerLogin = { status: "login_required"; token: string; needs_code: boolean; challenge: string };
+
+const BROKER_STATUS: Record<string, [string, "pos" | "warn" | "neg" | "neutral"]> = {
+  ok: ["connected", "pos"],
+  login_required: ["login needed", "warn"],
+  error: ["error", "neg"],
+  new: ["not synced yet", "neutral"],
+};
+
+function Brokers() {
+  const { c } = useTheme();
+  const available = useQuery({ queryKey: ["broker-available"], queryFn: () => get<{ traderepublic: boolean }>("/broker-connections/available") });
+  const brokers = useQuery({ queryKey: ["broker-connections"], queryFn: () => get<Broker[]>("/broker-connections") });
+  const [adding, setAdding] = useState(false);
+  const [syncing, setSyncing] = useState<Broker | null>(null);
+  const toast = useToast();
+  const remove = useMutation({
+    mutationFn: (id: number) => del(`/broker-connections/${id}`),
+    onSuccess: () => {
+      brokers.refetch();
+      toast("Connection removed");
+    },
+    onError: (e) => toast((e as Error).message, { tone: "neg" }),
+  });
+  if (available.data && !available.data.traderepublic && !brokers.data?.length) {
+    return (
+      <Card style={{ marginTop: 16, padding: 16 }}>
+        <T v="small" tone="muted">
+          Trade Republic sync isn't installed on your server. It's optional: see the Trade Republic guide in the docs.
+        </T>
+      </Card>
+    );
+  }
+  return (
+    <>
+      <Card style={{ marginTop: 16 }}>
+        <CardHeader
+          title="Trade Republic"
+          subtitle="Through pytr, an unofficial client. Read-only: orders, savings plans and payouts are blocked in code."
+          action={available.data?.traderepublic ? "Connect" : undefined}
+          onAction={() => setAdding(true)}
+        />
+        {brokers.data?.length === 0 && (
+          <T v="small" tone="muted" style={{ paddingHorizontal: 18, paddingBottom: 14 }}>
+            Not connected.
+          </T>
+        )}
+        {brokers.data?.map((b) => {
+          const [label, tone] = BROKER_STATUS[b.status] ?? [b.status, "neutral"];
+          return (
+            <View key={b.id}>
+              <Divider inset={16} />
+              <View style={{ padding: 16, gap: 10 }}>
+                <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+                  <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.surface2, alignItems: "center", justifyContent: "center" }}>
+                    <Smartphone size={20} color={c.muted} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <T weight="medium">{b.name}</T>
+                      <Badge tone={tone}>{label}</Badge>
+                    </View>
+                    <T v="caption" tone="muted">
+                      {b.phone_hint} · {b.last_success_at ? `Last sync ${timeAgo(b.last_success_at)}` : "Never synced"}
+                    </T>
+                  </View>
+                </View>
+                {b.status_message && (
+                  <T v="caption" tone="neg">
+                    {b.status_message}
+                  </T>
+                )}
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <Button title={b.status === "login_required" ? "Log in and sync" : "Sync now"} icon={RefreshCw} size="sm" flex onPress={() => setSyncing(b)} />
+                  <Button
+                    title="Remove"
+                    icon={Trash2}
+                    size="sm"
+                    variant="ghost"
+                    loading={remove.isPending && remove.variables === b.id}
+                    onPress={async () => {
+                      if (await confirm(`Remove ${b.name}?`, "Its accounts and transactions stay.", "Remove")) remove.mutate(b.id);
+                    }}
+                  />
+                </View>
+              </View>
+            </View>
+          );
+        })}
+        <T v="caption" tone="muted" style={{ paddingHorizontal: 18, paddingBottom: 16 }}>
+          Buys, sells and savings plans are transfers to a depot account, so investing never counts as income or spending. Logging in keeps your phone logged in to Trade Republic.
+        </T>
+      </Card>
+      <AddBroker
+        open={adding}
+        onClose={() => setAdding(false)}
+        onCreated={(b) => {
+          setAdding(false);
+          brokers.refetch();
+          setSyncing(b);
+        }}
+      />
+      <BrokerSyncSheet
+        conn={syncing}
+        onClose={() => {
+          setSyncing(null);
+          brokers.refetch();
+        }}
+      />
+    </>
+  );
+}
+
+function AddBroker({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (b: Broker) => void }) {
+  const blank = { name: "Trade Republic", phone: "", pin: "" };
+  const [f, setF] = useState(blank);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setF(blank);
+  }
+  const create = useMutation({
+    mutationFn: () => post<Broker>("/broker-connections", { name: f.name, phone: normalizePhone(f.phone), pin: f.pin }),
+    onSuccess: onCreated,
+  });
+  const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
+  return (
+    <Sheet open={open} onClose={onClose} title="Connect Trade Republic" fill>
+      <SheetBody>
+        <T v="small" tone="muted" style={{ marginBottom: 14 }}>
+          Tallied logs in like Trade Republic's web app, through the open-source client pytr. Trade Republic doesn't offer this officially, so it can stop working when they change something.
+        </T>
+        <Field label="Name">
+          <Input value={f.name} onChangeText={set("name")} />
+        </Field>
+        <Field label="Phone number" hint="The one you log in with, e.g. +49 151 23456789.">
+          <Input value={f.phone} onChangeText={set("phone")} keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" placeholder="+49…" />
+        </Field>
+        <Field label="PIN" hint="Your 4-digit Trade Republic PIN. Stored encrypted on your server.">
+          <Input value={f.pin} onChangeText={(v) => set("pin")(v.replace(/\D/g, "").slice(0, 4))} keyboardType="number-pad" secureTextEntry autoComplete="current-password" />
+        </Field>
+        <ErrorNote error={create.error} />
+        <Button
+          title="Continue to login"
+          variant="primary"
+          size="lg"
+          loading={create.isPending}
+          disabled={!f.name || !isPhone(f.phone) || f.pin.length !== 4}
+          onPress={() => create.mutate()}
+        />
+      </SheetBody>
+    </Sheet>
+  );
+}
+
+type BrokerSyncState = { phase: "idle" | "running" | "login" | "done" | "error"; login?: BrokerLogin; result?: SyncOk; error?: unknown };
+
+function BrokerSyncSheet({ conn, onClose }: { conn: Broker | null; onClose: () => void }) {
+  const { c } = useTheme();
+  const [state, setState] = useState<BrokerSyncState>({ phase: "idle" });
+  const [code, setCode] = useState("");
+  const [history, setHistory] = useState("");
+  const [shown, setShown] = useState(conn);
+  const poll = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const alive = useRef(true);
+  const refresh = useLedgerRefresh();
+  const stop = () => {
+    if (poll.current) clearTimeout(poll.current);
+    poll.current = null;
+  };
+  if (conn !== shown) {
+    setShown(conn);
+    setState({ phase: "idle" });
+    setCode("");
+    setHistory("");
+  }
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      stop();
+    };
+  }, []);
+
+  const handle = (r: BrokerLogin | SyncOk) => {
+    if (!alive.current) return;
+    if (r.status === "ok") {
+      stop();
+      refresh();
+      setState({ phase: "done", result: r });
+    } else {
+      setState({ phase: "login", login: r });
+      // Confirmation in the Trade Republic app: ask again every few seconds until it's given.
+      if (!r.needs_code) poll.current = setTimeout(() => send(r.token, ""), 3000);
+    }
+  };
+  const fail = (e: unknown) => {
+    stop();
+    if (alive.current) setState({ phase: "error", error: e });
+  };
+  const start = () => {
+    if (!conn) return;
+    setState({ phase: "running" });
+    post<BrokerLogin | SyncOk>(`/broker-connections/${conn.id}/sync`, history ? { history_days: Number(history) } : {}).then(handle, fail);
+  };
+  const send = (token: string, value: string) => {
+    if (!conn) return;
+    post<BrokerLogin | SyncOk>(`/broker-connections/${conn.id}/login`, { token, code: value }).then(handle, fail);
+  };
+  const close = () => {
+    stop();
+    if (state.phase === "login" && conn) del(`/broker-connections/${conn.id}/login`).catch(() => {});
+    onClose();
+  };
+
+  return (
+    <Sheet open={!!conn} onClose={close} title={conn ? `Sync ${conn.name}` : "Sync"}>
+      <SheetBody>
+        {state.phase === "idle" && (
+          <>
+            <T v="small" tone="muted" style={{ marginBottom: 14 }}>
+              Tallied reads your timeline since the last sync{conn?.last_success_at ? "" : " (the first time: all of it)"} and your depot's current positions.
+            </T>
+            {conn?.last_success_at && (
+              <Field label="Read again">
+                <Select
+                  value={history}
+                  onChange={(v) => setHistory(v ?? "")}
+                  title="Read again"
+                  options={[
+                    { value: "", label: "Since last sync" },
+                    { value: "90", label: "Last 90 days" },
+                    { value: "3650", label: "Everything" },
+                  ]}
+                />
+              </Field>
+            )}
+            <Button title="Start sync" variant="primary" size="lg" icon={RefreshCw} onPress={start} />
+          </>
+        )}
+        {state.phase === "running" && (
+          <View style={{ alignItems: "center", paddingVertical: 36, gap: 14 }}>
+            <ActivityIndicator size="large" color={c.accent} />
+            <T tone="muted" style={{ textAlign: "center" }}>
+              Reading from Trade Republic… the first time can take a few minutes.
+            </T>
+          </View>
+        )}
+        {state.phase === "login" && state.login && (
+          <View style={{ alignItems: "center", gap: 14, paddingVertical: 8 }}>
+            <Smartphone size={40} color={c.accent} />
+            <T style={{ textAlign: "center" }}>{state.login.challenge}</T>
+            {state.login.needs_code ? (
+              <View style={{ flexDirection: "row", gap: 8, alignSelf: "stretch" }}>
+                <View style={{ flex: 1 }}>
+                  <Input autoFocus keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" value={code} onChangeText={setCode} placeholder="Code" />
+                </View>
+                <Button
+                  title="Send"
+                  variant="primary"
+                  disabled={!code}
+                  onPress={() => {
+                    const login = state.login;
+                    if (!login) return;
+                    setState((s) => ({ ...s, phase: "running" }));
+                    send(login.token, code);
+                    setCode("");
+                  }}
+                />
+              </View>
+            ) : (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <ActivityIndicator size="small" color={c.muted} />
+                <T v="small" tone="muted">
+                  Waiting for your confirmation in the Trade Republic app…
+                </T>
+              </View>
+            )}
+          </View>
+        )}
+        {state.phase === "done" && state.result && (
+          <>
+            <View style={{ alignItems: "center", marginBottom: 14 }}>
+              <CheckCircle2 size={40} color={c.accent} />
+              <T v="heading" style={{ marginTop: 8 }}>
+                {state.result.stats.created ?? 0} new transaction{state.result.stats.created === 1 ? "" : "s"}
+              </T>
+            </View>
+            <Card style={{ marginBottom: 14 }}>
+              {state.result.accounts.map((a, i) => (
+                <View key={a.name}>
+                  {i > 0 && <Divider inset={16} />}
+                  <View style={{ flexDirection: "row", alignItems: "center", padding: 14, gap: 8 }}>
+                    <T style={{ flex: 1 }} numberOfLines={1}>
+                      {a.name}
+                    </T>
+                    {a.created && <Badge tone="accent">new</Badge>}
+                    <T v="caption" tone={a.in_sync ? "muted" : "warn"}>
+                      {a.holdings !== undefined ? `${a.holdings} positions` : `${a.imported} new · ${a.in_sync ? "balance matches" : "balance differs"}`}
                     </T>
                   </View>
                 </View>
