@@ -110,6 +110,8 @@ First version.
   the colours follow the wallpaper (Settings → Appearance → Colours switches back to
   Tallied's teal). Text uses the phone's own font; on iOS, switches, confirmations, back
   navigation and the title bar stay iOS's own.
+- App 0.2.1: connect and sync Trade Republic (Settings → Bank connections), with the
+  login confirmed in the Trade Republic app or by authenticator code.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it
