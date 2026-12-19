@@ -136,6 +136,7 @@ All settings are environment variables. Secrets also accept a `*_FILE` variant h
 | `TALLIED_ALLOW_SIGNUP` | `true` | first account via the browser |
 | `TALLIED_SECRET_KEY` / `_FILE` | | 32-byte base64 key, `tallied gen-key` |
 | `TALLIED_FINTS_SYNC_INTERVAL_MINUTES` | `360` | unattended sync interval |
+| `TALLIED_OPEN_BANKING_SYNC_INTERVAL_MINUTES` | `720` | unattended Enable Banking sync interval ([open banking](openbanking.md)) |
 | `TALLIED_PAPERLESS_URL`, `TALLIED_PAPERLESS_TOKEN` / `_FILE` | | Paperless-ngx API address and token: transactions show matching documents |
 | `TALLIED_PAPERLESS_PUBLIC_URL` | `TALLIED_PAPERLESS_URL` | Paperless address for links in the browser |
 

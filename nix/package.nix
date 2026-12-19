@@ -95,6 +95,8 @@ python3Packages.buildPythonApplication {
       mt-940
       fints
       pynacl
+      pyjwt
+      cryptography
     ]
     ++ uvicorn.optional-dependencies.standard
     ++ psycopg.optional-dependencies.pool or [ ]
@@ -109,6 +111,8 @@ python3Packages.buildPythonApplication {
   pythonImportsCheck = [
     "tallied.api.app"
     "tallied.importers.fints.sync"
+    "tallied.importers.enablebanking.client"
+    "jwt"
   ]
   ++ lib.optional withTradeRepublic "pytr.api";
 

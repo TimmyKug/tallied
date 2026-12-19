@@ -18,6 +18,12 @@ First version.
   or spending; fees and taxes are separate expenses; depot positions at market value.
   Login confirmed in the Trade Republic app, phone stays logged in; read-only allowlist
   blocks orders, savings plans and payouts. See `docs/traderepublic.md`.
+- Other banks (e.g. Revolut) through Enable Banking with your own free application:
+  connect on the bank's own page, transactions and balances read-only (allowlist blocks
+  payments), accounts per currency, reminders before the consent ends and a Renew button.
+  See `docs/openbanking.md`.
+- Pending bookings whose source keeps the same reference when booking them now turn into
+  booked ones instead of staying pending.
 - File imports: CSV and Excel with a mapping wizard (exports of Sparkasse, Volksbanks, DKB,
   ING, comdirect and N26 recognised as they are, including the file's own account),
   camt.052/053 (also zipped) and MT940. Finanzguru exports (Excel or CSV) are imported

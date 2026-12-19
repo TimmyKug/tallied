@@ -22,7 +22,7 @@ UI that is pleasant to use. Records *and* budgeting.
   repo. PSD2 allows about 4 background fetches per day without the user present, so the
   default interval is ~6 h; strong re-authentication (every 90–180 days) is requested by
   push notification.
-- **Pluggable importers**: FinTS, CSV/statement import, later PSD2 aggregators for
+- **Pluggable importers**: FinTS, CSV/statement import, PSD2 aggregators (Enable Banking) for
   banks without FinTS and other countries.
 - **Trade Republic through pytr** (2026-12-13): no FinTS, no official API, so the
   community client pytr (MIT) is used as an optional extra, behind its own read-only
@@ -31,6 +31,18 @@ UI that is pleasant to use. Records *and* budgeting.
   cookies kept encrypted in `broker_connections`. Trades are booked as transfers between
   a cash and a depot account (fees and taxes apart) until trades get their own model.
   Accepted risk: Trade Republic can break it at any time; the sync then fails visibly.
+- **Enable Banking for banks without FinTS** (2026-12-19, Timmy; first for Revolut): a
+  licensed PSD2 aggregator, picked over reverse-engineering Revolut's app API (no
+  maintained client, risk of the account being frozen) and over GoCardless (no new
+  sign-ups). Each instance uses its own Enable Banking application in the free restricted
+  mode (own linked accounts only); the app ID and key are an encrypted `AppSetting`.
+  Accepted: transactions pass through Enable Banking (they say they don't store them).
+  Read-only allowlist in `importers/enablebanking/guard.py`. Consent on the bank's page,
+  back to `/api/open-banking/callback` (the state is the credential, so it works from the
+  phone app's browser too). User-started syncs send PSU headers (all the bank requires or
+  none), so the 4-a-day unattended limit doesn't apply; the worker syncs every 12 h.
+  Accounts are keyed by Enable Banking's identification hash, so a renewed consent keeps
+  them; currency accounts sharing one IBAN (Revolut) get separate Tallied accounts.
 - **Raw bank data is kept unchanged** (append-only), separate from the editable data, so
   imports can be replayed and nothing is lost.
 - **Assistant API**: an AI assistant may read everything and write categories, tags,
@@ -137,4 +149,8 @@ UI that is pleasant to use. Records *and* budgeting.
 - 2026-12-13: Trade Republic sync through pytr (optional extra): timeline into a cash
   account, trades as transfers to a depot account, positions at market value; login
   confirmed in the app; read-only allowlist. 167 backend tests.
+- 2026-12-19: other banks (Revolut first) through Enable Banking: admin enters the
+  application, users connect on the bank's page and sync; consent reminders; a booked
+  entry now replaces its pending version by bank reference too (it stayed pending when the
+  source keeps the reference). Web only so far. 189 backend tests.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

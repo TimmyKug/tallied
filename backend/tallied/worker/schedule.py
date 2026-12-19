@@ -6,7 +6,8 @@ from sqlalchemy import select
 
 from tallied.config import get_settings
 from tallied.db import get_sessionmaker
-from tallied.db.models import BankConnection, BrokerConnection, User
+from tallied.db.models import BankConnection, BrokerConnection, OpenBankingConnection, User
+from tallied.importers.enablebanking.sync import available as open_banking_available
 from tallied.importers.fints.sync import fints_enabled
 from tallied.importers.traderepublic.sync import available as brokers_available
 from tallied.worker.queue import enqueue
@@ -44,6 +45,21 @@ def tick() -> None:
                         "broker_sync",
                         {"connection_id": broker.id},
                         unique_key=f"broker_sync:{broker.id}",
+                    )
+        if open_banking_available(db):
+            interval = timedelta(minutes=settings.open_banking_sync_interval_minutes)
+            for ob in db.scalars(
+                select(OpenBankingConnection).where(
+                    OpenBankingConnection.enabled.is_(True),
+                    OpenBankingConnection.status.in_(("ok", "error")),
+                )
+            ):
+                if ob.last_sync_at is None or now - ob.last_sync_at >= interval:
+                    enqueue(
+                        db,
+                        "open_banking_sync",
+                        {"connection_id": ob.id},
+                        unique_key=f"open_banking_sync:{ob.id}",
                     )
         day = now.strftime("%Y-%m-%d")
         for user_id in db.scalars(select(User.id)):

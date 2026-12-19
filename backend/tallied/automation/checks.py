@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tallied.automation.subscriptions import cancellation_deadline
-from tallied.db.models import BankConnection, Budget, Event, Subscription, SubscriptionStatus, User
+from tallied.db.models import (
+    BankConnection,
+    Budget,
+    Event,
+    OpenBankingConnection,
+    Subscription,
+    SubscriptionStatus,
+    User,
+)
 from tallied.domain.insights import cash_flow, category_breakdown, forecast
 from tallied.domain.planning import budget_status
 from tallied.notify.events import emit, fmt_money
@@ -175,4 +183,26 @@ def run_daily_checks(db: Session, user_id: int, today: date | None = None) -> No
                     f"Renew access by {conn.sca_valid_until:%d %b} to keep syncing.",
                     link="/settings/banks",
                     data={"key": key, "connection_id": conn.id},
+                )
+
+    now = datetime.now(UTC)
+    for ob in db.scalars(
+        select(OpenBankingConnection).where(
+            OpenBankingConnection.user_id == user_id,
+            OpenBankingConnection.enabled.is_(True),
+            OpenBankingConnection.status.in_(("ok", "error")),
+        )
+    ):
+        if ob.valid_until and ob.valid_until <= now + timedelta(days=7):
+            key = f"eb-consent:{ob.id}:{ob.valid_until.date().isoformat()}"
+            if not _already(db, user_id, "bank.sca_due", key):
+                emit(
+                    db,
+                    user_id,
+                    "bank.sca_due",
+                    f"{ob.name}: approval needed soon",
+                    f"Renew access by {ob.valid_until:%d %b} to keep syncing "
+                    "(Settings → Banks → Renew).",
+                    link="/settings/banks",
+                    data={"key": key, "open_banking_connection_id": ob.id},
                 )

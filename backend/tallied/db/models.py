@@ -504,6 +504,40 @@ class BrokerConnection(Timestamped, Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
+class OpenBankingConnection(Timestamped, Base):
+    """A PSD2 consent at a bank through an account-information service (today: Enable
+    Banking), for banks without FinTS. The session ID is encrypted with the instance's
+    secret key; the application's own key is an :class:`AppSetting`."""
+
+    __tablename__ = "open_banking_connections"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(32), default="enablebanking")
+    name: Mapped[str] = mapped_column(String(200))
+    # The bank as the provider names it: name + two-letter country.
+    aspsp_name: Mapped[str] = mapped_column(String(200))
+    aspsp_country: Mapped[str] = mapped_column(String(2))
+    psu_type: Mapped[str] = mapped_column(String(16), default="personal")
+    session_state: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # The session's accounts as the bank listed them at consent (uid, hash, IBAN, name,
+    # currency): the provider shows some of this only once.
+    session_accounts: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list)
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # SHA-256 of the state sent with the bank redirect, while a consent is under way.
+    auth_state: Mapped[str | None] = mapped_column(String(64), index=True)
+    auth_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # new | ok | error | auth_required
+    status: Mapped[str] = mapped_column(String(32), default="new")
+    status_message: Mapped[str | None] = mapped_column(Text)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Account identification hash (stable across consents) → Tallied account ID, or null to
+    # ignore that account.
+    account_map: Mapped[dict[str, int | None]] = mapped_column(JSONType, default=dict)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
 # --- notifications, webhooks, audit --------------------------------------------------------
 
 

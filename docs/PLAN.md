@@ -136,7 +136,7 @@ source ─► fetch/parse ─► raw_record (append-only, hashed)
 | Finanzguru export | M2 | If an export is available: transactions with categories (seeds rules and ML). |
 | FinTS | M3 | Automatic, §6. |
 | PDF statements | M9 | Per-bank templates via `pdfplumber`, optional assistant-assisted extraction for odd layouts; always shown for review before import. |
-| PSD2 aggregators (Enable Banking etc.) | post-1.0 | Banks without FinTS, other countries. |
+| PSD2 aggregators (Enable Banking etc.) | ✅ Enable Banking (2026-12) | Banks without FinTS, other countries. |
 
 **Deduplication**, in order: bank reference / end-to-end ID → content hash of (account,
 booking date, amount, counterparty IBAN, purpose) → fuzzy match (same amount, date ±3 days,
@@ -325,7 +325,7 @@ Each milestone ends usable and documented; nothing half-built is merged behind i
 | **M9** | Polish | PWA offline + share target, PDF statements, investments view (holdings, value over time), Paperless link, performance pass, accessibility audit | Daily use on the phone feels native |
 | **1.0** | Release | Operator docs (Docker, NixOS, FinTS registration how-to, backups), user docs, migration guide from Firefly, screenshots, versioned releases | Someone else can install and use it |
 
-**Post-1.0 ideas**: household sharing, PSD2 aggregators, Capacitor Android app, receipt OCR,
+**Post-1.0 ideas**: household sharing, Capacitor Android app, receipt OCR,
 tax report exports, multi-currency investment tracking, Ghostfolio-style portfolio analytics.
 
 ## 17. Firefly III parity checklist

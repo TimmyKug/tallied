@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     # FinTS importer is disabled; everything else works.
     # Minimum minutes between unattended syncs of one connection (PSD2: ~4/day).
     fints_sync_interval_minutes: int = 360
+    # Enable Banking syncs in the background. Many banks allow only 4 unattended fetches a
+    # day per account (a sync fetches balances and transactions), so this is less often.
+    open_banking_sync_interval_minutes: int = 720
 
     # Paperless-ngx: show matching documents (invoices, receipts) on a transaction. API base
     # as Tallied reaches it, and optionally the address your browser uses for links.
