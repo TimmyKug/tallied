@@ -1,0 +1,199 @@
+/* Tallied's page on timothykugler.de/tallied/. Palette and type follow the site
+   (timmykug.github.io/style.css); the header comes from /nav.js, which sets
+   data-theme on <html> from the visitor's choice. */
+:root {
+  color-scheme: light;
+  --bg: #f8f6f1;
+  --surface: #fffefb;
+  --line: #dcdde2;
+  --ink: #1a2a4a;
+  --ink-2: #48536a;
+  --ink-3: #5f6a7d;
+  --rust: #b84f29;
+  --accent: #1a2a4a;
+  --accent-ink: #ffffff;
+  --code: #eeebe3;
+  --shadow: 26 42 74;
+  --radius: 6px;
+  --sans: "Source Sans 3", "Source Sans Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --hand: "Kalam", "Segoe Print", "Bradley Hand", cursive;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --measure: 70rem;
+  --gut: max(clamp(1.25rem, 5vw, 3rem), (100vw - var(--measure)) / 2);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #11161e; --surface: #171e29; --line: #2a3443;
+    --ink: #e8ecf2; --ink-2: #b0b9c7; --ink-3: #939dac;
+    --rust: #e4805a; --accent: #e8ecf2; --accent-ink: #11161e;
+    --code: #1d2533; --shadow: 0 0 0;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #11161e; --surface: #171e29; --line: #2a3443;
+  --ink: #e8ecf2; --ink-2: #b0b9c7; --ink-3: #939dac;
+  --rust: #e4805a; --accent: #e8ecf2; --accent-ink: #11161e;
+  --code: #1d2533; --shadow: 0 0 0;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 18px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+img { display: block; max-width: 100%; height: auto; }
+a { color: var(--accent); text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-color: var(--rust); }
+:focus-visible { outline: 2px solid var(--rust); outline-offset: 3px; border-radius: 2px; }
+
+.wrap { width: 100%; padding-inline: var(--gut); }
+
+/* Only seen when /nav.js didn't load. */
+#project-links { display: flex; gap: 1.5rem; padding: 1rem var(--gut); font-size: 0.95rem; }
+
+h1, h2, h3 { font-weight: 400; letter-spacing: -0.01em; line-height: 1.15; text-wrap: balance; }
+h1 { font-size: clamp(2.4rem, 1.3rem + 4vw, 4rem); margin: 0 0 1rem; letter-spacing: -0.02em; }
+h2 { font-size: clamp(1.65rem, 1.25rem + 1.6vw, 2.3rem); margin: 0 0 1rem; }
+h3 { font-size: 1.25rem; margin: 0 0 0.35rem; }
+p { text-wrap: pretty; }
+em { font-style: normal; border-bottom: 2px solid var(--rust); }
+code { font-family: var(--mono); font-size: 0.82em; background: var(--code); padding: 0.1em 0.35em; border-radius: 4px; }
+
+/* The rule spans the content, not the window, like the site's header. */
+section { padding-block: 4rem; position: relative; }
+section::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: var(--gut);
+  right: var(--gut);
+  border-top: 1px solid var(--line);
+}
+
+.lede { font-size: 1.22rem; color: var(--ink-2); max-width: 34rem; margin: 0 0 2rem; }
+.section-intro { color: var(--ink-2); max-width: 38rem; margin: 0 0 2.5rem; }
+
+/* Hand-written aside, as on the rest of the site. */
+.note {
+  font-family: var(--hand);
+  font-weight: 300;
+  font-size: 1.2rem;
+  color: var(--rust);
+  margin: 0 0 0.5rem;
+  transform: rotate(-1.5deg);
+  transform-origin: left;
+}
+
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.button {
+  display: inline-block;
+  padding: 0.7rem 1.3rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+  font-size: 1rem;
+  text-decoration: none;
+}
+.button:hover { opacity: 0.88; }
+.button.secondary { background: transparent; color: var(--accent); }
+.button.secondary:hover { opacity: 1; border-color: var(--rust); }
+.fine { margin: 1.25rem 0 0; color: var(--ink-3); font-size: 0.95rem; }
+
+/* Hero: text, then the dashboard with the phone over its corner. */
+.hero { display: grid; gap: 3rem; padding-top: 4rem; padding-bottom: 4.5rem; }
+.shots { position: relative; margin: 0; padding-bottom: 2rem; }
+.shot-wide, .shot-phone, .gallery img {
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 2px rgb(var(--shadow) / 0.08), 0 18px 40px -18px rgb(var(--shadow) / 0.35);
+}
+.shot-wide { width: 100%; }
+.shot-phone {
+  position: absolute;
+  right: -0.5rem;
+  bottom: 0;
+  width: 26%;
+  max-width: 13rem;
+  border-radius: 16px;
+  border: 4px solid #0b0e13;
+}
+
+@media (min-width: 62rem) {
+  .hero { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: 3.5rem; }
+  .shots { margin-right: calc(-1 * min(var(--gut), 4rem)); }
+}
+
+/* Why */
+.why { display: grid; gap: 0.5rem 3rem; }
+.why-text p { color: var(--ink-2); max-width: 40rem; margin: 0 0 1rem; }
+.why-text p:first-child { color: var(--ink); font-size: 1.15rem; }
+@media (min-width: 52rem) { .why { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); } }
+
+/* Features */
+.grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 2.25rem 3rem; }
+@media (min-width: 40rem) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 62rem) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.grid li { padding-top: 1rem; border-top: 2px solid var(--rust); }
+.grid p { margin: 0; color: var(--ink-2); }
+
+/* Screenshots */
+.gallery { display: grid; gap: 2rem; }
+@media (min-width: 52rem) { .gallery { grid-template-columns: 1fr 1fr; } }
+.gallery figure { margin: 0; }
+.gallery figcaption { margin-top: 0.75rem; font-family: var(--hand); font-weight: 300; color: var(--ink-3); }
+
+/* Sources */
+.sources { margin: 0; display: grid; gap: 1.75rem 3rem; }
+@media (min-width: 52rem) { .sources { grid-template-columns: 1fr 1fr; } }
+.sources div { padding: 1.25rem 1.4rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.sources dt { font-size: 1.2rem; margin-bottom: 0.35rem; }
+.sources dd { margin: 0; color: var(--ink-2); }
+
+/* Promises */
+.promises ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.75rem 3rem; counter-reset: p; }
+@media (min-width: 52rem) { .promises ol { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.promises li { counter-increment: p; color: var(--ink-2); }
+.promises li::before {
+  content: counter(p);
+  display: block;
+  font-family: var(--hand);
+  font-weight: 300;
+  font-size: 2.2rem;
+  line-height: 1;
+  color: var(--rust);
+  margin-bottom: 0.5rem;
+}
+.promises strong { display: block; font-weight: 400; font-size: 1.3rem; color: var(--ink); margin-bottom: 0.25rem; }
+
+/* Install */
+.install-grid { display: grid; gap: 2rem 3rem; }
+@media (min-width: 52rem) { .install-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+pre {
+  margin: 0.5rem 0 0;
+  padding: 1rem 1.2rem;
+  overflow-x: auto;
+  background: var(--code);
+  border-radius: var(--radius);
+  font: 0.82rem/1.6 var(--mono);
+}
+pre code { background: none; padding: 0; font-size: inherit; }
+.app { margin-top: 2.5rem; max-width: 42rem; }
+.app p { color: var(--ink-2); margin: 0; }
+
+.coffee { padding-block: 3rem 4.5rem; color: var(--ink-2); }
+.coffee p { margin: 0; }
+.install-grid > div { min-width: 0; }
+@media (max-width: 40rem) { .shot-phone { right: 0; } }

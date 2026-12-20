@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tallied: self-hosted personal finance</title>
+  <meta name="description" content="A self-hosted personal finance app. Fetches your bank transactions read-only, sorts them, spots subscriptions, forecasts your balance. Runs on your own server.">
+  <link rel="canonical" href="https://timothykugler.de/tallied/">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta property="og:title" content="Tallied: your finances, tallied">
+  <meta property="og:description" content="Self-hosted personal finance, read-only bank sync, on your own server.">
+  <meta property="og:image" content="https://timothykugler.de/tallied/img/dashboard.png">
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <link rel="stylesheet" href="tallied.css">
+  <!-- The site's shared header (timmykug.github.io/nav.js). Without it the links below stay in the page. -->
+  <script src="/nav.js" data-title="Tallied" data-links="#project-links"></script>
+</head>
+<body>
+  <nav id="project-links" aria-label="Tallied">
+    <a href="#install">Install</a>
+    <a href="https://github.com/TimmyKug/tallied">GitHub</a>
+  </nav>
+
+  <main>
+    <header class="wrap hero">
+      <div class="hero-text">
+        <p class="note">my own answer to “where did it all go?”</p>
+        <h1>Your finances, tallied.</h1>
+        <p class="lede">
+          A personal finance app you run on your own server. It fetches your bank
+          transactions, sorts them, spots subscriptions and forecasts your balance, and it
+          can only ever <em>read</em> from your bank.
+        </p>
+        <div class="actions">
+          <a class="button" href="#install">Install it</a>
+          <a class="button secondary" href="https://github.com/TimmyKug/tallied">Source on GitHub</a>
+        </div>
+        <p class="fine">Free and open source (MIT). Young: expect rough edges before 1.0.</p>
+      </div>
+      <figure class="shots">
+        <img class="shot-wide" src="img/dashboard.png" width="1440" height="900"
+             alt="The Tallied dashboard: net worth over time, spending this month, cash flow and spending by category">
+        <img class="shot-phone" src="img/mobile.png" width="780" height="1688"
+             alt="The same overview in the Tallied app on a phone">
+      </figure>
+    </header>
+
+    <section class="wrap why">
+      <h2>Why I built it</h2>
+      <div class="why-text">
+        <p>
+          I wanted to know where my money goes without handing my bank login to a
+          startup, and without a spreadsheet I'd stop updating by March. The apps that
+          do this well want your credentials on their servers; the self-hosted ones
+          make you import CSV files by hand.
+        </p>
+        <p>
+          Tallied sits in between: it talks to your banks itself, from a machine you
+          own, keeps everything in a proper ledger, and gets out of the way.
+        </p>
+      </div>
+    </section>
+
+    <section class="wrap features" aria-labelledby="features-h">
+      <h2 id="features-h">What it does</h2>
+      <ul class="grid">
+        <li>
+          <h3>Fetches your transactions</h3>
+          <p>From German banks over FinTS, Trade Republic, and Revolut and other EU banks
+            through open banking. About four times a day, with a reminder when a bank
+            wants a fresh approval.</p>
+        </li>
+        <li>
+          <h3>Sorts them itself</h3>
+          <p>Remembers what you chose per payee, learns from your history with a small
+            local model and knows the common chains, so even years of history arrive
+            mostly sorted. Rules for the rest.</p>
+        </li>
+        <li>
+          <h3>Finds your subscriptions</h3>
+          <p>Detects recurring payments and contracts, and tells you when one gets more
+            expensive, misses a payment or nears its cancellation deadline.</p>
+        </li>
+        <li>
+          <h3>Looks ahead</h3>
+          <p>Budgets per category with a warning before you run over, and a forecast of
+            your balance over the coming weeks from what is due.</p>
+        </li>
+        <li>
+          <h3>Shows the whole picture</h3>
+          <p>Money flow, spending by category, cash flow, top payees and net worth,
+            with depots valued at market price.</p>
+        </li>
+        <li>
+          <h3>Answers questions</h3>
+          <p>Search with operators like <code>category:groceries amount&gt;50</code>, a
+            REST API with scoped tokens and an MCP server, so an AI assistant can explain
+            your spending, but never move money.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="wrap gallery" aria-label="Screenshots">
+      <figure>
+        <img src="img/reports.png" width="1440" height="900" loading="lazy"
+             alt="Reports: income and spending, and a money flow diagram">
+        <figcaption>Reports: where it came from, where it went.</figcaption>
+      </figure>
+      <figure>
+        <img src="img/subscriptions.png" width="1440" height="900" loading="lazy"
+             alt="Subscriptions: recurring payments detected from transactions">
+        <figcaption>Subscriptions, found in your transactions.</figcaption>
+      </figure>
+    </section>
+
+    <section class="wrap banks" aria-labelledby="banks-h">
+      <h2 id="banks-h">Where your data comes from</h2>
+      <p class="section-intro">Connect what you can, import the rest. Re-imports never
+        create duplicates, and every import can be undone.</p>
+      <dl class="sources">
+        <div>
+          <dt>German banks</dt>
+          <dd>FinTS, the banks' own standard: Sparkassen, Volksbanken, DKB, ING,
+            comdirect and many more. Approve in your banking app, photoTAN or chipTAN.
+            Depots included.</dd>
+        </div>
+        <div>
+          <dt>Trade Republic</dt>
+          <dd>Card payments, savings plans and trades. Buying ETFs is booked as a
+            transfer to your depot, not as spending.</dd>
+        </div>
+        <div>
+          <dt>Revolut and other EU banks</dt>
+          <dd>Through Enable Banking, a licensed open-banking service, with your own free
+            application. Consent on the bank's own page.</dd>
+        </div>
+        <div>
+          <dt>Everything else</dt>
+          <dd>CSV and Excel (common German bank exports recognised as they are, a wizard
+            for the rest), Finanzguru exports, camt.053 and MT940.</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="wrap promises" aria-labelledby="promises-h">
+      <h2 id="promises-h">What it will never do</h2>
+      <ol>
+        <li>
+          <strong>Move money.</strong>
+          No code path can start a payment or a transfer. Every request to a bank goes
+          through a guard that only lets reading through, and tests check it.
+        </li>
+        <li>
+          <strong>Phone home.</strong>
+          No analytics, no cloud account, no third-party scripts. Your bank data stays on
+          your server; categorising runs locally.
+        </li>
+        <li>
+          <strong>Lock you in.</strong>
+          Export any search as CSV or everything as JSON. Your raw bank data is kept
+          unchanged next to your edits.
+        </li>
+      </ol>
+    </section>
+
+    <section class="wrap install" id="install" aria-labelledby="install-h">
+      <h2 id="install-h">Install it</h2>
+      <p class="section-intro">You need a small server: a home server, a Raspberry Pi
+        or a cheap VPS. The <a href="https://github.com/TimmyKug/tallied/blob/main/docs/deploy.md">operator
+        guide</a> covers HTTPS, backups and every setting.</p>
+      <div class="install-grid">
+        <div>
+          <h3>Docker Compose</h3>
+<pre><code>git clone https://github.com/TimmyKug/tallied
+cd tallied
+cp deploy/.env.example deploy/.env
+docker compose -f deploy/compose.yaml up -d</code></pre>
+        </div>
+        <div>
+          <h3>NixOS</h3>
+<pre><code>inputs.tallied.url = "github:TimmyKug/tallied";
+imports = [ inputs.tallied.nixosModules.default ];
+services.tallied = {
+  enable = true;
+  baseUrl = "https://money.example.org";
+  secretKeyFile = "/run/secrets/tallied-key";
+};</code></pre>
+        </div>
+      </div>
+      <div class="app">
+        <h3>On your phone</h3>
+        <p>
+          The web app installs as a PWA. There is also an app for Android,
+          <a href="https://github.com/TimmyKug/tallied/blob/main/docs/mobile.md">installed
+          and updated with Obtainium</a>. Notifications go through ntfy, so no Google
+          services are needed. iOS works from the same code with your own build.
+        </p>
+      </div>
+    </section>
+
+    <section class="wrap coffee">
+      <p>
+        Questions, bugs, ideas: <a href="https://github.com/TimmyKug/tallied/issues">open an issue</a>.
+        If Tallied is useful to you, <a href="https://buymeacoffee.com/timmykug">buy me a coffee</a>.
+      </p>
+    </section>
+  </main>
+</body>
+</html>

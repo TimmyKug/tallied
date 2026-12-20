@@ -24,6 +24,9 @@ UI that is pleasant to use. Records *and* budgeting.
   push notification.
 - **Pluggable importers**: FinTS, CSV/statement import, later PSD2 aggregators for
   banks without FinTS and other countries.
+- **Home page in `site/`** (2026-12-20): a static page served by this repository's
+  GitHub Pages at `timothykugler.de/tallied/`, using the site's shared header (`/nav.js`)
+  and fonts like the author's other projects. No build step, no third-party requests.
 - **Trade Republic through pytr** (2026-12-13): no FinTS, no official API, so the
   community client pytr (MIT) is used as an optional extra, behind its own read-only
   allowlist (`importers/traderepublic/guard.py`): pytr itself can trade and pay out. v2
