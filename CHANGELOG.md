@@ -127,6 +127,9 @@ First version.
   up in the web app.
 - App 0.2.3: bank connections in one list with one plus button, as on the web:
   choose your bank, then log in the way it needs.
+- App 0.2.4: admins set up the Enable Banking application in the app too (Connection
+  methods → Set up): choose the `.pem` key file, the application ID fills in from its name,
+  and the redirect URL is one tap to copy. Nothing needs the web app any more.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it

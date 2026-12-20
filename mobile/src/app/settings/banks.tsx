@@ -1,9 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
+import * as Clipboard from "expo-clipboard";
+import * as DocumentPicker from "expo-document-picker";
+import { File } from "expo-file-system";
 import * as WebBrowser from "expo-web-browser";
-import { type LucideIcon, ArrowLeft, Building2, CheckCircle2, ChevronRight, ExternalLink, Landmark, Plus, RefreshCw, ShieldCheck, Smartphone, Trash2, TrendingUp } from "lucide-react-native";
+import { type LucideIcon, ArrowLeft, Building2, CheckCircle2, ChevronRight, Copy, ExternalLink, FileKey, Landmark, Plus, RefreshCw, ShieldCheck, Smartphone, Trash2, TrendingUp } from "lucide-react-native";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, Pressable, View } from "react-native";
+import { ActivityIndicator, Image, Linking, Platform, Pressable, View } from "react-native";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardHeader, Divider, Empty, ErrorNote, Field, IconButton, Input, Screen, SearchInput, Segmented, Select, Sheet, SheetBody, T, ripple } from "@/components/ui";
 import { del, get, patch, post, put } from "@/lib/api";
@@ -317,6 +320,7 @@ function MethodsCard({ app, trInstalled }: { app: ObApp | undefined; trInstalled
   const qc = useQueryClient();
   const st = useQuery({ queryKey: ["fints-product-id"], queryFn: () => get<ProductStatus>("/fints/product-id") });
   const [editing, setEditing] = useState(false);
+  const [obSetup, setObSetup] = useState(false);
   const [value, setValue] = useState("");
   const save = useMutation({
     mutationFn: (product_id: string) => put<ProductStatus>("/fints/product-id", { product_id }),
@@ -359,13 +363,17 @@ function MethodsCard({ app, trInstalled }: { app: ObApp | undefined; trInstalled
         </View>
       )}
       <Divider inset={16} />
-      <MethodRow title="Enable Banking: other banks and countries" on={obOk}>
+      <MethodRow
+        title="Enable Banking: other banks and countries"
+        on={obOk}
+        action={app ? <Button title={app.set ? "Change" : "Set up"} size="sm" variant="ghost" onPress={() => setObSetup(true)} /> : undefined}
+      >
         <T v="caption" tone="muted">
-          {app?.set ? `Application ${app.name ? `“${app.name}”` : "set"}. Change it in the web app.` : "Banks without FinTS, such as Revolut. Set it up once in the web app (Settings → Bank connections)."}
+          {app?.set ? `Application ${app.name ? `“${app.name}”` : "set"}.` : "Banks without FinTS, such as Revolut, through your own free Enable Banking application."}
         </T>
         {app?.set && (app.error || app.active === false || app.redirect_registered === false) && (
           <T v="caption" tone="warn">
-            {app.error ? app.error.replace(/[.!]?$/, ".") : app.active === false ? "The application isn't active yet." : "The redirect URL isn't registered with the application yet."} See Settings in the web app.
+            {app.error ? app.error.replace(/[.!]?$/, ".") : app.active === false ? "The application isn't active yet." : "The redirect URL isn't registered with the application yet."} Tap Change for the steps.
           </T>
         )}
       </MethodRow>
@@ -375,7 +383,116 @@ function MethodsCard({ app, trInstalled }: { app: ObApp | undefined; trInstalled
           {trInstalled ? "Through pytr, an unofficial client; it can stop working when Trade Republic changes something." : "Optional and not installed on your server: see the Trade Republic guide."}
         </T>
       </MethodRow>
+      <ObAppSheet open={obSetup} app={app} onClose={() => setObSetup(false)} />
     </Card>
+  );
+}
+
+// Enable Banking names the downloaded key after the application ID.
+const APP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function readKey(f: DocumentPicker.DocumentPickerAsset): Promise<string> {
+  if (Platform.OS === "web" && f.file) return f.file.text();
+  return new File(f.uri).text();
+}
+
+function ObAppSheet({ open, app, onClose }: { open: boolean; app: ObApp | undefined; onClose: () => void }) {
+  const { c } = useTheme();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [appId, setAppId] = useState("");
+  const [key, setKey] = useState<{ name: string; text: string } | null>(null);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setAppId(app?.app_id ?? "");
+      setKey(null);
+    }
+  }
+  const save = useMutation({
+    mutationFn: (body: { app_id: string; private_key?: string }) => put<ObApp>("/open-banking/app", body),
+    onSuccess: (data, body) => {
+      qc.setQueryData(["open-banking-app"], data);
+      toast(body.app_id ? "Application saved" : "Application removed");
+      onClose();
+    },
+  });
+  const pick = async () => {
+    const r = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false });
+    const f = r.assets?.[0];
+    if (r.canceled || !f) return;
+    try {
+      const text = await readKey(f);
+      if (!text.includes("PRIVATE KEY")) {
+        toast("That isn't a private key file. Choose the .pem file Enable Banking downloaded.", { tone: "neg" });
+        return;
+      }
+      setKey({ name: f.name, text });
+      const stem = f.name.replace(/\.pem$/i, "");
+      if (APP_ID.test(stem)) setAppId(stem);
+    } catch (e) {
+      toast((e as Error).message, { tone: "neg" });
+    }
+  };
+  const remove = async () => {
+    if (await confirm("Remove the application?", "Connected banks stop syncing until it's set up again.", "Remove")) save.mutate({ app_id: "" });
+  };
+  const steps = [
+    "Sign up at enablebanking.com and register an application in the control panel, in the production environment. Let the browser generate the key: it downloads a .pem file.",
+    "Add the redirect URL below.",
+    "Link your own accounts there (“Activate by linking accounts”). That's the free restricted mode.",
+    "Choose the .pem file here. The application ID fills in from its name.",
+  ];
+  return (
+    <Sheet open={open} onClose={onClose} title="Enable Banking application" fill>
+      <SheetBody>
+        <View style={{ gap: 8 }}>
+          {steps.map((t, i) => (
+            <View key={i} style={{ flexDirection: "row", gap: 10 }}>
+              <T v="small" tone="muted" num style={{ width: 16 }}>
+                {i + 1}.
+              </T>
+              <T v="small" tone="muted" style={{ flex: 1 }}>
+                {t}
+              </T>
+            </View>
+          ))}
+        </View>
+        <Button title="Open enablebanking.com" icon={ExternalLink} onPress={() => Linking.openURL("https://enablebanking.com/")} />
+        <Field label="Redirect URL" hint="Tap to copy, then paste it into the application's redirect URLs.">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Copy redirect URL"
+            onPress={() => Clipboard.setStringAsync(app?.redirect_url ?? "").then(() => toast("Redirect URL copied"))}
+            style={{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: c.surface2, borderRadius: 10, padding: 12 }}
+          >
+            <T v="small" style={{ flex: 1, fontFamily: "monospace" }} selectable>
+              {app?.redirect_url ?? "…"}
+            </T>
+            <Copy size={16} color={c.muted} />
+          </Pressable>
+        </Field>
+        <Field label="Private key" hint={key ? undefined : app?.set ? "Leave as is to keep the stored key." : "Stored encrypted on your server; never shown again."}>
+          <Button title={key ? key.name : "Choose .pem file…"} icon={FileKey} onPress={pick} />
+        </Field>
+        <Field label="Application ID">
+          <Input autoCapitalize="none" autoCorrect={false} value={appId} onChangeText={setAppId} placeholder="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" style={{ fontFamily: "monospace" }} />
+        </Field>
+        <ErrorNote error={save.error} />
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Button
+            title="Save"
+            variant="primary"
+            flex
+            loading={save.isPending}
+            disabled={!appId.trim() || (!app?.set && !key)}
+            onPress={() => save.mutate({ app_id: appId.trim(), ...(key ? { private_key: key.text } : {}) })}
+          />
+          {app?.set && <Button title="Remove" variant="ghost" onPress={remove} />}
+        </View>
+      </SheetBody>
+    </Sheet>
   );
 }
 
@@ -1061,6 +1178,8 @@ function BrokerSyncSheet({ conn, onClose }: { conn: Broker | null; onClose: () =
 
 type ObApp = {
   set: boolean;
+  app_id?: string | null;
+  redirect_url?: string;
   libraries: boolean;
   name?: string;
   active?: boolean;

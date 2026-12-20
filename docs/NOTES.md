@@ -166,4 +166,8 @@ UI that is pleasant to use. Records *and* budgeting.
   Enable Banking application, pytr) moved to a "Connection methods" card. The app's
   screen works the same way (plus in the header, one "Add a bank" sheet); its Enable
   Banking application is still set up in the web app.
+- 2026-12-20: app 0.2.4 sets up the Enable Banking application too (Connection methods →
+  Set up: pick the `.pem` with the document picker, copy the redirect URL), so everything
+  the web app does, the app does: a check of every API call each client makes found this
+  the only gap.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

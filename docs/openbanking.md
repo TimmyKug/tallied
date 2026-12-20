@@ -38,15 +38,17 @@ refused before it leaves the server; the tests check this.
 3. Click **Activate by linking accounts** and link your own accounts at each bank you want
    to sync. This is Enable Banking's free *restricted mode*: the application can only read
    accounts linked here. (Full activation is for businesses and needs a contract.)
-4. In Tallied: Settings → Bank connections → **Other banks** → **Set up**, choose the
-   `.pem` file (the application ID fills in from its name) and save. The card then shows
+4. In Tallied, on the web or in the Android/iOS app (0.2.4 or later): Settings → Bank
+   connections → **Connection methods** (admins only) → Enable Banking → **Set up**, choose
+   the `.pem` file (the application ID fills in from its name) and save. Steps 1 to 3 work
+   from a phone's browser too; the key then lands in its downloads. The row then shows
    the application's name and warns if the redirect URL isn't registered or the
    application isn't active yet.
 
 The key is stored encrypted with `TALLIED_SECRET_KEY`, like bank PINs.
 
-**Each user:** Settings → Bank connections → Other banks → **Connect**, in the web app or
-the Android/iOS app (0.2.2 or later). Pick the country and the bank (Revolut is listed under
+**Each user:** Settings → Bank connections → **Add a bank** (the plus button in the app), in
+the web app or the Android/iOS app (0.2.3 or later). Pick the country and the bank (Revolut is listed under
 its home country, Lithuania), and continue. You approve read-only access on the bank's own
 page (for Revolut: in the Revolut app) and come back to Tallied, which then runs the first
 sync. From the phone app, the bank's page opens in an in-app browser and the callback sends
