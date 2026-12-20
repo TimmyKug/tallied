@@ -260,10 +260,10 @@ function Welcome() {
           <p className="mt-1 text-sm text-muted">CSV, Excel, camt.053 or MT940 from any bank. We figure out the columns.</p>
           <span className="mt-4 inline-flex items-center gap-1 text-sm text-accent">Start <ArrowRight className="size-4 transition group-hover:translate-x-0.5" /></span>
         </Link>
-        <Link to="/settings/banks" className="group rounded-3xl border border-line bg-surface p-6 shadow-card transition hover:border-accent">
+        <Link to="/settings/banks?add" className="group rounded-3xl border border-line bg-surface p-6 shadow-card transition hover:border-accent">
           <Sparkles className="size-6 text-accent" />
           <h2 className="mt-4 font-semibold">Connect your bank</h2>
-          <p className="mt-1 text-sm text-muted">German banks via FinTS: read-only, synced a few times a day.</p>
+          <p className="mt-1 text-sm text-muted">Pick your bank and log in once: read-only, synced a few times a day.</p>
           <span className="mt-4 inline-flex items-center gap-1 text-sm text-accent">Connect <ArrowRight className="size-4 transition group-hover:translate-x-0.5" /></span>
         </Link>
       </div>
