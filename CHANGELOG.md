@@ -125,7 +125,7 @@ First version.
   bank's page in an in-app browser, which returns to the app and starts the first sync;
   Renew, Sync now and Remove like on the web. The Enable Banking application itself is set
   up in the web app.
-- App (next release): bank connections in one list with one plus button, as on the web:
+- App 0.2.3: bank connections in one list with one plus button, as on the web:
   choose your bank, then log in the way it needs.
 
 **Everything else**
