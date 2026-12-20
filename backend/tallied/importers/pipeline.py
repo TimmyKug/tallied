@@ -229,8 +229,8 @@ def import_entries(
                 stats.annotated += 1
             continue
         if e.bank_reference and not e.pending:
-            dup = db.scalar(
-                select(Transaction.id).where(
+            found = db.scalar(
+                select(Transaction).where(
                     Transaction.user_id == user_id,
                     Transaction.external_id == e.bank_reference,
                     or_(
@@ -239,10 +239,21 @@ def import_entries(
                     ),
                 )
             )
-            if dup:
+            dup = found.id if found is not None else None
+            if found is not None and found.pending:
+                # The same booking, seen pending before (sources that keep their reference
+                # from pending to booked): it is booked now.
+                found.pending = False
+                found.date = e.booking_date
+                found.value_date = e.value_date
+                if Decimal(e.amount) != 0 and (e.amount < 0) == (found.source_id == account.id):
+                    found.amount = abs(Decimal(e.amount))
+                stats.pending_replaced += 1
+            elif dup:
                 stats.duplicates += 1
                 if _annotate(db, user_id, dup, e):
                     stats.annotated += 1
+            if dup:
                 existing.add(h)
                 db.add(
                     RawRecord(

@@ -20,6 +20,7 @@ dependencies = [
   "fints>=4.2",
   "pynacl>=1.5",
   "openpyxl>=3.1",
+  "pyjwt[crypto]>=2.8",
 ]
 
 [project.optional-dependencies]

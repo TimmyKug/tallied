@@ -6,7 +6,9 @@ import {
   Copy,
   Download,
   History,
+  ExternalLink,
   KeyRound,
+  Landmark,
   Pencil,
   Plus,
   RefreshCw,
@@ -17,7 +19,7 @@ import {
   Users,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { NavLink, useParams } from "react-router";
+import { NavLink, useParams, useSearchParams } from "react-router";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardHeader, Dialog, Empty, ErrorNote, Field, Input, PageHeader, Select, Spinner, Toggle } from "@/components/ui";
 import { ApiError, del, get, patch, post, put } from "@/lib/api";
@@ -306,6 +308,7 @@ function Banks() {
         </Card>
         <ProductId />
         <Brokers />
+        <OpenBanking />
       </>
     );
   }
@@ -362,6 +365,7 @@ function Banks() {
       </Card>
       <ProductId />
       <Brokers />
+      <OpenBanking />
       <AddBank open={adding} onClose={() => setAdding(false)} onCreated={(c) => (setAdding(false), setSyncing(c))} />
       <SyncDialog conn={syncing} onClose={() => (setSyncing(null), conns.refetch())} />
     </>
@@ -822,6 +826,390 @@ function BrokerSyncDialog({ conn, onClose }: { conn: Broker | null; onClose: () 
             ))}
           </ul>
           <Button className="w-full" onClick={close}>Done</Button>
+        </div>
+      )}
+      {state.phase === "error" && (
+        <div className="space-y-4">
+          <ErrorNote error={state.error instanceof ApiError ? state.error.message : state.error} />
+          <Button className="w-full" onClick={() => setState({ phase: "idle" })}>Try again</Button>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+// --- open banking (Enable Banking) ---------------------------------------------------------------
+
+type ObApp = {
+  set: boolean;
+  app_id: string | null;
+  redirect_url: string;
+  libraries: boolean;
+  name?: string;
+  environment?: string;
+  active?: boolean;
+  redirect_registered?: boolean;
+  error?: string;
+};
+type ObAccount = { key: string; name: string | null; iban_last4: string | null; currency: string; account_id: number | null; ignored: boolean };
+type ObConn = {
+  id: number;
+  name: string;
+  aspsp_name: string;
+  aspsp_country: string;
+  has_session: boolean;
+  valid_until: string | null;
+  status: "new" | "ok" | "error" | "auth_required";
+  status_message: string | null;
+  last_success_at: string | null;
+  accounts: ObAccount[];
+  enabled: boolean;
+};
+type ObBank = { name: string; country: string; logo: string | null; beta: boolean; psu_types: string[] };
+
+const OB_COUNTRIES = ["DE", "AT", "BE", "BG", "CY", "CZ", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU", "IE", "IS", "IT", "LI", "LT", "LU", "LV", "MT", "NL", "NO", "PL", "PT", "RO", "SE", "SI", "SK", "GB"];
+
+const toBank = (url: string) => {
+  window.location.href = url;
+};
+const lang = () => navigator.language.slice(0, 2).toLowerCase();
+
+/** Banks without FinTS (e.g. Revolut) through Enable Banking, a licensed PSD2 service. */
+function OpenBanking() {
+  const { data: me } = useMe();
+  const app = useQuery({ queryKey: ["open-banking-app"], queryFn: () => get<ObApp>("/open-banking/app"), staleTime: 60_000 });
+  const conns = useQuery({ queryKey: ["open-banking-connections"], queryFn: () => get<ObConn[]>("/open-banking/connections") });
+  const [setup, setSetup] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [syncing, setSyncing] = useState<ObConn | null>(null);
+  const [autoStart, setAutoStart] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const toast = useToast();
+
+  // Back from the bank's approval page.
+  useEffect(() => {
+    const id = Number(params.get("open_banking"));
+    const error = params.get("open_banking_error");
+    const connected = params.get("open_banking_connected");
+    if (!error && !connected) return;
+    if (error) toast.error(error);
+    if (connected && conns.data) {
+      const c = conns.data.find((x) => x.id === id);
+      if (c) (setAutoStart(true), setSyncing(c));
+    }
+    if (error || conns.data) setParams({}, { replace: true });
+  }, [params, conns.data, setParams, toast]);
+
+  const renew = useMutation({
+    mutationFn: (id: number) => post<{ url: string }>(`/open-banking/connections/${id}/authorize`, { language: lang() }),
+    onSuccess: (r) => toBank(r.url),
+    onError: (e) => toast.error(e),
+  });
+  const remove = useMutation({
+    mutationFn: (id: number) => del(`/open-banking/connections/${id}`),
+    onSuccess: () => (conns.refetch(), toast.ok("Connection removed")),
+    onError: (e) => toast.error(e),
+  });
+  const a = app.data;
+  const ready = !!a?.set && a.libraries;
+
+  return (
+    <>
+      <Card>
+        <CardHeader
+          title="Other banks"
+          subtitle="Banks without FinTS, such as Revolut, through Enable Banking (a licensed open-banking service). Read-only."
+          action={
+            ready ? (
+              <Button size="sm" variant="primary" icon={Plus} onClick={() => setAdding(true)}>Connect</Button>
+            ) : me?.is_admin ? (
+              <Button size="sm" onClick={() => setSetup(true)}>Set up</Button>
+            ) : undefined
+          }
+        />
+        {a && !a.set && (
+          <p className="px-5 pb-4 text-sm text-muted">
+            Needs your own free Enable Banking application (see the open banking guide in the docs){me?.is_admin ? "; then enter it here." : "; an admin enters it here."}
+          </p>
+        )}
+        {a?.set && (
+          <div className="space-y-1 px-5 pb-4 text-xs text-muted">
+            <p>
+              Application {a.name ? <>“{a.name}”</> : a.app_id}
+              {a.environment && <> · {a.environment.toLowerCase()}</>}
+              {me?.is_admin && (
+                <button className="ml-2 text-accent hover:underline" onClick={() => setSetup(true)}>Change</button>
+              )}
+            </p>
+            {a.error && <p className="text-neg">{a.error}</p>}
+            {a.active === false && <p className="text-warn">The application isn't active yet: link your accounts in Enable Banking's control panel (restricted mode).</p>}
+            {a.redirect_registered === false && (
+              <p className="text-warn">
+                Add this redirect URL to the application in Enable Banking's control panel: <code className="break-all">{a.redirect_url}</code>
+              </p>
+            )}
+          </div>
+        )}
+        {!!conns.data?.length && (
+          <ul className="divide-y divide-line/60 border-t border-line/60 pb-2">
+            {conns.data.map((c) => {
+              const days = c.valid_until ? Math.round((new Date(c.valid_until).getTime() - Date.now()) / 86400000) : null;
+              const needsApproval = c.status === "auth_required" || !c.has_session || (days !== null && days <= 14);
+              return (
+                <li key={c.id} className="flex flex-wrap items-center gap-3 px-5 py-4">
+                  <span className="inline-flex size-10 items-center justify-center rounded-xl bg-surface-2"><Landmark className="size-5 text-muted" /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2 font-medium">
+                      {c.name}
+                      {c.status === "ok" && <Badge tone="pos">connected</Badge>}
+                      {c.status === "auth_required" && <Badge tone="warn">approval needed</Badge>}
+                      {c.status === "error" && <Badge tone="neg">error</Badge>}
+                      {c.status === "new" && <Badge>not synced yet</Badge>}
+                    </span>
+                    <span className="block text-xs text-muted">
+                      {c.accounts.filter((x) => !x.ignored).length} accounts · {c.last_success_at ? <>Last sync {timeAgo(c.last_success_at)}</> : "Never synced"}
+                      {days !== null && c.has_session && <> · approval valid {days > 0 ? `for ${days} more days` : "— renew now"}</>}
+                    </span>
+                    {c.status_message && <span className="mt-1 block text-xs text-neg">{c.status_message}</span>}
+                  </span>
+                  {needsApproval && ready && (
+                    <Button size="sm" variant="primary" icon={ExternalLink} loading={renew.isPending && renew.variables === c.id} onClick={() => renew.mutate(c.id)}>
+                      {c.has_session ? "Renew" : "Approve"}
+                    </Button>
+                  )}
+                  {c.has_session && c.status !== "auth_required" && (
+                    <Button size="sm" icon={RefreshCw} disabled={!ready} onClick={() => (setAutoStart(false), setSyncing(c))}>Sync now</Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={Trash2}
+                    aria-label={`Remove ${c.name}`}
+                    title="Remove connection"
+                    loading={remove.isPending && remove.variables === c.id}
+                    onClick={() => confirm(`Remove the connection to ${c.name}? Access at the bank ends; its accounts and transactions stay.`) && remove.mutate(c.id)}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {ready && (
+          <p className="px-5 pb-5 text-xs text-muted">
+            You approve access on your bank's own page; it lasts up to 180 days, and Tallied reminds you before it ends. Your transactions pass through Enable Banking on
+            their way here.
+          </p>
+        )}
+      </Card>
+      {me?.is_admin && <ObAppDialog open={setup} app={a} onClose={() => setSetup(false)} />}
+      <AddOpenBank open={adding} onClose={() => setAdding(false)} />
+      <ObSyncDialog conn={syncing} autoStart={autoStart} onClose={() => (setSyncing(null), setAutoStart(false), conns.refetch())} />
+    </>
+  );
+}
+
+function ObAppDialog({ open, app, onClose }: { open: boolean; app: ObApp | undefined; onClose: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [appId, setAppId] = useState("");
+  const [key, setKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (open) (setAppId(app?.app_id ?? ""), setKey(null));
+  }, [open, app?.app_id]);
+  const save = useMutation({
+    mutationFn: (body: { app_id: string; private_key?: string }) => put<ObApp>("/open-banking/app", body),
+    onSuccess: (data) => {
+      qc.setQueryData(["open-banking-app"], data);
+      onClose();
+    },
+  });
+  const pick = (file: File | undefined) => {
+    if (!file) return;
+    // Enable Banking names the downloaded key after the application ID.
+    const stem = file.name.replace(/\.pem$/i, "");
+    if (/^[0-9a-f-]{36}$/i.test(stem)) setAppId(stem);
+    file.text().then(setKey);
+  };
+  return (
+    <Dialog open={open} onClose={onClose} title="Enable Banking application">
+      <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), save.mutate({ app_id: appId, ...(key ? { private_key: key } : {}) }))}>
+        <ol className="list-decimal space-y-1 pl-5 text-sm text-muted">
+          <li>Sign up at enablebanking.com and register an application (production) in the control panel.</li>
+          <li>
+            Add this redirect URL:
+            <span className="mt-1 flex items-center gap-2">
+              <code className="min-w-0 break-all rounded-lg bg-surface-2 px-2 py-1 text-xs text-ink">{app?.redirect_url}</code>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                icon={Copy}
+                aria-label="Copy redirect URL"
+                onClick={() => navigator.clipboard.writeText(app?.redirect_url ?? "").then(() => toast.ok("Copied"))}
+              />
+            </span>
+          </li>
+          <li>Link your own accounts there (“Activate by linking accounts”): that's the free restricted mode.</li>
+          <li>Choose the key file your browser downloaded (named after the application ID).</li>
+        </ol>
+        <Field label="Private key file" hint={app?.set ? "Leave empty to keep the stored key." : "Stored encrypted; never shown again."}>
+          <Input type="file" accept=".pem,.key,application/x-pem-file" onChange={(e) => pick(e.target.files?.[0])} />
+        </Field>
+        <Field label="Application ID">
+          <Input required autoComplete="off" spellCheck={false} className="font-mono" value={appId} onChange={(e) => setAppId(e.target.value)} placeholder="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" />
+        </Field>
+        <ErrorNote error={save.error} />
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" variant="primary" loading={save.isPending} disabled={!app?.set && !key}>Save</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+          {app?.set && (
+            <Button type="button" variant="ghost" className="ml-auto" onClick={() => confirm("Remove the application? Connected banks stop syncing.") && save.mutate({ app_id: "" })}>
+              Remove
+            </Button>
+          )}
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function AddOpenBank({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [country, setCountry] = useState("DE");
+  const [q, setQ] = useState("");
+  const [bank, setBank] = useState<ObBank | null>(null);
+  const [business, setBusiness] = useState(false);
+  const banks = useQuery({
+    queryKey: ["open-banking-banks", country],
+    queryFn: () => get<ObBank[]>(`/open-banking/banks?country=${country}`),
+    enabled: open,
+    staleTime: 3600_000,
+  });
+  const connect = useMutation({
+    mutationFn: () =>
+      post<{ url: string }>("/open-banking/connections", {
+        aspsp_name: bank!.name,
+        aspsp_country: bank!.country,
+        psu_type: business ? "business" : "personal",
+        language: lang(),
+      }),
+    onSuccess: (r) => toBank(r.url),
+  });
+  const shown = (banks.data ?? []).filter((b) => b.name.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <Dialog open={open} onClose={onClose} title="Connect a bank">
+      <div className="space-y-4">
+        <div className="flex gap-2">
+          <div className="w-24 shrink-0">
+            <Select aria-label="Country" value={country} onChange={(e) => (setCountry(e.target.value), setBank(null))}>
+              {OB_COUNTRIES.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </Select>
+          </div>
+          <Input aria-label="Search banks" placeholder="Search, e.g. Revolut" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+        </div>
+        <ul className="max-h-72 divide-y divide-line/60 overflow-y-auto rounded-2xl border border-line">
+          {banks.isLoading && (
+            <li className="flex justify-center py-6">
+              <Spinner className="size-6" />
+            </li>
+          )}
+          {banks.error && (
+            <li className="p-4">
+              <ErrorNote error={banks.error} />
+            </li>
+          )}
+          {banks.data && !shown.length && <li className="p-4 text-sm text-muted">No bank by that name in {country}. Some banks (like Revolut) are listed under their home country.</li>}
+          {shown.map((b) => (
+            <li key={b.name}>
+              <button
+                type="button"
+                className={cx("flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-surface-2", bank?.name === b.name && "bg-accent/10")}
+                onClick={() => (setBank(b), setBusiness(false))}
+              >
+                {b.logo ? <img src={b.logo} alt="" className="size-6 rounded object-contain" /> : <Landmark className="size-5 text-muted" />}
+                <span className="flex-1">{b.name}</span>
+                {b.beta && <Badge>beta</Badge>}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {bank && bank.psu_types.includes("business") && (
+          <Field label="Account type">
+            <Select value={business ? "business" : "personal"} onChange={(e) => setBusiness(e.target.value === "business")}>
+              {bank.psu_types.includes("personal") && <option value="personal">Personal</option>}
+              <option value="business">Business</option>
+            </Select>
+          </Field>
+        )}
+        <p className="text-xs text-muted">You'll approve read-only access on {bank ? bank.name : "your bank"}'s own page and come back here.</p>
+        <ErrorNote error={connect.error} />
+        <Button variant="primary" className="w-full" icon={ExternalLink} disabled={!bank} loading={connect.isPending} onClick={() => connect.mutate()}>
+          Continue to {bank ? bank.name : "the bank"}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
+function ObSyncDialog({ conn, autoStart, onClose }: { conn: ObConn | null; autoStart: boolean; onClose: () => void }) {
+  const [state, setState] = useState<{ phase: "idle" | "running" | "done" | "error"; result?: SyncOk; error?: unknown }>({ phase: "idle" });
+  const [history, setHistory] = useState("");
+  const refresh = useLedgerRefresh();
+  const start = (c: ObConn) => {
+    setState({ phase: "running" });
+    post<SyncOk>(`/open-banking/connections/${c.id}/sync`, history ? { history_days: Number(history) } : {}).then(
+      (r) => (refresh(), setState({ phase: "done", result: r })),
+      (e) => setState({ phase: "error", error: e }),
+    );
+  };
+  const started = useRef<ObConn | null>(null);
+  useEffect(() => {
+    if (!conn || started.current === conn) return;
+    started.current = conn;
+    setState({ phase: "idle" });
+    if (autoStart) start(conn);
+  });
+  return (
+    <Dialog open={!!conn} onClose={() => ((started.current = null), onClose())} title={conn ? `Sync ${conn.name}` : "Sync"}>
+      {state.phase === "idle" && conn && (
+        <div className="space-y-4">
+          <p className="text-sm text-muted">
+            Tallied reads your transactions since the last sync{conn.last_success_at ? "" : " (the first time: as far back as the bank allows)"} and the balances.
+          </p>
+          {conn.last_success_at && (
+            <Field label="Read again">
+              <Select value={history} onChange={(e) => setHistory(e.target.value)}>
+                <option value="">Since last sync</option>
+                <option value="90">Last 90 days</option>
+                <option value="730">Last 2 years</option>
+              </Select>
+            </Field>
+          )}
+          <Button variant="primary" className="w-full" onClick={() => start(conn)}>Start sync</Button>
+        </div>
+      )}
+      {state.phase === "running" && (
+        <div className="flex flex-col items-center gap-3 py-8 text-sm text-muted">
+          <Spinner className="size-8" /> Reading from {conn?.aspsp_name}… the first time can take a minute.
+        </div>
+      )}
+      {state.phase === "done" && state.result && (
+        <div className="space-y-4">
+          <p className="font-display text-3xl">{state.result.stats.created ?? 0} new transactions</p>
+          <ul className="divide-y divide-line rounded-2xl border border-line">
+            {state.result.accounts.map((x) => (
+              <li key={x.name} className="flex items-center justify-between px-4 py-2.5 text-sm">
+                <span>
+                  {x.name} {x.created && <Badge tone="accent">new</Badge>}
+                </span>
+                <span className="text-muted">
+                  {x.imported} new {x.bank_balance === null ? "" : x.in_sync ? "· balance matches" : "· balance differs"}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <Button className="w-full" onClick={() => ((started.current = null), onClose())}>Done</Button>
         </div>
       )}
       {state.phase === "error" && (

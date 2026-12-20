@@ -18,6 +18,12 @@ First version.
   or spending; fees and taxes are separate expenses; depot positions at market value.
   Login confirmed in the Trade Republic app, phone stays logged in; read-only allowlist
   blocks orders, savings plans and payouts. See `docs/traderepublic.md`.
+- Other banks (e.g. Revolut) through Enable Banking with your own free application:
+  connect on the bank's own page, transactions and balances read-only (allowlist blocks
+  payments), accounts per currency, reminders before the consent ends and a Renew button.
+  See `docs/openbanking.md`.
+- Pending bookings whose source keeps the same reference when booking them now turn into
+  booked ones instead of staying pending.
 - File imports: CSV and Excel with a mapping wizard (exports of Sparkasse, Volksbanks, DKB,
   ING, comdirect and N26 recognised as they are, including the file's own account),
   camt.052/053 (also zipped) and MT940. Finanzguru exports (Excel or CSV) are imported
@@ -112,6 +118,10 @@ First version.
   navigation and the title bar stay iOS's own.
 - App 0.2.1: connect and sync Trade Republic (Settings → Bank connections), with the
   login confirmed in the Trade Republic app or by authenticator code.
+- App 0.2.2: connect other banks through Enable Banking (e.g. Revolut): approve on the
+  bank's page in an in-app browser, which returns to the app and starts the first sync;
+  Renew, Sync now and Remove like on the web. The Enable Banking application itself is set
+  up in the web app.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it

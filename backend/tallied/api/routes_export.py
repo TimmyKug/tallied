@@ -36,6 +36,7 @@ from tallied.db.models import (
     Holding,
     ImportProfile,
     NotificationChannel,
+    OpenBankingConnection,
     PiggyBank,
     Rule,
     Subscription,
@@ -150,6 +151,7 @@ _SECRET = {
     "pin_encrypted",
     "client_state",
     "session_state",
+    "auth_state",
     "password_hash",
     "token_hash",
     "user_id",
@@ -222,6 +224,7 @@ def export_json(caller: Caller = Depends(require("read")), db: Session = Depends
             r if caller.is_user else {k: v for k, v in r.items() if k != "login"}
             for r in all_of(BrokerConnection)
         ],
+        "open_banking_connections": all_of(OpenBankingConnection),
         "notification_channels": channels,
         "transaction_groups": all_of(TransactionGroup),
         "transactions": [{**_row(t), "tags": [tag.id for tag in t.tags]} for t in txs],

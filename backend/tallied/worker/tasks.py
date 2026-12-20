@@ -32,6 +32,13 @@ def broker_sync(db: Session, payload: dict[str, Any]) -> None:
     sync_connection(db, int(payload["connection_id"]), interactive=False)
 
 
+@handler("open_banking_sync")
+def open_banking_sync(db: Session, payload: dict[str, Any]) -> None:
+    from tallied.importers.enablebanking.sync import sync_connection
+
+    sync_connection(db, int(payload["connection_id"]), interactive=False)
+
+
 @handler("detect_subscriptions")
 def detect_subscriptions(db: Session, payload: dict[str, Any]) -> None:
     from tallied.automation.subscriptions import detect_and_store

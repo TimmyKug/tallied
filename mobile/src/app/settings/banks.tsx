@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Stack } from "expo-router";
-import { Building2, CheckCircle2, Plus, RefreshCw, ShieldCheck, Smartphone, Trash2 } from "lucide-react-native";
+import { Stack, useLocalSearchParams } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
+import { Building2, CheckCircle2, ExternalLink, Landmark, Plus, RefreshCw, ShieldCheck, Smartphone, Trash2 } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Pressable, View } from "react-native";
 import { useToast } from "@/components/toast";
@@ -8,6 +9,7 @@ import { Badge, Button, Card, CardHeader, Divider, Empty, ErrorNote, Field, Icon
 import { del, get, patch, post, put } from "@/lib/api";
 import { confirm } from "@/lib/confirm";
 import { timeAgo } from "@/lib/format";
+import { BANK_RETURN_URL, type BankReturn, bankReturn, bankReturnFromUrl, firstTime } from "@/lib/openbanking";
 import { isPhone, normalizePhone } from "@/lib/phone";
 import { useLedgerRefresh, useMe, useMeta } from "@/lib/queries";
 import { useTheme } from "@/lib/theme";
@@ -136,6 +138,7 @@ export default function Banks() {
         </Card>
         <ProductId />
         <Brokers />
+        <OpenBanking />
       </Screen>
       <AddBank
         open={adding}
@@ -817,6 +820,410 @@ function BrokerSyncSheet({ conn, onClose }: { conn: Broker | null; onClose: () =
               ))}
             </Card>
             <Button title="Done" variant="primary" onPress={close} />
+          </>
+        )}
+        {state.phase === "error" && (
+          <>
+            <ErrorNote error={state.error} />
+            <Button title="Try again" onPress={() => setState({ phase: "idle" })} />
+          </>
+        )}
+      </SheetBody>
+    </Sheet>
+  );
+}
+
+// --- other banks (Enable Banking) ---------------------------------------------------------------
+
+type ObApp = {
+  set: boolean;
+  libraries: boolean;
+  name?: string;
+  active?: boolean;
+  redirect_registered?: boolean;
+  error?: string;
+};
+type ObConn = {
+  id: number;
+  name: string;
+  aspsp_name: string;
+  aspsp_country: string;
+  has_session: boolean;
+  valid_until: string | null;
+  status: string;
+  status_message: string | null;
+  last_success_at: string | null;
+  accounts: { key: string; ignored: boolean }[];
+  enabled: boolean;
+};
+type ObBank = {
+  name: string;
+  country: string;
+  logo: string | null;
+  beta: boolean;
+  psu_types: string[];
+};
+
+const OB_STATUS: Record<string, [string, "pos" | "warn" | "neg" | "neutral"]> = {
+  ok: ["connected", "pos"],
+  auth_required: ["approval needed", "warn"],
+  error: ["error", "neg"],
+  new: ["not synced yet", "neutral"],
+};
+
+const OB_COUNTRIES = ["DE", "AT", "BE", "BG", "CY", "CZ", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU", "IE", "IS", "IT", "LI", "LT", "LU", "LV", "MT", "NL", "NO", "PL", "PT", "RO", "SE", "SI", "SK", "GB"];
+
+/** Banks without FinTS (e.g. Revolut) through Enable Banking. Approval happens on the bank's page
+ * in an in-app browser; the server's callback sends it back to the app, which then syncs. */
+function OpenBanking() {
+  const { c } = useTheme();
+  const app = useQuery({
+    queryKey: ["open-banking-app"],
+    queryFn: () => get<ObApp>("/open-banking/app"),
+    staleTime: 60_000,
+  });
+  const conns = useQuery({
+    queryKey: ["open-banking-connections"],
+    queryFn: () => get<ObConn[]>("/open-banking/connections"),
+  });
+  const [adding, setAdding] = useState(false);
+  const [syncing, setSyncing] = useState<{
+    conn: ObConn;
+    auto: boolean;
+  } | null>(null);
+  const [now] = useState(() => Date.now());
+  const params = useLocalSearchParams();
+  const toast = useToast();
+
+  const handleReturn = async (r: BankReturn | null) => {
+    if (!r || !firstTime(r)) return;
+    if (r.error) toast(r.error, { tone: "neg" });
+    const fresh = await conns.refetch();
+    const conn = r.connected ? fresh.data?.find((x) => x.id === r.id) : undefined;
+    if (conn) setSyncing({ conn, auto: true });
+  };
+  // Opened by the deep link (e.g. when the bank's app handed back to the browser, not to us).
+  useEffect(() => {
+    void Promise.resolve(bankReturn(params)).then(handleReturn);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.open_banking, params.open_banking_connected, params.open_banking_error]);
+
+  const approve = async (url: string) => {
+    const r = await WebBrowser.openAuthSessionAsync(url, BANK_RETURN_URL);
+    if (r.type === "success") await handleReturn(bankReturnFromUrl(r.url));
+    else conns.refetch();
+  };
+  const renew = useMutation({
+    mutationFn: (id: number) =>
+      post<{ url: string }>(`/open-banking/connections/${id}/authorize`, {
+        app: true,
+      }),
+    onSuccess: (r) => approve(r.url),
+    onError: (e) => toast((e as Error).message, { tone: "neg" }),
+  });
+  const remove = useMutation({
+    mutationFn: (id: number) => del(`/open-banking/connections/${id}`),
+    onSuccess: () => {
+      conns.refetch();
+      toast("Connection removed");
+    },
+    onError: (e) => toast((e as Error).message, { tone: "neg" }),
+  });
+  const a = app.data;
+  const ready = !!a?.set && a.libraries;
+
+  return (
+    <>
+      <Card style={{ marginTop: 16 }}>
+        <CardHeader title="Other banks" subtitle="Banks without FinTS, such as Revolut, through Enable Banking (a licensed open-banking service). Read-only." action={ready ? "Connect" : undefined} onAction={() => setAdding(true)} />
+        {a && !a.set && (
+          <T v="small" tone="muted" style={{ paddingHorizontal: 18, paddingBottom: 14 }}>
+            Needs an Enable Banking application, which an admin sets up once in the web app (Settings → Bank connections → Other banks).
+          </T>
+        )}
+        {a?.set && (a.error || a.active === false || a.redirect_registered === false) && (
+          <T v="caption" tone="warn" style={{ paddingHorizontal: 18, paddingBottom: 12 }}>
+            {a.error ? a.error.replace(/[.!]?$/, ".") : a.active === false ? "The Enable Banking application isn't active yet." : "The redirect URL isn't registered with the Enable Banking application yet."} See Settings in the web app.
+          </T>
+        )}
+        {conns.data?.map((b) => {
+          const [label, tone] = OB_STATUS[b.status] ?? [b.status, "neutral"];
+          const days = b.valid_until ? Math.round((new Date(b.valid_until).getTime() - now) / 86400000) : null;
+          const needsApproval = b.status === "auth_required" || !b.has_session || (days !== null && days <= 14);
+          return (
+            <View key={b.id}>
+              <Divider inset={16} />
+              <View style={{ padding: 16, gap: 10 }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    gap: 12,
+                    alignItems: "center",
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: 12,
+                      backgroundColor: c.surface2,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Landmark size={20} color={c.muted} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 6,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <T weight="medium">{b.name}</T>
+                      <Badge tone={tone}>{label}</Badge>
+                    </View>
+                    <T v="caption" tone="muted">
+                      {b.accounts.filter((x) => !x.ignored).length} accounts · {b.last_success_at ? `Last sync ${timeAgo(b.last_success_at)}` : "Never synced"}
+                      {days !== null && b.has_session ? ` · approval ${days > 0 ? `valid ${days} more days` : "ended, renew now"}` : ""}
+                    </T>
+                  </View>
+                </View>
+                {b.status_message && (
+                  <T v="caption" tone="neg">
+                    {b.status_message}
+                  </T>
+                )}
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  {needsApproval && ready && (
+                    <Button title={b.has_session ? "Renew" : "Approve"} icon={ExternalLink} size="sm" variant="primary" flex loading={renew.isPending && renew.variables === b.id} onPress={() => renew.mutate(b.id)} />
+                  )}
+                  {b.has_session && b.status !== "auth_required" && <Button title={needsApproval && ready ? "Sync" : "Sync now"} icon={RefreshCw} size="sm" flex disabled={!ready} onPress={() => setSyncing({ conn: b, auto: false })} />}
+                  <Button
+                    title="Remove"
+                    icon={Trash2}
+                    size="sm"
+                    variant="ghost"
+                    loading={remove.isPending && remove.variables === b.id}
+                    onPress={async () => {
+                      if (await confirm(`Remove ${b.name}?`, "Access at the bank ends. Its accounts and transactions stay.", "Remove")) remove.mutate(b.id);
+                    }}
+                  />
+                </View>
+              </View>
+            </View>
+          );
+        })}
+        {ready && (
+          <T v="caption" tone="muted" style={{ paddingHorizontal: 18, paddingVertical: 14 }}>
+            You approve access on your bank's own page; it lasts up to 180 days, and Tallied reminds you before it ends. Your transactions pass through Enable Banking on their way to your server.
+          </T>
+        )}
+      </Card>
+      <AddOpenBank open={adding} onClose={() => setAdding(false)} onUrl={(url) => (setAdding(false), approve(url))} />
+      <ObSyncSheet
+        conn={syncing?.conn ?? null}
+        auto={!!syncing?.auto}
+        onClose={() => {
+          setSyncing(null);
+          conns.refetch();
+        }}
+      />
+    </>
+  );
+}
+
+function AddOpenBank({ open, onClose, onUrl }: { open: boolean; onClose: () => void; onUrl: (url: string) => void }) {
+  const [country, setCountry] = useState("DE");
+  const [bank, setBank] = useState<string | null>(null);
+  const [business, setBusiness] = useState(false);
+  const banks = useQuery({
+    queryKey: ["open-banking-banks", country],
+    queryFn: () => get<ObBank[]>(`/open-banking/banks?country=${country}`),
+    enabled: open,
+    staleTime: 3600_000,
+  });
+  const chosen = banks.data?.find((b) => b.name === bank) ?? null;
+  const connect = useMutation({
+    mutationFn: () =>
+      post<{ url: string }>("/open-banking/connections", {
+        aspsp_name: chosen!.name,
+        aspsp_country: chosen!.country,
+        psu_type: business ? "business" : "personal",
+        app: true,
+      }),
+    onSuccess: (r) => onUrl(r.url),
+  });
+  return (
+    <Sheet open={open} onClose={onClose} title="Connect a bank" fill>
+      <SheetBody>
+        <Field label="Country" hint="Some banks are listed under their home country: Revolut under LT.">
+          <Select
+            value={country}
+            title="Country"
+            onChange={(v) => {
+              setCountry(v ?? "DE");
+              setBank(null);
+            }}
+            options={OB_COUNTRIES.map((x) => ({ value: x, label: x }))}
+          />
+        </Field>
+        <Field label="Bank">
+          {banks.isLoading ? (
+            <ActivityIndicator />
+          ) : (
+            <Select
+              value={bank}
+              title="Bank"
+              searchable
+              placeholder="Choose your bank…"
+              onChange={(v) => {
+                setBank(v);
+                setBusiness(false);
+              }}
+              options={(banks.data ?? []).map((b) => ({
+                value: b.name,
+                label: b.name,
+                hint: b.beta ? "beta" : undefined,
+                leading: b.logo ? <Image source={{ uri: b.logo }} style={{ width: 24, height: 24 }} resizeMode="contain" /> : undefined,
+              }))}
+            />
+          )}
+        </Field>
+        <ErrorNote error={banks.error} />
+        {chosen?.psu_types.includes("business") && (
+          <Field label="Account type">
+            <Select
+              value={business ? "business" : "personal"}
+              title="Account type"
+              onChange={(v) => setBusiness(v === "business")}
+              options={[...(chosen.psu_types.includes("personal") ? [{ value: "personal", label: "Personal" }] : []), { value: "business", label: "Business" }]}
+            />
+          </Field>
+        )}
+        <T v="small" tone="muted" style={{ marginBottom: 14 }}>
+          You'll approve read-only access on {chosen ? chosen.name : "your bank"}'s own page (or in its app) and come back here.
+        </T>
+        <ErrorNote error={connect.error} />
+        <Button title={`Continue to ${chosen ? chosen.name : "the bank"}`} icon={ExternalLink} variant="primary" size="lg" disabled={!chosen} loading={connect.isPending} onPress={() => connect.mutate()} />
+      </SheetBody>
+    </Sheet>
+  );
+}
+
+type ObSyncState = {
+  phase: "idle" | "running" | "done" | "error";
+  result?: SyncOk;
+  error?: unknown;
+};
+
+function ObSyncSheet({ conn, auto, onClose }: { conn: ObConn | null; auto: boolean; onClose: () => void }) {
+  const { c } = useTheme();
+  const [state, setState] = useState<ObSyncState>({ phase: "idle" });
+  const [history, setHistory] = useState("");
+  const [shown, setShown] = useState(conn);
+  const alive = useRef(true);
+  const refresh = useLedgerRefresh();
+  if (conn !== shown) {
+    setShown(conn);
+    setState({ phase: auto && conn ? "running" : "idle" });
+    setHistory("");
+  }
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const send = (target: ObConn, days: string) =>
+    post<SyncOk>(`/open-banking/connections/${target.id}/sync`, days ? { history_days: Number(days) } : {}).then(
+      (r) => {
+        if (!alive.current) return;
+        refresh();
+        setState({ phase: "done", result: r });
+      },
+      (e) => alive.current && setState({ phase: "error", error: e }),
+    );
+  const run = (target: ObConn, days: string) => {
+    setState({ phase: "running" });
+    send(target, days);
+  };
+  // Right after an approval the first sync starts by itself (the sheet opens as "running").
+  useEffect(() => {
+    if (conn && auto) send(conn, "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conn, auto]);
+
+  return (
+    <Sheet open={!!conn} onClose={onClose} title={conn ? `Sync ${conn.name}` : "Sync"}>
+      <SheetBody>
+        {state.phase === "idle" && conn && (
+          <>
+            <T v="small" tone="muted" style={{ marginBottom: 14 }}>
+              Tallied reads your transactions since the last sync
+              {conn.last_success_at ? "" : " (the first time: as far back as the bank allows)"} and the balances.
+            </T>
+            {conn.last_success_at && (
+              <Field label="Read again">
+                <Select
+                  value={history}
+                  onChange={(v) => setHistory(v ?? "")}
+                  title="Read again"
+                  options={[
+                    { value: "", label: "Since last sync" },
+                    { value: "90", label: "Last 90 days" },
+                    { value: "730", label: "Last 2 years" },
+                  ]}
+                />
+              </Field>
+            )}
+            <Button title="Start sync" variant="primary" size="lg" icon={RefreshCw} onPress={() => run(conn, history)} />
+          </>
+        )}
+        {state.phase === "running" && (
+          <View style={{ alignItems: "center", paddingVertical: 36, gap: 14 }}>
+            <ActivityIndicator size="large" color={c.accent} />
+            <T tone="muted" style={{ textAlign: "center" }}>
+              Reading from {conn?.aspsp_name}… the first time can take a minute.
+            </T>
+          </View>
+        )}
+        {state.phase === "done" && state.result && (
+          <>
+            <View style={{ alignItems: "center", marginBottom: 14 }}>
+              <CheckCircle2 size={40} color={c.accent} />
+              <T v="heading" style={{ marginTop: 8 }}>
+                {state.result.stats.created ?? 0} new transaction
+                {state.result.stats.created === 1 ? "" : "s"}
+              </T>
+            </View>
+            <Card style={{ marginBottom: 14 }}>
+              {state.result.accounts.map((x, i) => (
+                <View key={x.name}>
+                  {i > 0 && <Divider inset={16} />}
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      padding: 14,
+                      gap: 8,
+                    }}
+                  >
+                    <T style={{ flex: 1 }} numberOfLines={1}>
+                      {x.name}
+                    </T>
+                    {x.created && <Badge tone="accent">new</Badge>}
+                    <T v="caption" tone={x.in_sync ? "muted" : "warn"}>
+                      {x.imported} new
+                      {x.bank_balance === null ? "" : x.in_sync ? " · balance matches" : " · balance differs"}
+                    </T>
+                  </View>
+                </View>
+              ))}
+            </Card>
+            <Button title="Done" variant="primary" onPress={onClose} />
           </>
         )}
         {state.phase === "error" && (
