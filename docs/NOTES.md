@@ -163,6 +163,7 @@ UI that is pleasant to use. Records *and* budgeting.
   bank": pick the bank (Enable Banking's list per country, Trade Republic, or "not listed?
   use the bank code" for FinTS), then the credentials that bank needs; a German bank in
   Enable Banking's list can switch to bank code and PIN. Admin setup (FinTS product ID,
-  Enable Banking application, pytr) moved to a "Connection methods" card. The app still
-  has the old per-method sections.
+  Enable Banking application, pytr) moved to a "Connection methods" card. The app's
+  screen works the same way (plus in the header, one "Add a bank" sheet); its Enable
+  Banking application is still set up in the web app.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.
