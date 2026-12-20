@@ -152,5 +152,7 @@ UI that is pleasant to use. Records *and* budgeting.
 - 2026-12-19: other banks (Revolut first) through Enable Banking: admin enters the
   application, users connect on the bank's page and sync; consent reminders; a booked
   entry now replaces its pending version by bank reference too (it stayed pending when the
-  source keeps the reference). Web only so far. 189 backend tests.
+  source keeps the reference). App 0.2.2 connects too: approval in an in-app browser
+  session; a `.app` suffix on the (hashed) state makes the callback return to
+  `tallied://settings/banks`. 190 backend tests.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

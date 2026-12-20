@@ -57,6 +57,11 @@ log = logging.getLogger(__name__)
 
 APP_KEY = "enablebanking_app"
 CALLBACK_PATH = "/api/open-banking/callback"
+#: Where the callback sends the browser when the approval started in the phone app (its
+#: in-app browser closes on this URL and the app continues).
+APP_RETURN_URL = "tallied://settings/banks"
+#: Marks a state made for the app. Part of the state, so it's covered by its hash.
+_APP_SUFFIX = ".app"
 #: Overlap with the previous sync, to catch late bookings with an older booking date.
 OVERLAP_DAYS = 10
 #: Consent length when the bank doesn't say (PSD2's usual 90 days).
@@ -277,10 +282,13 @@ def _consent_length(aspsp: Mapping[str, Any] | None) -> timedelta:
     return min(length, MAX_CONSENT) - timedelta(minutes=5)
 
 
-def start_auth(db: Session, conn: OpenBankingConnection, language: str | None = None) -> str:
-    """Ask for a consent link; the caller sends the user's browser there."""
+def start_auth(
+    db: Session, conn: OpenBankingConnection, language: str | None = None, *, app: bool = False
+) -> str:
+    """Ask for a consent link; the caller sends the user's browser there. With ``app``, the
+    callback returns to the phone app instead of the web app."""
     aspsp = _aspsp(db, conn.aspsp_name, conn.aspsp_country)
-    state = secrets.token_urlsafe(24)
+    state = secrets.token_urlsafe(24) + (_APP_SUFFIX if app else "")
     with make_client(db) as client:
         try:
             r = client.start_auth(
@@ -298,6 +306,13 @@ def start_auth(db: Session, conn: OpenBankingConnection, language: str | None = 
     conn.auth_started_at = datetime.now(UTC)
     db.flush()
     return str(r["url"])
+
+
+def return_url(state: str) -> str:
+    """Where the callback sends the browser: the app (for its approvals) or the web app."""
+    if state.endswith(_APP_SUFFIX):
+        return APP_RETURN_URL
+    return get_settings().base_url.rstrip("/") + "/settings/banks"
 
 
 def connection_for_state(db: Session, state: str) -> OpenBankingConnection | None:

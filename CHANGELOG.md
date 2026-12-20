@@ -118,6 +118,10 @@ First version.
   navigation and the title bar stay iOS's own.
 - App 0.2.1: connect and sync Trade Republic (Settings → Bank connections), with the
   login confirmed in the Trade Republic app or by authenticator code.
+- App 0.2.2: connect other banks through Enable Banking (e.g. Revolut): approve on the
+  bank's page in an in-app browser, which returns to the app and starts the first sync;
+  Renew, Sync now and Remove like on the web. The Enable Banking application itself is set
+  up in the web app.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it

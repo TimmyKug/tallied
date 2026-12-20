@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 from tallied import audit
 from tallied.api.deps import Caller, require, require_session_or_admin
 from tallied.api.routes_imports import SyncIn, _account
-from tallied.config import get_settings
 from tallied.db import get_db
 from tallied.db.models import OpenBankingConnection
 from tallied.importers.enablebanking import sync
@@ -35,6 +34,8 @@ class ConnectionIn(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=200)
     psu_type: str = Field("personal", pattern=r"^(personal|business)$")
     language: str | None = Field(None, pattern=r"^[a-z]{2}$")
+    # Started in the phone app: the bank's page returns to the app afterwards.
+    app: bool = False
 
 
 class ConnectionUpdate(BaseModel):
@@ -46,6 +47,8 @@ class ConnectionUpdate(BaseModel):
 
 class AuthorizeIn(BaseModel):
     language: str | None = Field(None, pattern=r"^[a-z]{2}$")
+    # Started in the phone app: the bank's page returns to the app afterwards.
+    app: bool = False
 
 
 def _call(db: Session, fn, *args, **kwargs):
@@ -200,7 +203,7 @@ def create_connection(
         )
     elif body.name:
         c.name = body.name
-    url = _call(db, sync.start_auth, db, c, body.language)
+    url = _call(db, sync.start_auth, db, c, body.language, app=body.app)
     return {"connection": _out(c), "url": url}
 
 
@@ -213,7 +216,9 @@ def authorize(
 ):
     """A new link to approve (or renew) access at the bank."""
     c = _conn(db, caller, cid)
-    url = _call(db, sync.start_auth, db, c, body.language if body else None)
+    url = _call(
+        db, sync.start_auth, db, c, body.language if body else None, app=bool(body and body.app)
+    )
     return {"url": url}
 
 
@@ -226,8 +231,8 @@ def callback(
 ):
     """Where the bank sends the browser back. The state (known only to the browser that
     started the approval) identifies the connection; no login is needed here, so it also
-    works when the approval was opened from the phone app."""
-    base = get_settings().base_url.rstrip("/") + "/settings/banks?"
+    works when the approval was opened from the phone app (which gets sent back to itself)."""
+    base = sync.return_url(state) + "?"
     c = sync.connection_for_state(db, state)
     if c is None:
         return RedirectResponse(

@@ -45,10 +45,12 @@ refused before it leaves the server; the tests check this.
 
 The key is stored encrypted with `TALLIED_SECRET_KEY`, like bank PINs.
 
-**Each user:** Settings → Bank connections → Other banks → **Connect**, pick the country
-and the bank (Revolut is listed under its home country, Lithuania), and continue. You
-approve read-only access on the bank's own page (for Revolut: in the Revolut app) and come
-back to Tallied, which then runs the first sync.
+**Each user:** Settings → Bank connections → Other banks → **Connect**, in the web app or
+the Android/iOS app (0.2.2 or later). Pick the country and the bank (Revolut is listed under
+its home country, Lithuania), and continue. You approve read-only access on the bank's own
+page (for Revolut: in the Revolut app) and come back to Tallied, which then runs the first
+sync. From the phone app, the bank's page opens in an in-app browser and the callback sends
+you back to the app (`tallied://settings/banks`).
 
 ## What gets booked where
 

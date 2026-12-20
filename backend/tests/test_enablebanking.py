@@ -542,3 +542,38 @@ def test_reminder_before_the_consent_ends(client, fake, db):
     db.commit()
     due = db.scalars(select(Event).where(Event.type == "bank.sca_due")).all()
     assert len(due) == 1 and "Revolut" in due[0].title
+
+
+def test_approval_started_in_the_app_returns_to_the_app(client, fake):
+    _set_app(client)
+    r = client.post(
+        "/api/open-banking/connections",
+        json={"aspsp_name": "Revolut", "aspsp_country": "LT", "app": True},
+    )
+    cid = r.json()["connection"]["id"]
+    assert fake.state and fake.state.endswith(".app")
+    r = client.get(
+        "/api/open-banking/callback",
+        params={"state": fake.state, "code": "good-code"},
+        follow_redirects=False,
+    )
+    assert r.headers["location"] == (
+        f"tallied://settings/banks?open_banking={cid}&open_banking_connected=1"
+    )
+    # A renewal from the web goes back to the web; the marker can't be added afterwards.
+    client.post(f"/api/open-banking/connections/{cid}/authorize")
+    web_state = fake.state
+    assert not web_state.endswith(".app")
+    r = client.get(
+        "/api/open-banking/callback",
+        params={"state": web_state + ".app", "code": "good-code"},
+        follow_redirects=False,
+    )
+    assert r.headers["location"].startswith("tallied://")  # unknown state: error only
+    assert "no+longer+valid" in r.headers["location"]
+    r = client.get(
+        "/api/open-banking/callback",
+        params={"state": web_state, "code": "good-code"},
+        follow_redirects=False,
+    )
+    assert r.headers["location"].startswith("http://localhost:8000/settings/banks?")
