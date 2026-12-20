@@ -126,7 +126,7 @@ export default function Settings() {
 
         <SectionLabel>Manage</SectionLabel>
         <List>
-          <Row icon={Building2} title="Bank connections" subtitle={meta?.fints_enabled ? "FinTS sync, read-only" : "Set up FinTS sync"} chevron onPress={() => router.push("/settings/banks")} />
+          <Row icon={Building2} title="Bank connections" subtitle="Banks, cards and brokers, read-only" chevron onPress={() => router.push("/settings/banks")} />
           <Row icon={Shapes} title="Categories & tags" chevron onPress={() => router.push("/settings/categories")} />
           <Row icon={Bell} title="Notifications" subtitle="Push channels and alerts" chevron onPress={() => router.push("/settings/notifications")} />
           <Row icon={KeyRound} title="API & assistants" subtitle="Tokens, MCP" chevron onPress={() => router.push("/settings/tokens")} />

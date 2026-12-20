@@ -348,7 +348,7 @@ function Welcome() {
       </T>
       <View style={{ gap: 12 }}>
         {tile(Upload, "Import a statement", "CSV, Excel, camt.053 or MT940 from any bank. We figure out the columns.", "Start", "/import")}
-        {tile(Sparkles, "Connect your bank", "German banks via FinTS: read-only, synced a few times a day.", "Connect", "/settings/banks")}
+        {tile(Sparkles, "Connect your bank", "Pick your bank and log in once: read-only, synced a few times a day.", "Connect", "/settings/banks")}
         {tile(Plus, "Start fresh", "Add an account by hand and enter what you spend.", "Add an account", "/accounts")}
       </View>
     </Screen>

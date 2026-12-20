@@ -158,4 +158,12 @@ UI that is pleasant to use. Records *and* budgeting.
   source keeps the reference). App 0.2.2 connects too: approval in an in-app browser
   session; a `.app` suffix on the (hashed) state makes the callback return to
   `tallied://settings/banks`. 190 backend tests.
+- 2026-12-20: web bank connections page unified: one list for FinTS, Enable Banking and
+  Trade Republic (the method is only a small label), one plus button that opens "Add a
+  bank": pick the bank (Enable Banking's list per country, Trade Republic, or "not listed?
+  use the bank code" for FinTS), then the credentials that bank needs; a German bank in
+  Enable Banking's list can switch to bank code and PIN. Admin setup (FinTS product ID,
+  Enable Banking application, pytr) moved to a "Connection methods" card. The app's
+  screen works the same way (plus in the header, one "Add a bank" sheet); its Enable
+  Banking application is still set up in the web app.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

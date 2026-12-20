@@ -22,6 +22,9 @@ First version.
   connect on the bank's own page, transactions and balances read-only (allowlist blocks
   payments), accounts per currency, reminders before the consent ends and a Renew button.
   See `docs/openbanking.md`.
+- Bank connections page: all connections in one list, and one plus button to add any
+  bank: choose it from a search list, then log in the way it needs (bank's own page, bank
+  code and PIN, or phone and PIN). Server setup sits under "Connection methods" for admins.
 - Pending bookings whose source keeps the same reference when booking them now turn into
   booked ones instead of staying pending.
 - File imports: CSV and Excel with a mapping wizard (exports of Sparkasse, Volksbanks, DKB,
@@ -122,6 +125,8 @@ First version.
   bank's page in an in-app browser, which returns to the app and starts the first sync;
   Renew, Sync now and Remove like on the web. The Enable Banking application itself is set
   up in the web app.
+- App 0.2.3: bank connections in one list with one plus button, as on the web:
+  choose your bank, then log in the way it needs.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it
