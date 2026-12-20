@@ -158,4 +158,7 @@ UI that is pleasant to use. Records *and* budgeting.
   source keeps the reference). App 0.2.2 connects too: approval in an in-app browser
   session; a `.app` suffix on the (hashed) state makes the callback return to
   `tallied://settings/banks`. 190 backend tests.
+- 2026-12-20: app 0.2.3 sets up the Enable Banking application too (pick the `.pem` with
+  the document picker, copy the redirect URL), so everything the web app does, the app
+  does: a check of every API call each client makes found this the only gap.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

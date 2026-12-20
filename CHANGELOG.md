@@ -122,6 +122,9 @@ First version.
   bank's page in an in-app browser, which returns to the app and starts the first sync;
   Renew, Sync now and Remove like on the web. The Enable Banking application itself is set
   up in the web app.
+- App 0.2.3: admins set up the Enable Banking application in the app too: choose the
+  `.pem` key file, the application ID fills in from its name, and the redirect URL is one
+  tap to copy. Nothing needs the web app any more.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it
