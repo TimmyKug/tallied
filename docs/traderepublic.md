@@ -46,8 +46,8 @@ payouts are refused before they leave the server; the tests check this.
 The server needs `TALLIED_SECRET_KEY` (as for FinTS): the PIN and the session are stored
 encrypted with it.
 
-**You**: Settings → Bank connections → Trade Republic → **Connect**, in the web app or the
-Android/iOS app (0.2.1 or later). Enter the phone number
+**You**: Settings → Bank connections → **Add a bank** → Trade Republic, in the web app or the
+Android/iOS app (0.2.3 or later). Enter the phone number
 and 4-digit PIN you log in with, then confirm the login in the Trade Republic app (or enter
 the code from your authenticator app, if you set one up). The first sync reads your whole
 timeline, which can take a few minutes for a long history.
