@@ -170,4 +170,7 @@ UI that is pleasant to use. Records *and* budgeting.
   Set up: pick the `.pem` with the document picker, copy the redirect URL), so everything
   the web app does, the app does: a check of every API call each client makes found this
   the only gap.
+- 2026-12-22: app 0.2.5 keeps the open screens mounted while locked: the lock screen covers
+  them (a window overlay on iOS, a modal on Android) instead of replacing them, so
+  unlocking returns to the same screen. A cold start still locks before anything is mounted.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

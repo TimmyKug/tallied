@@ -130,6 +130,8 @@ First version.
 - App 0.2.4: admins set up the Enable Banking application in the app too (Connection
   methods → Set up): choose the `.pem` key file, the application ID fills in from its name,
   and the redirect URL is one tap to copy. Nothing needs the web app any more.
+- App 0.2.5: unlocking after a while in the background returns to the screen you were on
+  (with open sheets and typed text) instead of the start page.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it
