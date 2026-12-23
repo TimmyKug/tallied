@@ -53,6 +53,9 @@ let
   // optionalAttrs (cfg.paperless.tokenFile != null) {
     TALLIED_PAPERLESS_TOKEN_FILE = "%d/paperless_token";
   }
+  // optionalAttrs (cfg.mcp.publicUrl != null) {
+    TALLIED_MCP_PUBLIC_URL = cfg.mcp.publicUrl;
+  }
   // cfg.environment;
 
   # systemd credential IDs can't hold spaces etc. (a channel called "my phone" made the unit
@@ -279,7 +282,18 @@ in
     };
 
     mcp = {
-      enable = mkEnableOption "the MCP server (streamable HTTP) for AI assistants";
+      publicUrl = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "https://mcp.example.org";
+        description = ''
+          Lets people connect assistants, cloud-hosted ones included, by address: they sign in
+          and choose what the assistant may do. The web app itself then answers at this
+          address (`/mcp` and three paths for the login), so point a reverse proxy for it at
+          the web app's port. Independent of `mcp.enable`. See docs/mcp.md.
+        '';
+      };
+      enable = mkEnableOption "a separate MCP server with one fixed token and no login, for a private network";
       host = mkOption {
         type = types.str;
         default = "127.0.0.1";

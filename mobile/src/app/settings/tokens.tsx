@@ -24,7 +24,8 @@ export default function Tokens() {
   return (
     <>
       <Stack.Screen options={{ title: "", headerRight: () => <IconButton icon={Plus} label="New token" tone="accent" onPress={() => setCreating(true)} /> }} />
-      <Screen title="API & assistants" subtitle="Tokens for scripts and AI assistants (MCP). Each token only gets the permissions you tick." onRefresh={() => tokens.refetch()}>
+      <Screen title="API & assistants" subtitle="Tokens for scripts and AI assistants (MCP). Each token only gets the permissions you tick." onRefresh={() => Promise.all([tokens.refetch(), qc.invalidateQueries({ queryKey: ["assistants"] })])}>
+        <ConnectedAssistants />
         <Card>
           {!tokens.data?.length && (
             <T v="small" tone="muted" style={{ padding: 18 }}>
@@ -64,7 +65,7 @@ export default function Tokens() {
           <Bot size={22} color={c.accent} />
           <View style={{ flex: 1, gap: 8 }}>
             <T v="small" tone="muted">
-              Connect an AI assistant with the built-in MCP server:
+              Connect an assistant on your own computer with a token:
             </T>
             <Pressable onLongPress={() => Clipboard.setStringAsync(cmd)} style={{ backgroundColor: alpha(c.surface2, 1), borderRadius: 10, padding: 10 }}>
               <T v="caption" style={{ fontFamily: "monospace" }}>
@@ -79,6 +80,64 @@ export default function Tokens() {
       </Screen>
       <NewToken open={creating} onClose={() => setCreating(false)} />
     </>
+  );
+}
+
+type Assistants = {
+  url: string | null;
+  connected: { id: number; name: string; host: string; scopes: string[]; last_used_at: string | null }[];
+};
+
+/** Assistants that signed in through the MCP login (docs/mcp.md). Hidden while that is off. */
+function ConnectedAssistants() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const list = useQuery({ queryKey: ["assistants"], queryFn: () => get<Assistants>("/oauth/assistants"), retry: false });
+  const disconnect = useMutation({ mutationFn: (id: number) => del(`/oauth/assistants/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ["assistants"] }) });
+  const url = list.data?.url;
+  const connected = list.data?.connected ?? [];
+  if (!url && !connected.length) return null;
+  return (
+    <Card style={{ marginBottom: 16 }}>
+      {url && (
+        <Row
+          icon={Copy}
+          title="Address for your assistant"
+          subtitle={url}
+          onPress={async () => {
+            await Clipboard.setStringAsync(url);
+            toast("Copied");
+          }}
+        />
+      )}
+      {!connected.length && (
+        <T v="small" tone="muted" style={{ paddingHorizontal: 18, paddingBottom: 18 }}>
+          Add it as a custom connector or MCP server, then sign in and choose what it may do. None connected yet.
+        </T>
+      )}
+      {connected.map((a, i) => (
+        <View key={a.id}>
+          {(i > 0 || !!url) && <Divider inset={56} />}
+          <Row
+            icon={Bot}
+            title={a.name}
+            subtitle={`${a.host} · ${a.scopes.join(", ")} · ${a.last_used_at ? `used ${timeAgo(a.last_used_at)}` : "never used"}`}
+            trailing={
+              <Button
+                title="Disconnect"
+                size="sm"
+                variant="ghost"
+                loading={disconnect.isPending && disconnect.variables === a.id}
+                onPress={async () => {
+                  if (await confirm(`Disconnect ${a.name}?`, undefined, "Disconnect")) disconnect.mutate(a.id);
+                }}
+              />
+            }
+          />
+        </View>
+      ))}
+      <ErrorNote error={disconnect.error} />
+    </Card>
   );
 }
 

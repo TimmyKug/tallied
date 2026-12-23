@@ -87,11 +87,15 @@ function read(url: string): unknown {
 /** What "Make a rule" fills in. */
 function ruleFrom(id: string) {
   const s = transaction(id);
+  // By name, as the rule editor lists them.
+  const all = recorded<Category[]>("/categories");
+  const parent = all.find((c) => c.id === all.find((x) => x.id === s.category_id)?.parent_id);
+  const category = s.category ? [parent, s.category].flatMap((c) => c?.name ?? []).join(" / ") : "";
   const payee = s.type === "transfer" ? s.description : counterparty(s);
   return {
     name: `${payee} → ${s.category?.name ?? "…"}`,
     triggers: [s.creditor_id ? { field: "creditor_id", op: "equals", value: s.creditor_id } : { field: "payee", op: "contains", value: payee }],
-    actions: [{ type: "set_category", value: s.category_id ? String(s.category_id) : "" }],
+    actions: [{ type: "set_category", value: category }],
   };
 }
 

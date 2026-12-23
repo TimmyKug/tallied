@@ -262,8 +262,8 @@ Postgres full-text + trigram indexes; saved searches; search drives bulk actions
   `search_transactions`, `get_transaction`, `summarise` (period/category totals),
   `list_uncategorised`, `set_category`, `add_tags`, `set_note`, `propose_rule` /
   `create_rule`, `list_subscriptions`, `confirm_subscription`, `forecast`.
-- Every assistant write is in the audit log with undo; optional "proposal mode" where
-  assistant changes wait for the user's approval in a review inbox.
+- Every assistant write is in the audit log with undo; approval happens in
+  the assistant, not in Tallied (see the decision in [`NOTES.md`](NOTES.md)).
 - Locked (user-set) fields are refused with a clear error.
 
 ## 13. Frontend: design and UX
@@ -321,7 +321,7 @@ Each milestone ends usable and documented; nothing half-built is merged behind i
 | **M5** | Subscriptions | Detection, confirmation inbox, price-change/missed/deadline alerts, recurring transactions, upcoming payments calendar | All contracts listed with next due date |
 | **M6** | Budgets & goals | Budgets + auto-budgets, piggy banks, forecast with alerts | Month planned and tracked; forecast on dashboard |
 | **M7** | Reports | Dashboard, all reports incl. Sankey and year in review, drill-down, exports | Answers "where did my money go?" visually |
-| **M8** | Integrations | Notifications engine (ntfy, webhooks, email), assistant scopes + MCP server, proposal inbox | Pushes arrive; an assistant can categorise safely |
+| **M8** | Integrations | Notifications engine (ntfy, webhooks, email), assistant scopes + MCP server | Pushes arrive; an assistant can categorise safely |
 | **M9** | Polish | PWA offline + share target, PDF statements, investments view (holdings, value over time), Paperless link, performance pass, accessibility audit | Daily use on the phone feels native |
 | **1.0** | Release | Operator docs (Docker, NixOS, FinTS registration how-to, backups), user docs, migration guide from Firefly, screenshots, versioned releases | Someone else can install and use it |
 

@@ -537,6 +537,11 @@ class RuleApply(BaseModel):
     dry_run: bool = True
 
 
+class RulePreview(BaseModel):
+    rule: RuleIn
+    query: str = ""
+
+
 class RuleSuggestion(BaseModel):
     account_id: int
     account_name: str
@@ -552,6 +557,7 @@ class RuleChange(BaseModel):
     description: str
     date: dt.date
     amount: Decimal
+    category: str | None  # before the change
     changes: dict[str, Any]
 
 

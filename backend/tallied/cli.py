@@ -183,6 +183,7 @@ def cmd_set_password(args: argparse.Namespace) -> None:
     from tallied.db import get_sessionmaker
     from tallied.db.models import Session as UserSession
     from tallied.db.models import User
+    from tallied.oauth.grants import end_all
     from tallied.security import hash_password
 
     password = os.environ.get("TALLIED_NEW_PASSWORD") or getpass.getpass(
@@ -196,6 +197,7 @@ def cmd_set_password(args: argparse.Namespace) -> None:
             sys.exit(f"no user {args.username}")
         user.password_hash = hash_password(password)
         db.execute(delete(UserSession).where(UserSession.user_id == user.id))
+        end_all(db, user.id)
         db.commit()
         print(f"new password set for {user.username}")
 

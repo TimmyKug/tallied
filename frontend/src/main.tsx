@@ -21,6 +21,7 @@ const Subscriptions = lazy(() => import("@/pages/Subscriptions"));
 const Reports = lazy(() => import("@/pages/Reports"));
 const Rules = lazy(() => import("@/pages/Rules"));
 const Import = lazy(() => import("@/pages/Import"));
+const Authorize = lazy(() => import("@/pages/Authorize"));
 const Settings = lazy(() => import("@/pages/Settings"));
 
 function Loading() {
@@ -49,6 +50,7 @@ function App() {
     <Suspense fallback={<Loading />}>
       <Routes>
         <Route path="/login" element={DEMO ? <Navigate to="/" replace /> : <Login />} />
+        {!DEMO && <Route path="/oauth/authorize" element={<Authorize />} />}
         <Route element={<RequireAuth />}>
           <Route index element={<Dashboard />} />
           <Route path="transactions" element={<Transactions />} />

@@ -1490,6 +1490,45 @@ function UserDialog({ user, self, open, onClose, onDone }: { user?: UserRow; sel
   );
 }
 
+type Assistants = {
+  url: string | null;
+  connected: { id: number; name: string; host: string; scopes: string[]; created_at: string; last_used_at: string | null }[];
+};
+
+function ConnectedAssistants() {
+  const list = useQuery({ queryKey: ["assistants"], queryFn: () => get<Assistants>("/oauth/assistants") });
+  const qc = useQueryClient();
+  const toast = useToast();
+  const disconnect = useMutation({ mutationFn: (id: number) => del(`/oauth/assistants/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ["assistants"] }) });
+  const url = list.data?.url;
+  if (!url && !list.data?.connected.length) return null;
+  return (
+    <Card>
+      <CardHeader title="Connected assistants" subtitle="Add this address in your assistant (as a custom connector or MCP server), then sign in and choose what it may do." />
+      {url && (
+        <div className="flex gap-2 px-5 pb-4">
+          <Input readOnly aria-label="MCP server address" value={url} className="font-mono text-xs" onFocus={(e) => e.target.select()} />
+          <Button icon={Copy} onClick={() => navigator.clipboard.writeText(url).then(() => toast.ok("Copied"))}>Copy</Button>
+        </div>
+      )}
+      {!list.data?.connected.length && <p className="px-5 pb-5 text-sm text-muted">None connected.</p>}
+      <ErrorNote error={disconnect.error} />
+      <ul className="divide-y divide-line/60 pb-2">
+        {list.data?.connected.map((a) => (
+          <li key={a.id} className="flex items-center gap-3 px-5 py-3">
+            <Bot className="size-4 text-muted" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium">{a.name} <span className="font-mono text-xs text-faint">{a.host}</span></span>
+              <span className="block text-xs text-muted">{a.scopes.join(", ")} · {a.last_used_at ? `used ${timeAgo(a.last_used_at)}` : "never used"}</span>
+            </span>
+            <Button size="sm" variant="danger" onClick={() => confirm(`Disconnect ${a.name}?`) && disconnect.mutate(a.id)}>Disconnect</Button>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 function Tokens() {
   const { data: meta } = useMeta();
   const tokens = useQuery({ queryKey: ["tokens"], queryFn: () => get<Token[]>("/auth/tokens") });
@@ -1506,10 +1545,11 @@ function Tokens() {
   const revoke = useMutation({ mutationFn: (id: number) => del(`/auth/tokens/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ["tokens"] }) });
   return (
     <>
+      <ConnectedAssistants />
       <Card>
         <CardHeader
           title="API tokens"
-          subtitle="For scripts and AI assistants (MCP). Each token only gets the permissions you tick."
+          subtitle="For scripts and local AI assistants (MCP). Each token only gets the permissions you tick."
           action={<Button size="sm" variant="primary" icon={Plus} onClick={() => (setCreating(true), setCreated(null), setName(""), setScopes(["read"]))}>New token</Button>}
         />
         {!tokens.data?.length && <p className="px-5 pb-5 text-sm text-muted">No tokens.</p>}
@@ -1528,8 +1568,8 @@ function Tokens() {
       </Card>
       <Card className="flex gap-4 p-5 text-sm text-muted">
         <Bot className="size-6 shrink-0 text-accent" />
-        <div>
-          <p>Connect an AI assistant with the built-in MCP server:</p>
+        <div className="min-w-0">
+          <p>Connect an assistant on your own computer with a token:</p>
           <pre className="mt-2 overflow-x-auto rounded-xl bg-surface-2 p-3 font-mono text-xs text-ink">tallied mcp --url {location.origin} --token-file token.txt</pre>
           <p className="mt-2">Give it <code>read</code> to answer questions, plus <code>write:annotations</code> to let it categorise and tag. It never overrides what you set by hand.</p>
         </div>

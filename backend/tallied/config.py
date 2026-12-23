@@ -6,6 +6,7 @@ Docker secrets and agenix.
 
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -25,6 +26,11 @@ class Settings(BaseSettings):
     base_url: str = "http://localhost:8000"
     # Directory with the built frontend (served at /). Empty: API only.
     frontend_dir: str = ""
+    # Address under which assistants reach the MCP server from the internet, e.g.
+    # "https://mcp.example.org" (they get "/mcp" on it, after the user signed in and approved
+    # them). Empty: off. May be base_url itself; on another host, only the few paths
+    # assistants need are served there. See docs/mcp.md.
+    mcp_public_url: str = ""
     # Send session cookies only over HTTPS. Turn off for plain-HTTP development.
     cookie_secure: bool = True
     session_days: int = 30
@@ -51,6 +57,29 @@ class Settings(BaseSettings):
     paperless_public_url: str | None = None
     paperless_token: str | None = None
     paperless_token_file: str | None = None
+
+    @property
+    def mcp_resource(self) -> str:
+        """The MCP server's address, which access tokens are bound to."""
+        return f"{self.mcp_public_url}/mcp"
+
+    @model_validator(mode="after")
+    def _check_mcp_public_url(self) -> "Settings":
+        if not self.mcp_public_url:
+            return self
+        self.mcp_public_url = self.mcp_public_url.rstrip("/")
+        url = urlsplit(self.mcp_public_url)
+        if url.path or url.query or url.fragment or "@" in url.netloc:
+            raise ValueError("TALLIED_MCP_PUBLIC_URL must be just https://host, without a path")
+        for name, value in (("MCP_PUBLIC_URL", url), ("BASE_URL", urlsplit(self.base_url))):
+            local = value.hostname in ("localhost", "127.0.0.1", "::1")
+            if not value.hostname or not (
+                value.scheme == "https" or (value.scheme == "http" and local)
+            ):
+                raise ValueError(f"TALLIED_{name} must be an https:// address for the MCP login")
+        # Clients compare addresses character by character.
+        self.mcp_public_url = f"{url.scheme}://{url.netloc.lower()}"
+        return self
 
     @model_validator(mode="after")
     def _load_secret_files(self) -> "Settings":
