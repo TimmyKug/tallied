@@ -54,48 +54,80 @@
           do this well want your credentials on their servers; the self-hosted ones
           make you import CSV files by hand.
         </p>
-        <p>
-          Tallied sits in between: it talks to your banks itself, from a machine you
-          own, keeps everything in a proper ledger, and gets out of the way.
-        </p>
       </div>
     </section>
 
     <section class="wrap features" aria-labelledby="features-h">
       <h2 id="features-h">What it does</h2>
-      <ul class="grid">
-        <li>
-          <h3>Fetches your transactions</h3>
-          <p>From German banks over FinTS, Trade Republic, and Revolut and other EU banks
-            through open banking. About four times a day, with a reminder when a bank
-            wants a fresh approval.</p>
+      <!-- The drawings are decoration with made-up data; the text carries the content. -->
+      <ul class="cards">
+        <li class="wide">
+          <div class="art" aria-hidden="true">
+            <div class="txs">
+              <span class="tx"><i class="k-food">FM</i><span>Frischmarkt<small>Groceries</small></span><b>−€42.10</b></span>
+              <span class="tx"><i class="k-subs">S</i><span>Streamflix<small>Streaming</small></span><b>−€12.99</b></span>
+              <span class="tx"><i class="k-home">SE</i><span>Stadtwerke Energie<small>Utilities</small></span><b>−€62.00</b></span>
+            </div>
+          </div>
+          <h3>Fetches and sorts</h3>
+          <p>Straight from your banks, about four times a day. It learns your categories
+            from what you chose before, on your own server.</p>
+        </li>
+        <li class="wide">
+          <div class="art" aria-hidden="true">
+            <svg class="flow" viewBox="0 0 490 188">
+              <path class="k-home" d="M8 20C200 20 200 4 390 4V66C200 66 200 82 8 82Z"/>
+              <path class="k-saved" d="M8 82C200 82 200 80 390 80V124C200 124 200 126 8 126Z"/>
+              <path class="k-food" d="M8 126C200 126 200 138 390 138V156C200 156 200 144 8 144Z"/>
+              <path class="k-shop" d="M8 144C200 144 200 170 390 170V176C200 176 200 150 8 150Z"/>
+              <rect x="0" y="20" width="6" height="130" rx="2"/>
+              <text x="402" y="40">Housing</text>
+              <text x="402" y="107">Saved</text>
+              <text x="402" y="152">Groceries</text>
+              <text x="402" y="178">Shopping</text>
+            </svg>
+          </div>
+          <h3>Shows where it went</h3>
+          <p>Money flow, spending by category, top payees and net worth, with depots
+            valued at market price.</p>
         </li>
         <li>
-          <h3>Sorts them itself</h3>
-          <p>Remembers what you chose per payee, learns from your history with a small
-            local model and knows the common chains, so even years of history arrive
-            mostly sorted. Rules for the rest.</p>
+          <div class="art" aria-hidden="true">
+            <div class="rise"><small>Streamflix</small><span>€12.99</span><b>↑ €2.00 more than last month</b></div>
+          </div>
+          <h3>Finds subscriptions</h3>
+          <p>And flags price rises, missed payments and cancellation deadlines.</p>
         </li>
         <li>
-          <h3>Finds your subscriptions</h3>
-          <p>Detects recurring payments and contracts, and tells you when one gets more
-            expensive, misses a payment or nears its cancellation deadline.</p>
-        </li>
-        <li>
+          <div class="art" aria-hidden="true">
+            <svg class="ahead" viewBox="0 0 300 90">
+              <path d="M2 22 40 28 80 26 120 42 150 48"/>
+              <path class="due" d="M150 48 190 64 218 74 224 24 262 30 298 38"/>
+              <circle cx="150" cy="48" r="5"/>
+            </svg>
+          </div>
           <h3>Looks ahead</h3>
-          <p>Budgets per category with a warning before you run over, and a forecast of
-            your balance over the coming weeks from what is due.</p>
+          <p>Forecasts your balance from what is due, and warns before a budget runs over.</p>
         </li>
         <li>
-          <h3>Shows the whole picture</h3>
-          <p>Money flow, spending by category, cash flow, top payees and net worth,
-            with depots valued at market price.</p>
-        </li>
-        <li>
+          <div class="art" aria-hidden="true">
+            <div class="query">category:groceries amount&gt;50</div>
+          </div>
           <h3>Answers questions</h3>
-          <p>Search with operators like <code>category:groceries amount&gt;50</code>, a
-            REST API with scoped tokens and an MCP server, so an AI assistant can explain
-            your spending, but never move money.</p>
+          <p>Search with simple operators, or build on the REST API.</p>
+        </li>
+        <li class="full">
+          <div>
+            <h3>Built with AI in mind</h3>
+            <p>You don't have to do all your accounting yourself. Connect your AI assistant
+              through the built-in MCP server and let it categorise, tag, write rules and
+              explain your spending. You choose what it may change, and it can never move
+              money.</p>
+          </div>
+          <div class="chat" aria-hidden="true">
+            <p class="me">Sort what's left from this month.</p>
+            <p>Done: 4 transactions sorted. Burger Brothers is now always “Eating out”.</p>
+          </div>
         </li>
       </ul>
     </section>
@@ -113,33 +145,19 @@
       </figure>
     </section>
 
-    <section class="wrap banks" aria-labelledby="banks-h">
-      <h2 id="banks-h">Where your data comes from</h2>
-      <p class="section-intro">Connect what you can, import the rest. Re-imports never
-        create duplicates, and every import can be undone.</p>
-      <dl class="sources">
-        <div>
-          <dt>German banks</dt>
-          <dd>FinTS, the banks' own standard: Sparkassen, Volksbanken, DKB, ING,
-            comdirect and many more. Approve in your banking app, photoTAN or chipTAN.
-            Depots included.</dd>
-        </div>
-        <div>
-          <dt>Trade Republic</dt>
-          <dd>Card payments, savings plans and trades. Buying ETFs is booked as a
-            transfer to your depot, not as spending.</dd>
-        </div>
-        <div>
-          <dt>Revolut and other EU banks</dt>
-          <dd>Through Enable Banking, a licensed open-banking service, with your own free
-            application. Consent on the bank's own page.</dd>
-        </div>
-        <div>
-          <dt>Everything else</dt>
-          <dd>CSV and Excel (common German bank exports recognised as they are, a wizard
-            for the rest), Finanzguru exports, camt.053 and MT940.</dd>
-        </div>
-      </dl>
+    <section class="wrap why" aria-labelledby="banks-h">
+      <h2 id="banks-h">Works with your bank</h2>
+      <div class="why-text">
+        <p>
+          Connects live to almost all banks in Europe, through Enable Banking, FinTS and
+          other connectors.
+        </p>
+        <p>
+          No live connection? Import CSV or Excel files, from your bank or from other
+          finance apps like Finanzguru. Importing twice never creates duplicates, and
+          every import can be undone.
+        </p>
+      </div>
     </section>
 
     <section class="wrap promises" aria-labelledby="promises-h">
@@ -153,7 +171,8 @@
         <li>
           <strong>Phone home.</strong>
           No analytics, no cloud account, no third-party scripts. Your bank data stays on
-          your server; categorising runs locally.
+          your server unless you connect an AI assistant yourself; the built-in
+          categorising runs locally.
         </li>
         <li>
           <strong>Lock you in.</strong>
