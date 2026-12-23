@@ -53,7 +53,7 @@ First version.
   Finanzguru's categories replace automatic ones, tags and notes are combined, and the
   balance stays the bank's. Less certain pairs are listed under "Duplicates" (linked from
   Accounts and Transactions when there are any) to merge or keep. By hand: select two
-  transactions → Merge, or account → Edit → "Same bank account as". In the app from 0.2.6.
+  transactions → Merge, or account → Edit → "Same bank account as". In the app from 0.2.7.
   This works for any two accounts with the same bookings, also without a bank connection:
   two CSV exports from different apps are recognised in two accounts or in one.
 - Undoing an import keeps bookings that another import has too.
@@ -146,6 +146,8 @@ First version.
   and the redirect URL is one tap to copy. Nothing needs the web app any more.
 - App 0.2.5: "Add a bank" no longer lags: the list only draws the banks on screen and loads
   small logos. Its search ignores accents ("koln" finds "Köln").
+- App 0.2.6: unlocking after a while in the background returns to the screen you were on
+  (with open sheets and typed text) instead of the start page.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it
