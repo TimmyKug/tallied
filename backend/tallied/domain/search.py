@@ -260,5 +260,7 @@ def build_filter(query: str, user_id: int) -> ColumnElement[bool]:
     conds: list[ColumnElement[bool]] = []
     for term in tokenize(query or ""):
         c = _condition(term, user_id)
-        conds.append(not_(c) if term.negate else c)
+        # An empty field makes the condition NULL, and NOT NULL is NULL: count it as no match,
+        # so excluding a word or category keeps the transactions without one.
+        conds.append(not_(func.coalesce(c, false())) if term.negate else c)
     return and_(true(), *conds)

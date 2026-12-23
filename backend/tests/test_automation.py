@@ -65,6 +65,26 @@ def test_rule_apply_dry_run_and_locks(client, checking):
     assert all(c.get("field") != "category_id" for c in preview)
 
 
+def test_rule_from_transaction_names_the_category(client, checking):
+    def suggest(**extra):
+        s = _tx(
+            client,
+            date="2026-03-03",
+            amount="9.00",
+            source_id=checking["id"],
+            destination_name="Kiosk",
+            **extra,
+        )
+        return client.post(f"/api/rules/from-transaction/{s['id']}").json()
+
+    # As the rule editors list them: "Parent / Child", not an ID.
+    r = suggest(category_name="Food / Snacks")
+    assert r["actions"] == [{"type": "set_category", "value": "Food / Snacks"}]
+    assert r["name"] == "Kiosk → Snacks"
+    assert client.post("/api/rules", json=r).status_code == 201
+    assert suggest(category_name="Food")["actions"][0]["value"] == "Food"
+
+
 def test_invalid_rule_rejected(client):
     r = client.post(
         "/api/rules",

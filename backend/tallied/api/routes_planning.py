@@ -35,6 +35,7 @@ from tallied.db import get_db
 from tallied.db.models import (
     OWN_ACCOUNT_TYPES,
     Budget,
+    Category,
     PiggyBank,
     Rule,
     Subscription,
@@ -497,10 +498,11 @@ def suggest_rule(
     triggers = [{"field": "payee", "op": "contains", "value": cp.name if cp else tx.description}]
     if tx.creditor_id:
         triggers = [{"field": "creditor_id", "op": "equals", "value": tx.creditor_id}]
-    actions = (
-        [{"type": "set_category", "value": str(tx.category_id)}]
-        if tx.category_id
-        else [{"type": "set_category", "value": ""}]
+    # By name, as the rule editors list categories.
+    parent = (
+        db.get(Category, tx.category.parent_id) if tx.category and tx.category.parent_id else None
     )
+    category = " / ".join(c.name for c in (parent, tx.category) if c)
+    actions = [{"type": "set_category", "value": category}]
     name = f"{cp.name if cp else tx.description[:40]} → {tx.category.name if tx.category else '…'}"
     return RuleIn(name=name, triggers=triggers, actions=actions)
