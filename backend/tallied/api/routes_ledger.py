@@ -32,6 +32,7 @@ from tallied.api.schemas import (
     TagOut,
     TransactionPage,
 )
+from tallied.automation import transfers
 from tallied.db import get_db
 from tallied.db.models import (
     OWN_ACCOUNT_TYPES,
@@ -819,6 +820,12 @@ def update_transaction(
             for part in whole:
                 part.type = new_type
                 part.source, part.destination = src, dst
+                if caller.acts_as_owner:
+                    # Rules must not turn it back into a transfer (or into another one).
+                    part.provenance = {
+                        **(part.provenance or {}),
+                        transfers.FIELD: {"by": "user", "locked": True},
+                    }
         db.flush()
         for part in whole:
             ledger.check_refunds(db, part)

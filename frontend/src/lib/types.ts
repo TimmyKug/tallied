@@ -196,6 +196,9 @@ export interface Subscription {
   cancellation_deadline: string | null;
 }
 
+/** A rule Tallied offers: other accounts keep paying this one by name. */
+export type RuleSuggestion = { account_id: number; account_name: string; payee: string; count: number; total: string; currency: string; rule: Omit<Rule, "id" | "created_by" | "hits"> };
+
 export interface Rule {
   id: number;
   name: string;
