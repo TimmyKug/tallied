@@ -361,32 +361,46 @@ def finish_auth(
     conn.session_accounts = [_account_info(a) for a in s.get("accounts") or []]
     until = (s.get("access") or {}).get("valid_until")
     conn.valid_until = _parse_datetime(until) if until else None
-    problem = _accounts_problem(conn)
-    if problem:
-        conn.status = "error"
-        conn.status_message = problem
-        db.flush()
-        raise OpenBankingError(problem)
+    if not conn.session_accounts:
+        raise OpenBankingError(_no_accounts(db, conn))
+    if not _readable(conn):
+        raise OpenBankingError(_unreadable(db, conn))
     conn.status = "ok" if conn.last_success_at else "new"
     conn.status_message = None
     db.flush()
 
 
-def _accounts_problem(conn: OpenBankingConnection) -> str | None:
-    """Why a consent gives nothing to sync, although the bank approved it."""
-    accounts = conn.session_accounts or []
-    if not accounts:
-        return (
-            f"{conn.aspsp_name} approved access, but Enable Banking passed on no accounts. "
-            "If your application is in restricted mode, link this account to it in Enable "
-            "Banking's control panel first (each bank separately), then connect again."
-        )
-    if not any(a.get("uid") for a in accounts):
-        return (
-            f"Enable Banking found your account at {conn.aspsp_name} but can't read its "
-            "transactions or balance."
-        )
-    return None
+def _no_accounts(db: Session, conn: OpenBankingConnection) -> str:
+    """The approval worked but covers no account: Enable Banking strips accounts that aren't
+    linked to a restricted application, without an error. Linking them later doesn't change
+    this session, so end it; the user then approves again."""
+    end_session(db, conn)
+    conn.valid_until = None
+    conn.status = "error"
+    message = (
+        f"Connected, but Enable Banking shared no accounts from {conn.aspsp_name}. Most likely "
+        "they aren't linked to your application yet: link them in Enable Banking's control "
+        "panel (enablebanking.com), then approve again here."
+    )
+    conn.status_message = message
+    db.flush()
+    return message
+
+
+def _readable(conn: OpenBankingConnection) -> bool:
+    """Enable Banking leaves out the uid of accounts whose data it can't fetch."""
+    return any(a.get("uid") for a in conn.session_accounts or [])
+
+
+def _unreadable(db: Session, conn: OpenBankingConnection) -> str:
+    message = (
+        f"Enable Banking found your account at {conn.aspsp_name} but can't read its "
+        "transactions or balance."
+    )
+    conn.status = "error"
+    conn.status_message = message
+    db.flush()
+    return message
 
 
 def _account_info(a: Mapping[str, Any]) -> dict[str, Any]:
@@ -753,21 +767,30 @@ def sync_connection(
     if not interactive and conn.status == "auth_required":
         return None  # wait for the user
     sid = _session_id(conn)
+    if sid and not conn.session_accounts:
+        message = _no_accounts(db, conn)
+        _fail(db, conn, message, interactive)
+        if interactive:
+            raise OpenBankingError(message)
+        return None
+    if not sid and not conn.session_accounts and conn.status == "error":
+        # Already told why; keep that message until the user approves again.
+        if interactive:
+            raise OpenBankingError(conn.status_message or "Connect to the bank first.")
+        return None
     if not sid or (conn.valid_until and conn.valid_until <= datetime.now(UTC)):
         if sid or conn.last_success_at:
             _auth_required(db, conn, interactive)
         if interactive:
             raise OpenBankingError("Connect to the bank first: it needs your approval.")
         return None
-    problem = _accounts_problem(conn)
-    if problem:
-        # Nothing changes until the user connects again, so no notification per sync.
-        conn.status = "error"
-        conn.status_message = problem
+    if not _readable(conn):
+        # Nothing changes until the user approves again, so no notification per sync.
+        message = _unreadable(db, conn)
         conn.last_sync_at = datetime.now(UTC)
         db.flush()
         if interactive:
-            raise OpenBankingError(problem)
+            raise OpenBankingError(message)
         return None
     try:
         client = make_client(db)

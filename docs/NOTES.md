@@ -174,9 +174,11 @@ UI that is pleasant to use. Records *and* budgeting.
   logo drawn, all again per keystroke). App 0.2.5 uses a virtualised list, sorts once and
   asks Enable Banking for 96 px logos; the web page adds rows while scrolling. The web list
   shows a plain icon: the CSP (`img-src 'self'`) always blocked the logos there.
+- 2026-12-23: an Enable Banking approval that shares no accounts (not linked to the
+  restricted application) is an error now; the callback used to report success and the
+  first sync cleared the warning. Its session is ended, so clients offer Approve. The API
+  can't tell which banks or accounts are linked, nor that some were left out.
 - 2026-12-23: PayPal goes through Enable Banking (its own API needs a business account).
-  First try gave no account and no error: a consent without readable accounts was shown as a
-  successful sync; it is an error now.
 - 2026-12-23: rule action `transfer_to_account` and a suggestion for it
   (`automation/transfers.py`), instead of PayPal-specific code in the sync: the user sees and
   controls it, and it fits any own account the bank names only by the service. PayPal reports

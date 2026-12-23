@@ -22,8 +22,9 @@ First version.
   connect on the bank's own page, transactions and balances read-only (allowlist blocks
   payments), accounts per currency, reminders before the consent ends and a Renew button.
   See `docs/openbanking.md`.
-- Connecting a bank through Enable Banking that passes on no readable account (e.g. one not
-  linked to the application yet) now says so instead of showing a successful sync.
+- A bank approved through Enable Banking whose accounts aren't linked to your application
+  there no longer looks connected with 0 transactions: Tallied says what to do and offers
+  Approve again. Existing connections like that show it after their next sync.
 - Bank connections page: all connections in one list, and one plus button to add any
   bank: choose it from a search list, then log in the way it needs (bank's own page, bank
   code and PIN, or phone and PIN). The list stays quick with Germany's 1,000+ banks. Server setup sits under "Connection methods" for admins.
