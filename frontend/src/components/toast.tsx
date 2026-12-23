@@ -1,5 +1,5 @@
 import { CheckCircle2, CircleAlert } from "lucide-react";
-import { createContext, type ReactNode, useCallback, useContext, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { cx } from "@/lib/format";
 
 type Toast = { id: number; text: string; tone: "ok" | "error"; action?: { label: string; run: () => void } };
@@ -9,9 +9,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const push = useCallback((t: Omit<Toast, "id">) => {
     const id = Date.now() + Math.random();
-    setToasts((ts) => [...ts.slice(-2), { ...t, id }]);
+    // The same message again replaces the one still showing.
+    setToasts((ts) => [...ts.filter((x) => x.text !== t.text).slice(-2), { ...t, id }]);
     setTimeout(() => setToasts((ts) => ts.filter((x) => x.id !== id)), t.action ? 7000 : 3500);
   }, []);
+  useEffect(() => {
+    const onReadonly = (e: Event) => push({ text: (e as CustomEvent<string>).detail, tone: "error" });
+    window.addEventListener("tallied:demo-readonly", onReadonly);
+    return () => window.removeEventListener("tallied:demo-readonly", onReadonly);
+  }, [push]);
   return (
     <Ctx.Provider value={push}>
       {children}

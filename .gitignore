@@ -11,6 +11,8 @@ build/
 # Node
 node_modules/
 frontend/dist/
+frontend/dist-demo/
+site/demo/
 android/**/build/
 .gradle/
 

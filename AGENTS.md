@@ -20,7 +20,9 @@ For humans and coding agents alike. Read `docs/NOTES.md` first (goals, decisions
   planning), `importers/` (CSV, camt, MT940, `fints/` with the read-only `guard.py`),
   `automation/` (rules, categorisation, subscriptions), `notify/`, `worker/` (job queue),
   `mcp/`, `migrations/` (Alembic), `cli.py`
-- `frontend/src/`: `pages/`, `components/` (`ui.tsx` is the design system), `lib/`
+- `frontend/src/`: `pages/`, `components/` (`ui.tsx` is the design system), `lib/`, `demo/`
+  (stands in for the server in the home page's demo; a page that reads a new API route needs
+  it in `frontend/demo/record.mjs`, a change to the search language in `demo/search.ts`)
 - `mobile/`: Android/iOS app (Expo): `src/app/` screens, `src/components/ui.tsx`, `src/lib/`;
   see `docs/mobile.md`
 - `nix/`: package, NixOS module and its VM test; `deploy/`: Docker Compose

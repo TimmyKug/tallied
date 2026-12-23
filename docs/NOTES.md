@@ -27,6 +27,14 @@ UI that is pleasant to use. Records *and* budgeting.
 - **Home page in `site/`** (2026-12-20): a static page served by this repository's
   GitHub Pages at `timothykugler.de/tallied/`, using the site's shared header (`/nav.js`)
   and fonts like the author's other projects. No build step, no third-party requests.
+- **Demo on the home page: recorded, not hosted** (2026-12-23): `/tallied/demo/` is the real web
+  app built with `--mode demo`, answering from API responses recorded off a `tallied demo`
+  instance when the page is published. No public server to run or protect, and the UI can't
+  drift from the app. Read-only; the clock stays on the recording's day, so it never looks
+  empty. Search runs in the browser (`frontend/src/demo/search.ts`, a port of
+  `domain/search.py`: change both). Bank connections, import, exports and passwords are left
+  out, so nobody types real details into it. Hash addresses, because GitHub Pages can't
+  answer deep links. Next, if wanted: category edits kept in the browser.
 - **Trade Republic through pytr** (2026-12-13): no FinTS, no official API, so the
   community client pytr (MIT) is used as an optional extra, behind its own read-only
   allowlist (`importers/traderepublic/guard.py`): pytr itself can trade and pay out. v2
@@ -225,4 +233,6 @@ UI that is pleasant to use. Records *and* budgeting.
   them. Such rules need `write:transactions`, so an assistant's rules token can't make them.
   Split bookings and expenses with a linked refund stay as the user arranged them.
   App 0.2.8 has the action and the suggestion too.
+- 2026-12-23: read-only demo on the home page, built and recorded by the Pages workflow; CI
+  walks it with the smoke test.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

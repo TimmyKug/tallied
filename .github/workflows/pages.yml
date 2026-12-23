@@ -1,12 +1,13 @@
 name: Home page
 
-# Publishes site/ to GitHub Pages, served at timothykugler.de/tallied/ (site/README.md).
+# Publishes site/ to GitHub Pages, served at timothykugler.de/tallied/ (site/README.md), with
+# the demo in demo/: the web app over responses recorded from a demo instance started here.
 # Needs Pages enabled once: Settings → Pages → Source: GitHub Actions.
 
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "frontend/**", "backend/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -21,11 +22,53 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tallied
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TALLIED_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/tallied
+      TALLIED_COOKIE_SECURE: "false"
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Build the demo
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile && pnpm build:demo
+      - name: Start a demo instance
+        working-directory: backend
+        run: |
+          uv sync --frozen --extra traderepublic
+          export TALLIED_SECRET_KEY=$(uv run tallied gen-key)
+          uv run tallied migrate
+          uv run tallied demo
+          nohup uv run tallied serve --port 8000 > /tmp/tallied.log 2>&1 &
+          for i in $(seq 30); do curl -sf localhost:8000/api/health && break; sleep 1; done
+      - name: Record its data
+        run: |
+          node frontend/demo/record.mjs http://localhost:8000 frontend/dist-demo/data.json
+          cp -r frontend/dist-demo site/demo
+      # The demo server holds uv's cache lock; stop it before setup-uv prunes the cache.
+      - if: always()
+        run: pkill -f "tallied serve" || true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
