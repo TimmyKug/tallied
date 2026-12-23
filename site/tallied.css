@@ -159,6 +159,7 @@ section::before {
   .cards { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .cards li { grid-column: span 2; }
   .cards .wide { grid-column: span 3; }
+  .cards .full { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; align-items: center; }
 }
 
 .k-home { --k: #7c5cf0; }
@@ -198,6 +199,10 @@ section::before {
 .rise span { display: block; font-size: 2.4rem; }
 .rise b { font-weight: 400; font-size: 1rem; color: var(--rust); }
 .query { padding: 0.8rem 1rem; background: var(--code); border-radius: 8px; font: 0.9rem/1.6 var(--mono); }
+.cards .full { gap: 1.4rem 2.5rem; }
+.chat { display: grid; gap: 0.6rem; }
+.cards .chat p { justify-self: start; max-width: 88%; padding: 0.6rem 0.9rem; background: var(--code); border-radius: 12px 12px 12px 3px; color: var(--ink); }
+.cards .chat .me { justify-self: end; background: var(--accent); color: var(--accent-ink); border-radius: 12px 12px 3px 12px; }
 
 /* Screenshots */
 .gallery { display: grid; gap: 2rem; }
