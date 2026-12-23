@@ -7,13 +7,13 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from tallied.api.deps import Caller, require
 from tallied.api.schemas import SplitOut
 from tallied.db import get_db
 from tallied.db.models import OWN_ACCOUNT_TYPES, Account, Budget, Transaction
-from tallied.domain import holdings, insights
+from tallied.domain import holdings, insights, ledger
 from tallied.domain.planning import budget_status
 
 router = APIRouter(prefix="/api/insights", tags=["insights"])
@@ -52,12 +52,8 @@ def dashboard(caller: Caller = Depends(require("read")), db: Session = Depends(g
     recent = db.scalars(
         select(Transaction)
         .where(Transaction.user_id == uid)
-        .options(
-            selectinload(Transaction.tags),
-            selectinload(Transaction.source),
-            selectinload(Transaction.destination),
-        )
-        .order_by(Transaction.date.desc(), Transaction.id.desc())
+        .options(*ledger.split_load())
+        .order_by(Transaction.date.desc(), Transaction.group_id.desc(), Transaction.order)
         .limit(8)
     ).all()
     fc = insights.forecast(db, uid, 30, today)

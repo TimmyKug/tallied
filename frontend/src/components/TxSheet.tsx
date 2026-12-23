@@ -1,129 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check, Clock, Lock, Sparkles, Trash2, Unlock, Wand2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Clock, Lock, Sparkles, Split as SplitIcon, Trash2, Unlock, Wand2, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { get, post } from "@/lib/api";
-import { counterparty, cx, date, money, signedAmount } from "@/lib/format";
+import { counterparty, cx, date, money, signedAmount, toNum } from "@/lib/format";
 import { categoryIndex, useCategories, useDeleteSplit, useLedgerRefresh, useMeta, useUpdateSplit } from "@/lib/queries";
-import type { Category, Group } from "@/lib/types";
+import { partText } from "@/lib/splits";
+import type { Group } from "@/lib/types";
 import { Documents } from "./Documents";
 import { useToast } from "./toast";
+import { CategoryPicker, TagEditor } from "./TxFields";
+import { PartList, Refunds, SplitEditor } from "./TxSplit";
 import { Badge, Button, CategoryDot, Sheet, Spinner, Textarea } from "./ui";
-
-/** Searchable category list. Typing a new "Parent / Child" name offers to create it. */
-export function CategoryPicker({
-  value,
-  onPick,
-  autoFocus,
-}: {
-  value: number | null;
-  onPick: (c: { id?: number; name?: string } | null) => void;
-  autoFocus?: boolean;
-}) {
-  const { data: cats } = useCategories();
-  const idx = useMemo(() => categoryIndex(cats), [cats]);
-  const [q, setQ] = useState("");
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (autoFocus) input.current?.focus();
-  }, [autoFocus]);
-  const needle = q.trim().toLowerCase();
-  const list = idx.sorted.filter((c) => !needle || idx.fullName(c).toLowerCase().includes(needle));
-  const exact = list.some((c) => idx.fullName(c).toLowerCase() === needle || c.name.toLowerCase() === needle);
-  const top = (c: Category) => idx.top(c) ?? c;
-  return (
-    <div>
-      <input
-        ref={input}
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            if (list[0]) onPick({ id: list[0].id });
-            else if (needle) onPick({ name: q.trim() });
-          }
-        }}
-        placeholder="Find a category…"
-        className="mb-2 h-10 w-full rounded-xl border border-line bg-surface-2 px-3 text-sm outline-none focus:border-accent"
-      />
-      <ul className="max-h-72 overflow-y-auto">
-        {value !== null && !needle && (
-          <li>
-            <button onClick={() => onPick(null)} className="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left text-sm text-muted hover:bg-surface-2">
-              <span className="inline-flex size-7 items-center justify-center rounded-lg bg-surface-3">
-                <X className="size-3.5" />
-              </span>
-              No category
-            </button>
-          </li>
-        )}
-        {list.map((c) => (
-          <li key={c.id}>
-            <button
-              onClick={() => onPick({ id: c.id })}
-              className={cx("flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left text-sm hover:bg-surface-2", c.id === value && "bg-accent-soft")}
-            >
-              <CategoryDot size="sm" icon={top(c).icon} color={top(c).color} />
-              <span className={c.parent_id ? "" : "font-medium"}>
-                {c.parent_id ? (
-                  <>
-                    <span className="text-faint">{idx.byId.get(c.parent_id)?.name} / </span>
-                    {c.name}
-                  </>
-                ) : (
-                  c.name
-                )}
-              </span>
-              {c.id === value && <Check className="ml-auto size-4 text-accent" />}
-            </button>
-          </li>
-        ))}
-        {needle && !exact && (
-          <li>
-            <button onClick={() => onPick({ name: q.trim() })} className="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left text-sm text-accent hover:bg-surface-2">
-              <Sparkles className="size-4" /> Create “{q.trim()}”
-            </button>
-          </li>
-        )}
-      </ul>
-    </div>
-  );
-}
-
-function TagEditor({ tags, onChange }: { tags: string[]; onChange: (t: string[]) => void }) {
-  const [draft, setDraft] = useState("");
-  const add = () => {
-    const t = draft.trim().replace(/^#/, "");
-    if (t && !tags.includes(t)) onChange([...tags, t]);
-    setDraft("");
-  };
-  return (
-    <div className="flex min-h-10 flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface-2 px-2 py-1.5">
-      {tags.map((t) => (
-        <span key={t} className="inline-flex items-center gap-1 rounded-lg bg-surface-3 px-2 py-0.5 text-xs">
-          #{t}
-          <button aria-label={`Remove ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))} className="text-faint hover:text-ink">
-            <X className="size-3" />
-          </button>
-        </span>
-      ))}
-      <input
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === ",") {
-            e.preventDefault();
-            add();
-          } else if (e.key === "Backspace" && !draft && tags.length) onChange(tags.slice(0, -1));
-        }}
-        onBlur={add}
-        placeholder={tags.length ? "" : "Add tags…"}
-        className="min-w-20 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-faint"
-      />
-    </div>
-  );
-}
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -146,7 +34,16 @@ function by(source: string | undefined) {
   return source;
 }
 
-export function TxSheet({ id, onClose }: { id: number | null; onClose: () => void }) {
+/** The real transaction on top; if it is split, its parts, with the chosen one's details. */
+export function TxSheet({ id: opened, onClose }: { id: number | null; onClose: () => void }) {
+  // Another part of the same transaction chosen in the sheet.
+  const [part, setPart] = useState<{ of: number; id: number } | null>(null);
+  const id = opened !== null && part?.of === opened ? part.id : opened;
+  const [splitting, setSplitting] = useState(false);
+  useEffect(() => {
+    setPart(null);
+    setSplitting(false);
+  }, [opened]);
   const { data: group, isPending } = useQuery({
     queryKey: ["transactions", "one", id],
     queryFn: () => get<Group>(`/transactions/${id}`),
@@ -182,7 +79,7 @@ export function TxSheet({ id, onClose }: { id: number | null; onClose: () => voi
         onSuccess: async (g) => {
           toast.ok(msg);
           const cat = g.splits.find((x) => x.id === id)?.category;
-          if (!cat) return;
+          if (!cat || g.splits.length > 1) return;
           const sim = await get<{ payee: string | null; ids: number[] }>(`/transactions/${id}/similar`).catch(() => null);
           if (sim?.payee && sim.ids.length) setOffer({ ids: sim.ids, payee: sim.payee, categoryId: cat.id, category: cat.name });
         },
@@ -205,7 +102,8 @@ export function TxSheet({ id, onClose }: { id: number | null; onClose: () => voi
     }
   };
 
-  const amount = s ? signedAmount(s) : 0;
+  const isSplit = (group?.splits.length ?? 1) > 1;
+  const amount = s ? signedAmount({ ...s, amount: s.group_total }) : 0;
   const prov = s?.provenance?.category_id;
   const { data: cats } = useCategories();
   const suggestedId = s?.extra?.suggested_category_id as number | undefined;
@@ -236,11 +134,32 @@ export function TxSheet({ id, onClose }: { id: number | null; onClose: () => voi
                   <Clock className="size-3" /> pending
                 </Badge>
               )}
-              {s.foreign_amount && <Badge>{money(s.foreign_amount, s.foreign_currency ?? "EUR")}</Badge>}
+              {isSplit && <Badge tone="accent">split</Badge>}
+              {!isSplit && toNum(s.refunded) > 0 && <Badge tone="pos">{money(s.refunded, s.currency)} refunded</Badge>}
+              {s.foreign_amount && !isSplit && <Badge>{money(s.foreign_amount, s.foreign_currency ?? "EUR")}</Badge>}
             </div>
           </div>
 
-          {s.type !== "transfer" && (
+          {splitting ? (
+            <SplitEditor
+              group={group}
+              onDone={(g) => {
+                setSplitting(false);
+                if (g && !g.splits.some((x) => x.id === id)) setPart({ of: opened!, id: g.splits[0]!.id });
+              }}
+            />
+          ) : isSplit ? (
+            <PartList group={group} current={s.id} onPick={(p) => setPart({ of: opened!, id: p })} onEdit={() => setSplitting(true)} />
+          ) : null}
+
+          {isSplit && !splitting && (
+            <div className="flex items-baseline justify-between border-b border-line pb-2">
+              <span className="font-medium">{partText(s) || s.category?.name || "This part"}</span>
+              <span className="num font-semibold">{money(signedAmount(s), s.currency, { sign: true })}</span>
+            </div>
+          )}
+
+          {s.type !== "transfer" && !s.refund_of && !splitting && (
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <span className="text-[13px] font-medium text-muted">Category</span>
@@ -264,7 +183,7 @@ export function TxSheet({ id, onClose }: { id: number | null; onClose: () => voi
                     onPick={(c) => {
                       setPicking(false);
                       if (c === null) save({ clear_category: true });
-                      else if (c.id) saveCategory({ category_id: c.id }, "Category saved; future payments will follow");
+                      else if (c.id) saveCategory({ category_id: c.id }, isSplit ? "Category saved" : "Category saved; future payments will follow");
                       else saveCategory({ category_name: c.name }, "Category created");
                     }}
                   />
@@ -303,12 +222,14 @@ export function TxSheet({ id, onClose }: { id: number | null; onClose: () => voi
             </div>
           )}
 
-          <div>
+          {!splitting && <Refunds key={s.id} s={s} />}
+
+          <div className={splitting ? "hidden" : undefined}>
             <span className="mb-1.5 block text-[13px] font-medium text-muted">Tags</span>
             <TagEditor tags={s.tags.map((t) => t.name)} onChange={(tags) => save({ tags })} />
           </div>
 
-          <div>
+          <div className={splitting ? "hidden" : undefined}>
             <span className="mb-1.5 block text-[13px] font-medium text-muted">Notes</span>
             <Textarea
               value={notes}
@@ -321,7 +242,7 @@ export function TxSheet({ id, onClose }: { id: number | null; onClose: () => voi
           </div>
 
           <div className="divide-y divide-line rounded-2xl border border-line px-4">
-            <Row label="Description">{s.description || "–"}</Row>
+            <Row label="Description">{(group.title ?? s.description) || "–"}</Row>
             <Row label="From">{s.source.name}</Row>
             <Row label="To">{s.destination.name}</Row>
             {s.counterparty_iban && <Row label="IBAN"><span className="font-mono text-xs">{s.counterparty_iban}</span></Row>}
@@ -343,6 +264,11 @@ export function TxSheet({ id, onClose }: { id: number | null; onClose: () => voi
             >
               {s.reviewed ? "Reviewed" : "Mark reviewed"}
             </Button>
+            {!isSplit && !splitting && !s.pending && (s.type === "withdrawal" || s.type === "deposit") && (
+              <Button icon={SplitIcon} onClick={() => setSplitting(true)}>
+                Split
+              </Button>
+            )}
             <Button icon={Wand2} onClick={() => navigate(`/rules?from=${s.id}`)}>
               Make a rule
             </Button>
@@ -351,7 +277,7 @@ export function TxSheet({ id, onClose }: { id: number | null; onClose: () => voi
               variant="danger"
               className="ml-auto"
               onClick={() => {
-                if (confirm("Delete this transaction?")) del.mutate(s.id, { onSuccess: () => (toast.ok("Deleted"), onClose()), onError: toast.error });
+                if (confirm(isSplit ? "Delete the whole transaction with all its parts?" : "Delete this transaction?")) del.mutate(s.id, { onSuccess: () => (toast.ok("Deleted"), onClose()), onError: toast.error });
               }}
             >
               Delete

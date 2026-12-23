@@ -94,7 +94,7 @@ def find_candidates(db: Session, user_id: int, today: date | None = None) -> lis
             Transaction.pending.is_(False),
         )
         .options(selectinload(Transaction.destination))
-        .order_by(Transaction.date)
+        .order_by(Transaction.date, Transaction.group_id, Transaction.order)
     ).all()
     groups: dict[str, list[Transaction]] = defaultdict(list)
     for tx in txs:
@@ -106,13 +106,19 @@ def find_candidates(db: Session, user_id: int, today: date | None = None) -> lis
 
     out: list[Candidate] = []
     for key, items in groups.items():
+        totals: dict[int, Decimal] = defaultdict(Decimal)
+        parts: dict[int, list[int]] = defaultdict(list)
+        for tx in items:
+            totals[tx.group_id] += Decimal(tx.amount)
+            parts[tx.group_id].append(tx.id)
         # One payment per day at most (multiple card payments at a shop aren't a contract).
         by_day: dict[date, Transaction] = {}
         for tx in items:
             by_day.setdefault(tx.date, tx)
         items = sorted(by_day.values(), key=lambda t: t.date)
         dates = [t.date for t in items]
-        amounts = [Decimal(t.amount) for t in items]
+        # A split payment counts as a whole: its parts share the group.
+        amounts = [totals[t.group_id] for t in items]
         interval = _classify_interval(dates)
         if not interval:
             continue
@@ -140,7 +146,7 @@ def find_candidates(db: Session, user_id: int, today: date | None = None) -> lis
                 creditor_id=last.creditor_id,
                 mandate_id=last.mandate_id,
                 category_id=last.category_id,
-                transaction_ids=[t.id for t in items],
+                transaction_ids=[i for t in items for i in parts[t.group_id]],
             )
         )
     return out

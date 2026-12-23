@@ -42,9 +42,10 @@ def cash_flow(db: Session, user_id: int, start: date, end: date, granularity: st
     else:
         key = func.date_trunc(granularity, Transaction.date)
     rows = db.execute(
-        select(key.label("p"), Transaction.type, func.sum(Transaction.amount))
+        select(key.label("p"), Transaction.type, func.sum(ledger.net_amount()))
         .where(
             Transaction.user_id == user_id,
+            ledger.not_a_refund(),
             Transaction.date >= start,
             Transaction.date <= end,
             Transaction.type.in_((TransactionType.WITHDRAWAL, TransactionType.DEPOSIT)),
@@ -74,9 +75,10 @@ def category_breakdown(
 ) -> list[dict[str, Any]]:
     typ = TransactionType.WITHDRAWAL if kind == "expense" else TransactionType.DEPOSIT
     rows = db.execute(
-        select(Transaction.category_id, func.sum(Transaction.amount), func.count())
+        select(Transaction.category_id, func.sum(ledger.net_amount()), func.count())
         .where(
             Transaction.user_id == user_id,
+            ledger.not_a_refund(),
             Transaction.type == typ,
             Transaction.date >= start,
             Transaction.date <= end,
@@ -93,6 +95,8 @@ def category_breakdown(
     grand = sum((v[0] for v in agg.values()), Decimal(0))  # type: ignore[misc]
     out = []
     for k, (total, count) in sorted(agg.items(), key=lambda kv: kv[1][0], reverse=True):
+        if not total:  # everything came back
+            continue
         cat = cats.get(k) if k else None
         out.append(
             {
@@ -152,16 +156,18 @@ def sankey(db: Session, user_id: int, start: date, end: date) -> dict[str, Any]:
 def top_payees(db: Session, user_id: int, start: date, end: date, limit: int = 10):
     dst = aliased(Account)
     rows = db.execute(
-        select(dst.id, dst.name, func.sum(Transaction.amount), func.count())
+        select(dst.id, dst.name, func.sum(ledger.net_amount()), func.count())
         .join(dst, dst.id == Transaction.destination_id)
         .where(
             Transaction.user_id == user_id,
+            ledger.not_a_refund(),
             Transaction.type == TransactionType.WITHDRAWAL,
             Transaction.date >= start,
             Transaction.date <= end,
         )
         .group_by(dst.id, dst.name)
-        .order_by(func.sum(Transaction.amount).desc())
+        .having(func.sum(ledger.net_amount()) > 0)
+        .order_by(func.sum(ledger.net_amount()).desc())
         .limit(limit)
     ).all()
     return [{"account_id": i, "name": n, "total": str(t), "count": c} for i, n, t, c in rows]
@@ -243,8 +249,9 @@ def forecast(db: Session, user_id: int, days: int = 90, today: date | None = Non
     )
     since = today - timedelta(days=90)
     variable = db.scalar(
-        select(func.coalesce(func.sum(Transaction.amount), 0)).where(
+        select(func.coalesce(func.sum(ledger.net_amount()), 0)).where(
             Transaction.user_id == user_id,
+            ledger.not_a_refund(),
             Transaction.type == TransactionType.WITHDRAWAL,
             Transaction.date > since,
             Transaction.date <= today,
@@ -258,11 +265,12 @@ def forecast(db: Session, user_id: int, days: int = 90, today: date | None = Non
         select(
             extract("year", Transaction.date),
             extract("month", Transaction.date),
-            func.sum(Transaction.amount),
+            func.sum(ledger.net_amount()),
             func.min(extract("day", Transaction.date)),
         )
         .where(
             Transaction.user_id == user_id,
+            ledger.not_a_refund(),
             Transaction.type == TransactionType.DEPOSIT,
             Transaction.date >= today.replace(day=1) - timedelta(days=92),
             Transaction.date < today.replace(day=1),
@@ -276,8 +284,9 @@ def forecast(db: Session, user_id: int, days: int = 90, today: date | None = Non
     )
     income_day = int(sorted(r[3] for r in income_rows)[len(income_rows) // 2]) if income_rows else 1
     received_this_month = db.scalar(
-        select(func.coalesce(func.sum(Transaction.amount), 0)).where(
+        select(func.coalesce(func.sum(ledger.net_amount()), 0)).where(
             Transaction.user_id == user_id,
+            ledger.not_a_refund(),
             Transaction.type == TransactionType.DEPOSIT,
             Transaction.date >= today.replace(day=1),
             Transaction.date <= today,
@@ -328,9 +337,10 @@ def month_summary(db: Session, user_id: int, today: date | None = None) -> dict[
     today = today or date.today()
     start = today.replace(day=1)
     rows = db.execute(
-        select(Transaction.type, func.sum(Transaction.amount))
+        select(Transaction.type, func.sum(ledger.net_amount()))
         .where(
             Transaction.user_id == user_id,
+            ledger.not_a_refund(),
             Transaction.date >= start,
             Transaction.date <= today,
             Transaction.type.in_((TransactionType.WITHDRAWAL, TransactionType.DEPOSIT)),
@@ -341,9 +351,10 @@ def month_summary(db: Session, user_id: int, today: date | None = None) -> dict[
     prev_start = (start - timedelta(days=1)).replace(day=1)
     prev_same_day = min(today.day, ((start - timedelta(days=1)).day))
     prev_rows = db.execute(
-        select(Transaction.type, func.sum(Transaction.amount))
+        select(Transaction.type, func.sum(ledger.net_amount()))
         .where(
             Transaction.user_id == user_id,
+            ledger.not_a_refund(),
             Transaction.date >= prev_start,
             Transaction.date <= prev_start.replace(day=prev_same_day),
             Transaction.type.in_((TransactionType.WITHDRAWAL, TransactionType.DEPOSIT)),
@@ -352,9 +363,10 @@ def month_summary(db: Session, user_id: int, today: date | None = None) -> dict[
     ).all()
     prev = {t: Decimal(v) for t, v in prev_rows}
     prev_full_rows = db.execute(
-        select(Transaction.type, func.sum(Transaction.amount))
+        select(Transaction.type, func.sum(ledger.net_amount()))
         .where(
             Transaction.user_id == user_id,
+            ledger.not_a_refund(),
             Transaction.date >= prev_start,
             Transaction.date < start,
             Transaction.type.in_((TransactionType.WITHDRAWAL, TransactionType.DEPOSIT)),
@@ -365,6 +377,7 @@ def month_summary(db: Session, user_id: int, today: date | None = None) -> dict[
     uncategorised = db.scalar(
         select(func.count()).where(
             Transaction.user_id == user_id,
+            ledger.not_a_refund(),
             Transaction.category_id.is_(None),
             Transaction.type.in_((TransactionType.WITHDRAWAL, TransactionType.DEPOSIT)),
         )

@@ -309,8 +309,8 @@ export default function Overview() {
         <Card style={{ marginTop: 12, overflow: "hidden" }}>
           <CardHeader title="Latest" action="All" onAction={() => router.push("/transactions")} />
           <View style={{ paddingBottom: 6 }}>
-            {d.recent.map((s) => (
-              <TxRow key={s.id} s={s} onPress={() => router.push(`/tx/${s.id}`)} />
+            {d.recent.map((s, i) => (
+              <TxRow key={s.id} s={s} previous={d.recent[i - 1]} onPress={() => router.push(`/tx/${s.id}`)} />
             ))}
           </View>
         </Card>

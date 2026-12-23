@@ -14,7 +14,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func, or_, select, update
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from tallied.db.models import (
     OWN_ACCOUNT_TYPES,
@@ -68,6 +68,8 @@ def can_transfer(tx: Transaction, account: Account, since: date | None) -> bool:
         and account.id not in (tx.source_id, tx.destination_id)
         and tx.currency == account.currency
         and len(tx.group.splits) == 1  # split by the user: theirs to decide
+        and tx.refund_of_id is None  # as is what they linked as an expense and its refund
+        and not tx.refunds
         and (since is None or tx.date >= since)
     )
 
@@ -119,12 +121,20 @@ def _in_opening_balance(db: Session, tx: Transaction, account: Account) -> bool:
         if tx.type == TransactionType.WITHDRAWAL
         else Transaction.destination_id
     )
+    # The purchase may be split by now; the bank collects all of it.
+    part = aliased(Transaction)
+    whole = (
+        select(func.sum(part.amount))
+        .where(part.group_id == Transaction.group_id)
+        .correlate(Transaction)
+        .scalar_subquery()
+    )
     batches = db.scalars(
         select(TransactionGroup.import_batch_id)
         .join(Transaction, Transaction.group_id == TransactionGroup.id)
         .where(
             side == account.id,
-            Transaction.amount == tx.amount,
+            whole == tx.amount,
             Transaction.date >= tx.date - timedelta(days=FUNDING_DAYS),
             Transaction.date <= tx.date + timedelta(days=1),
         )
@@ -156,6 +166,7 @@ def _incoming_side(db: Session, tx: Transaction, account: Account) -> Transactio
             Transaction.user_id == tx.user_id,
             Transaction.type == TransactionType.DEPOSIT,
             Transaction.destination_id == account.id,
+            Transaction.refund_of_id.is_(None),
             Transaction.amount == tx.amount,
             Transaction.date >= tx.date - timedelta(days=MIRROR_DAYS),
             Transaction.date <= tx.date + timedelta(days=MIRROR_DAYS),
@@ -291,6 +302,7 @@ def suggestions(db: Session, user: User) -> list[Suggestion]:
         )
         .options(
             selectinload(Transaction.destination),
+            selectinload(Transaction.refunds),
             selectinload(Transaction.group).selectinload(TransactionGroup.splits),
         )
         .order_by(Transaction.date.desc())

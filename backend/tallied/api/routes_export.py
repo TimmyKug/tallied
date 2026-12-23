@@ -1,7 +1,8 @@
 """Exports: your data, in formats other tools read.
 
 - `GET /api/export/transactions.csv?q=…`: transactions matching a search (all by default),
-  one row per split, amounts signed from your side (negative = money out). Opens in
+  one row per part of a split (parts share a `transaction` number), amounts signed from
+  your side (negative = money out). Opens in
   Excel/LibreOffice (UTF-8 with BOM; `;` and decimal comma, or `,` and point with `sep=.`).
 - `GET /api/export/tallied.json`: everything you entered or imported (accounts, categories,
   tags, rules, budgets, subscriptions, transactions, import profiles), for backups or moving
@@ -63,6 +64,8 @@ CSV_COLUMNS = [
     "notes",
     "pending",
     "id",
+    "transaction",
+    "refund_of",
 ]
 
 
@@ -135,6 +138,8 @@ def transactions_csv(
                     tx.notes,
                     "yes" if tx.pending else "",
                     tx.id,
+                    tx.group_id,
+                    tx.refund_of_id or "",
                 ]
             )
         return buf.getvalue()

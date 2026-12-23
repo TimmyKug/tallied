@@ -9,14 +9,15 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import case, func, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import ColumnElement, case, func, or_, select, update
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from tallied.db.models import (
     OWN_ACCOUNT_TYPES,
     Account,
     AccountType,
     Category,
+    RawRecord,
     Tag,
     Transaction,
     TransactionGroup,
@@ -350,11 +351,186 @@ def create_group(
             if tx.tags:
                 tx.provenance["tags"] = {"by": "user", "locked": True}
         group.splits.append(tx)
-    if len({s.type for s in group.splits}) > 1:
-        raise LedgerError("all splits of a transaction must be of the same type")
+    if len(group.splits) > 1:
+        _check_same_booking(group.splits)
     db.add(group)
     db.flush()
     return group
+
+
+def _check_same_booking(splits: list[Transaction]) -> None:
+    """Parts divide one real transaction, so they can't differ in what the bank booked."""
+    if splits[0].type not in (TransactionType.WITHDRAWAL, TransactionType.DEPOSIT):
+        raise LedgerError("only income and expenses can be split")
+    if len({(s.type, s.date, s.source_id, s.destination_id, s.currency) for s in splits}) > 1:
+        raise LedgerError("all parts of a transaction need the same date, accounts and currency")
+
+
+def split_group(
+    db: Session, group: TransactionGroup, parts: list[tuple[int | None, Decimal]]
+) -> list[Transaction]:
+    """Divide a transaction into `parts`: (ID of an existing part or None, amount).
+
+    The parts must add up to the transaction, whose amount never changes. Existing parts not
+    listed are removed; a single part undoes the split. Returns the parts in that order; new
+    ones carry the bank's data but no category, tags or notes.
+    """
+    current = sorted(group.splits, key=lambda s: (s.order, s.id))
+    first = current[0]
+    _check_same_booking(current)
+    if any(s.pending for s in current):
+        raise LedgerError("this transaction is still pending; split it once it is booked")
+    if not parts:
+        raise LedgerError("a transaction needs at least one part")
+    if any(amount <= 0 for _, amount in parts):
+        raise LedgerError("every part needs an amount above zero")
+    total = sum((Decimal(s.amount) for s in current), Decimal(0))
+    given = sum((amount for _, amount in parts), Decimal(0))
+    if given != total:
+        raise LedgerError(f"the parts add up to {given:.2f}, but the transaction is {total:.2f}")
+    if all(pid is None for pid, _ in parts):
+        parts = [(first.id, parts[0][1]), *parts[1:]]
+    by_id = {s.id: s for s in current}
+    ids = [pid for pid, _ in parts if pid is not None]
+    if len(set(ids)) != len(ids) or not set(ids) <= set(by_id):
+        raise LedgerError("a part doesn't belong to this transaction")
+    removed = [s for s in current if s.id not in ids]
+    if any(s.refund_of_id or s.refunds for s in removed):
+        raise LedgerError("a part with a refund can't be removed; remove the refund first")
+
+    # The text of the whole transaction outlives the parts' own descriptions.
+    if len(parts) > 1 and group.title is None:
+        group.title = first.description
+    # A foreign amount is divided in proportion; the last part takes the rounding.
+    fx = [s.foreign_amount for s in current]
+    fx_total = (
+        sum((Decimal(f) for f in fx if f is not None), Decimal(0))
+        if None not in fx and len({s.foreign_currency for s in current}) == 1
+        else None
+    )
+    fx_left = fx_total
+    out: list[Transaction] = []
+    for i, (pid, amount) in enumerate(parts):
+        tx = by_id[pid] if pid is not None else _new_part(first)
+        tx.amount = amount
+        tx.order = i
+        if fx_total is not None and fx_left is not None:
+            last = i == len(parts) - 1
+            share = fx_left if last else (fx_total * amount / total).quantize(Decimal("0.01"))
+            fx_left -= share
+            tx.foreign_amount = share
+        out.append(tx)
+    for tx in out:
+        check_refunds(db, tx)
+    if removed:
+        # Bank records point at a part; without one, the next import would book it again.
+        keep = next(s for s in out if s.id is not None)
+        db.execute(
+            update(RawRecord)
+            .where(RawRecord.transaction_id.in_([s.id for s in removed]))
+            .values(transaction_id=keep.id)
+        )
+        for s in removed:
+            group.splits.remove(s)
+    if len(out) == 1 and group.title is not None:
+        out[0].description = group.title
+        group.title = None
+    group.splits.extend(tx for tx in out if tx not in group.splits)
+    db.flush()
+    return out
+
+
+def _new_part(tx: Transaction) -> Transaction:
+    """Another part of `tx`'s booking: the bank's data, nothing the user or a rule added."""
+    new = Transaction(
+        **{
+            f: getattr(tx, f)
+            for f in (
+                "user_id",
+                "type",
+                "date",
+                "value_date",
+                "currency",
+                "foreign_currency",
+                "description",
+                "budget_id",
+                "subscription_id",
+                "pending",
+                "reviewed",
+                "external_id",
+                "end_to_end_id",
+                "mandate_id",
+                "creditor_id",
+                "counterparty_iban",
+                "counterparty_name",
+            )
+        },
+        extra={k: v for k, v in (tx.extra or {}).items() if k != "suggested_category_id"},
+        provenance={},
+    )
+    new.source, new.destination = tx.source, tx.destination
+    return new
+
+
+# --- refunds -------------------------------------------------------------------------------
+
+
+def refunded_amount() -> ColumnElement[Decimal]:
+    """SQL: what came back for the expense in the current row."""
+    r = aliased(Transaction)
+    return (
+        select(func.coalesce(func.sum(r.amount), 0))
+        .where(r.refund_of_id == Transaction.id)
+        .correlate(Transaction)
+        .scalar_subquery()
+    )
+
+
+def net_amount() -> ColumnElement[Decimal]:
+    """SQL: an expense less its refunds, for anything that adds up spending. Refunds
+    themselves aren't income: use it with `not_a_refund()`. Balances use the real amount."""
+    return Transaction.amount - refunded_amount()
+
+
+def not_a_refund() -> ColumnElement[bool]:
+    return Transaction.refund_of_id.is_(None)
+
+
+def check_refunds(db: Session, tx: Transaction) -> None:
+    """Refunds can't exceed the expense they belong to, seen from either side of the link."""
+    expense = db.get(Transaction, tx.refund_of_id) if tx.refund_of_id else tx
+    if expense is None or expense.id is None:
+        return
+    # One at a time, so two refunds entered at once can't both take what is left.
+    db.execute(select(Transaction.id).where(Transaction.id == expense.id).with_for_update())
+    refunds = db.scalars(select(Transaction).where(Transaction.refund_of_id == expense.id)).all()
+    if not refunds:
+        return
+    if expense.type != TransactionType.WITHDRAWAL or any(
+        r.type != TransactionType.DEPOSIT for r in refunds
+    ):
+        raise LedgerError("a refund is money that came in for an expense")
+    if any(r.currency != expense.currency for r in refunds):
+        raise LedgerError("a refund needs the same currency as the expense")
+    back = sum((Decimal(r.amount) for r in refunds), Decimal(0))
+    if back > Decimal(expense.amount):
+        raise LedgerError(
+            f"refunds of {back:.2f} are more than the expense of {Decimal(expense.amount):.2f}; "
+            "split the incoming payment to use only part of it"
+        )
+
+
+def split_load() -> tuple[Any, ...]:
+    """Loader options for everything the API shows of a part."""
+    both = (selectinload(Transaction.source), selectinload(Transaction.destination))
+    return (
+        selectinload(Transaction.tags),
+        *both,
+        selectinload(Transaction.category),
+        selectinload(Transaction.group).selectinload(TransactionGroup.splits),
+        selectinload(Transaction.refund_of).options(*both),
+        selectinload(Transaction.refunds).options(*both),
+    )
 
 
 def load_group(db: Session, user_id: int, group_id: int) -> TransactionGroup | None:
@@ -362,10 +538,7 @@ def load_group(db: Session, user_id: int, group_id: int) -> TransactionGroup | N
         select(TransactionGroup)
         .where(TransactionGroup.id == group_id, TransactionGroup.user_id == user_id)
         .options(
-            selectinload(TransactionGroup.splits).selectinload(Transaction.tags),
-            selectinload(TransactionGroup.splits).selectinload(Transaction.source),
-            selectinload(TransactionGroup.splits).selectinload(Transaction.destination),
-            selectinload(TransactionGroup.splits).selectinload(Transaction.category),
+            selectinload(TransactionGroup.splits).options(*split_load()),
         )
         # Sessions don't expire on commit; refresh relationships changed via their FK columns.
         .execution_options(populate_existing=True)

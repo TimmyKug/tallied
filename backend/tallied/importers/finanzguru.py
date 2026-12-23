@@ -10,8 +10,9 @@ Finanzguru sometimes puts its own IDs instead of IBANs in the account and counte
 columns (e.g. for card or PayPal accounts); those are not treated as IBANs.
 
 Split bookings: a booking split in Finanzguru appears as the original row plus parts that
-point to it ("Parent booking ID"). The original is what the bank booked, so the parts are
-skipped when it is in the file, and imported when it isn't.
+point to it ("Parent booking ID"). The original is what the bank booked, so it becomes the
+transaction and the parts divide it (category, tags and note each). Parts that don't add up
+to it are left out. If the file has only the parts, the original is their sum.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from tallied.domain.ledger import normalize_iban
-from tallied.importers.base import Entry, ImportErrorMessage
+from tallied.importers.base import Entry, EntryPart, ImportErrorMessage
 from tallied.importers.csv_import import decode
 
 # Field → header names (lower case). English as exported by the app; German best effort.
@@ -87,7 +88,11 @@ class FinanzguruAccount:
 class FinanzguruFile:
     accounts: list[FinanzguruAccount]
     errors: list[str]
-    split_parts_skipped: int = 0
+    split_parts_skipped: int = 0  # parts that don't add up to their original
+
+    @property
+    def split_bookings(self) -> int:
+        return sum(1 for e in self.entries if e.parts)
 
     @property
     def entries(self) -> list[Entry]:
@@ -189,25 +194,74 @@ def parse_finanzguru(data: bytes) -> FinanzguruFile:
     ids = {get(r, "booking_id") for r in body} - {""}
     accounts: dict[str, FinanzguruAccount] = {}
     errors: list[str] = []
+
+    def tags_of(r: list[str]) -> list[str]:
+        return [t.strip() for t in re.split(r"[,;]", get(r, "tags")) if t.strip()]
+
+    def category_of(r: list[str]) -> str | None:
+        main, sub = get(r, "main_category"), get(r, "sub_category")
+        return (f"{main} / {sub}" if sub else main) or None
+
+    # Parts by the booking they divide, whether or not that booking is in the file.
+    children: dict[str, list[list[str]]] = {}
+    for r in body:
+        parent = get(r, "parent_id")
+        if parent and parent != get(r, "booking_id"):
+            children.setdefault(parent, []).append(r)
+
+    def parts_of(booking_id: str, total: Decimal | None) -> list[EntryPart]:
+        """The booking's parts; empty unless they are a real split of `total` (if known)."""
+        rows = children.get(booking_id, []) if booking_id else []
+        try:
+            parts = [
+                EntryPart(
+                    amount=_amount(get(r, "amount")),
+                    description=get(r, "purpose"),
+                    category_hint=category_of(r),
+                    tags=tags_of(r),
+                    notes=get(r, "note"),
+                )
+                for r in rows
+            ]
+        except ValueError:
+            return []
+        same_sign = all(p.amount > 0 for p in parts) or all(p.amount < 0 for p in parts)
+        given = sum((p.amount for p in parts), Decimal(0))
+        if len(parts) < 2 or not same_sign or (total is not None and given != total):
+            return []
+        return parts
+
     skipped = 0
+    rebuilt: set[str] = set()
     for n, r in enumerate(body, start=2):
         parent = get(r, "parent_id")
-        if parent and parent in ids:
-            skipped += 1
+        if parent in rebuilt:
             continue
+        if parent and parent in ids and parent != get(r, "booking_id"):
+            continue
+        booking_id = get(r, "booking_id")
+        whole: list[EntryPart] = []
+        if parent and parent not in ids:
+            # Only the parts are in the file: together they are the bank's booking.
+            whole = parts_of(parent, None)
+            if whole:
+                rebuilt.add(parent)
+                booking_id = parent
         key = get(r, "account")
         if not key:
             errors.append(f"row {n}: no account")
             continue
         try:
             booked = _date(get(r, "date"), month_first)
-            amount = _amount(get(r, "amount"))
+            amount = (
+                sum((p.amount for p in whole), Decimal(0)) if whole else _amount(get(r, "amount"))
+            )
         except ValueError as e:
             errors.append(f"row {n}: {e}")
             continue
-        main, sub = get(r, "main_category"), get(r, "sub_category")
-        booking_id = get(r, "booking_id")
-        tags = [t.strip() for t in re.split(r"[,;]", get(r, "tags")) if t.strip()]
+        parts = whole or parts_of(booking_id, amount)
+        if not parts:
+            skipped += len(children.get(booking_id, [])) if booking_id else 0
         entry = Entry(
             booking_date=booked,
             amount=amount,
@@ -220,9 +274,11 @@ def parse_finanzguru(data: bytes) -> FinanzguruFile:
             mandate_id=get(r, "mandate") or None,
             creditor_id=get(r, "creditor") or None,
             bank_reference=f"finanzguru:{booking_id}" if booking_id else None,
-            category_hint=(f"{main} / {sub}" if sub else main) or None,
-            tags=tags,
-            notes=get(r, "note"),
+            category_hint=category_of(r),
+            # A rebuilt booking has none of its own: the tags and notes are the parts'.
+            tags=[] if whole else tags_of(r),
+            notes="" if whole else get(r, "note"),
+            parts=parts,
             extra={
                 k: v
                 for k, v in {

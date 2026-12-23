@@ -225,8 +225,8 @@ export default function Dashboard() {
       <Card>
         <CardHeader title="Latest" action={<Link to="/transactions" className="text-xs text-accent hover:underline">All transactions</Link>} />
         <div className="divide-y divide-line/60 pb-2">
-          {d.recent.map((s) => (
-            <TxRow key={s.id} s={s} onClick={() => setOpen(s.id)} />
+          {d.recent.map((s, i) => (
+            <TxRow key={s.id} s={s} previous={d.recent[i - 1]} onClick={() => setOpen(s.id)} />
           ))}
         </div>
       </Card>

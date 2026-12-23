@@ -5,6 +5,7 @@ export type Detect = {
   format: "csv" | "camt" | "mt940" | "finanzguru";
   accounts?: FgAccount[];
   split_parts_skipped?: number;
+  split_bookings?: number;
   filename: string;
   count: number;
   errors: string[];
@@ -26,6 +27,7 @@ export type ImportResult = {
   created: number;
   duplicates: number;
   transfers_matched: number;
+  split?: number;
   pending_replaced: number;
   errors: string[];
   balances?: BalanceCheck[];

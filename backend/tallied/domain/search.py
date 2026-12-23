@@ -11,7 +11,7 @@ Examples::
     date:2026-11  date:2026-11-03  date:2026-01-01..2026-03-31
     after:2026-01-01 before:2026-02-01
     type:withdrawal|deposit|transfer
-    is:pending is:reviewed is:uncategorized is:split
+    is:pending is:reviewed is:uncategorized is:split is:refund is:refunded
     has:notes has:tags has:attachment
     subscription:netflix  budget:food
 """
@@ -124,8 +124,16 @@ def _condition(term: Term, user_id: int) -> ColumnElement[bool]:
         )
     if key == "amount":
         amt = _decimal(v)
+        if op == ":":  # a part, or the whole transaction it belongs to
+            other = aliased(Transaction)
+            whole = (
+                select(func.sum(other.amount))
+                .where(other.group_id == Transaction.group_id)
+                .correlate(Transaction)
+                .scalar_subquery()
+            )
+            return or_(Transaction.amount == amt, whole == amt)
         return {
-            ":": Transaction.amount == amt,
             ">": Transaction.amount > amt,
             "<": Transaction.amount < amt,
             ">=": Transaction.amount >= amt,
@@ -185,17 +193,23 @@ def _condition(term: Term, user_id: int) -> ColumnElement[bool]:
         except ValueError as e:
             raise SearchError(f"unknown type {v!r}") from e
     if key == "is":
+        # A refund counts with its expense, so it needs no category of its own.
+        no_category = and_(Transaction.category_id.is_(None), Transaction.refund_of_id.is_(None))
         flags: dict[str, Any] = {
+            "refund": Transaction.refund_of_id.is_not(None),
             "pending": Transaction.pending.is_(True),
             "reviewed": Transaction.reviewed.is_(True),
-            "uncategorized": Transaction.category_id.is_(None),
-            "uncategorised": Transaction.category_id.is_(None),
+            "uncategorized": no_category,
+            "uncategorised": no_category,
         }
         if v.lower() == "split":
             other = aliased(Transaction)
             return exists(
                 select(1).where(other.group_id == Transaction.group_id, other.id != Transaction.id)
             )
+        if v.lower() == "refunded":
+            other = aliased(Transaction)
+            return exists(select(1).where(other.refund_of_id == Transaction.id))
         if v.lower() not in flags:
             raise SearchError(f"unknown is:{v}")
         return flags[v.lower()]

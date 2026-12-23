@@ -412,6 +412,7 @@ def apply_rule(
             selectinload(Transaction.tags),
             selectinload(Transaction.source),
             selectinload(Transaction.destination),
+            selectinload(Transaction.refunds),
             selectinload(Transaction.category),
             selectinload(Transaction.group).selectinload(TransactionGroup.splits),
         )

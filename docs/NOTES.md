@@ -48,6 +48,19 @@ UI that is pleasant to use. Records *and* budgeting.
   them; currency accounts sharing one IBAN (Revolut) get separate Tallied accounts.
 - **Raw bank data is kept unchanged** (append-only), separate from the editable data, so
   imports can be replayed and nothing is lost.
+- **A split never replaces the real transaction** (2026-12-23, Timmy: "we never just have
+  fake transactions"): the transaction group is the booking, its rows are parts that always
+  add up to it and share its date, accounts and currency, and every list shows the whole
+  above its parts. Bank records stay linked when parts are removed, and imports compare a
+  group's total, so a split booking is never imported again. No parent row in the
+  `transactions` table: balances and reports sum parts and would count it twice. A part's
+  category isn't remembered for the payee. Splits from Finanzguru lock the parts' categories,
+  so rules don't flatten them; a split or merge made in Tallied wins over the file's.
+- **Refunds are links** (2026-12-23): `refund_of_id` on the incoming part points to the
+  expense part. Reports, budgets and the forecast count the expense less its refunds, on the
+  expense's date, and leave the refund out of income; balances and the bookings themselves
+  don't change. One incoming part belongs to one expense and can't exceed it: a payment that
+  covers several is split first.
 - **Assistant API**: an AI assistant may read everything and write categories, tags,
   notes, payee names, rules and contracts. It may not delete transactions or change
   amounts/dates. The user's own edits always win over automatic ones.
@@ -181,6 +194,8 @@ UI that is pleasant to use. Records *and* budgeting.
 - 2026-12-23: app 0.2.6 keeps the open screens mounted while locked: the lock screen covers
   them (a window overlay on iOS, a modal on Android) instead of replacing them, so
   unlocking returns to the same screen. A cold start still locks before anything is mounted.
+- 2026-12-23: splitting transactions and refunds in the web app and the mobile app, splits
+  imported from Finanzguru. App 0.2.7. 212 backend tests.
 - 2026-12-23: PayPal goes through Enable Banking (its own API needs a business account).
 - 2026-12-23: rule action `transfer_to_account` and a suggestion for it
   (`automation/transfers.py`), instead of PayPal-specific code in the sync: the user sees and
@@ -189,5 +204,6 @@ UI that is pleasant to use. Records *and* budgeting.
   transfer; accounts that do report the incoming side (Revolut) get both merged. Transfers for
   bookings of an account's first sync come out of its opening balance, which had made up for
   them. Such rules need `write:transactions`, so an assistant's rules token can't make them.
+  Split bookings and expenses with a linked refund stay as the user arranged them.
   App 0.2.8 has the action and the suggestion too.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

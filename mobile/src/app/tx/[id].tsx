@@ -2,12 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { Check, ChevronRight, Clock, ExternalLink, FileText, Lock, Pencil, Sparkles, Trash2, Unlock, Wand2, X } from "lucide-react-native";
+import { Check, ChevronRight, Clock, ExternalLink, FileText, Lock, Pencil, Sparkles, Split as SplitIcon, Trash2, Unlock, Wand2, X } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { TagEditor } from "@/components/TagEditor";
 import { useToast } from "@/components/toast";
+import { PartList, Refunds, SplitEditor } from "@/components/TxSplit";
 import {
   Badge,
   Button,
@@ -28,8 +29,9 @@ import {
 } from "@/components/ui";
 import { get, post } from "@/lib/api";
 import { confirm } from "@/lib/confirm";
-import { amountInput, counterparty, date, isOwn, money, parseAmount, signedAmount } from "@/lib/format";
+import { amountInput, counterparty, date, isOwn, money, parseAmount, signedAmount, toNum } from "@/lib/format";
 import { categoryIndex, useCategories, useDeleteSplit, useLedgerRefresh, useMeta, useUpdateSplit } from "@/lib/queries";
+import { partText } from "@/lib/splits";
 import { useTheme } from "@/lib/theme";
 import type { Group, Split } from "@/lib/types";
 
@@ -78,6 +80,7 @@ export default function TransactionScreen() {
   const { data: cats } = useCategories();
   const [picking, setPicking] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [splitting, setSplitting] = useState(false);
   const [notes, setNotes] = useState<string | null>(null);
   const [offer, setOffer] = useState<{ ids: number[]; payee: string; categoryId: number; category: string } | null>(null);
   const [filing, setFiling] = useState(false);
@@ -92,7 +95,7 @@ export default function TransactionScreen() {
         onSuccess: async (g) => {
           toast(msg);
           const cat = g.splits.find((x) => x.id === id)?.category;
-          if (!cat) return;
+          if (!cat || g.splits.length > 1) return;
           const sim = await get<{ payee: string | null; ids: number[] }>(`/transactions/${id}/similar`).catch(() => null);
           if (sim?.payee && sim.ids.length) setOffer({ ids: sim.ids, payee: sim.payee, categoryId: cat.id, category: cat.name });
         },
@@ -128,14 +131,15 @@ export default function TransactionScreen() {
     );
   }
 
-  const amount = signedAmount(s);
+  // The real transaction on top; if it is split, its parts, with the chosen one's details.
+  const isSplit = group.splits.length > 1;
+  const amount = signedAmount({ ...s, amount: s.group_total });
   const transfer = s.type === "transfer";
   const prov = s.provenance?.category_id;
   const idx = categoryIndex(cats);
   const catTop = s.category ? idx.top(idx.byId.get(s.category.id)) : undefined;
   const suggestedId = s.extra?.suggested_category_id as number | undefined;
   const suggestion = suggestedId ? idx.byId.get(suggestedId) : undefined;
-  const others = group.splits.filter((x) => x.id !== s.id);
 
   return (
     <>
@@ -155,12 +159,28 @@ export default function TransactionScreen() {
                 <Clock size={10} color={c.warn} /> pending
               </Badge>
             )}
-            {s.foreign_amount && <Badge>{money(s.foreign_amount, s.foreign_currency ?? "EUR")}</Badge>}
+            {isSplit && <Badge tone="accent">split</Badge>}
+            {!isSplit && toNum(s.refunded) > 0 && <Badge tone="pos">{money(s.refunded, s.currency)} refunded</Badge>}
+            {s.foreign_amount && !isSplit && <Badge>{money(s.foreign_amount, s.foreign_currency ?? "EUR")}</Badge>}
             {s.reviewed && <Badge tone="accent">reviewed</Badge>}
           </View>
         </View>
 
-        {!transfer && (
+        {isSplit && (
+          <>
+            <PartList group={group} current={s.id} onPick={(p) => p !== s.id && router.replace(`/tx/${p}`)} onEdit={() => setSplitting(true)} />
+            <View style={{ flexDirection: "row", alignItems: "baseline", marginTop: 20, gap: 12 }}>
+              <T v="title" style={{ flex: 1 }} numberOfLines={1}>
+                {partText(s) || s.category?.name || "This part"}
+              </T>
+              <T v="title" num>
+                {money(signedAmount(s), s.currency, { sign: true })}
+              </T>
+            </View>
+          </>
+        )}
+
+        {!transfer && !s.refund_of && (
           <View style={{ marginTop: 14 }}>
             <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 6 }}>
               <T v="label" tone="muted" style={{ flex: 1 }}>
@@ -223,6 +243,8 @@ export default function TransactionScreen() {
           </View>
         )}
 
+        <Refunds key={s.id} s={s} />
+
         <Field label="Tags" style={{ marginTop: 18 }}>
           <TagEditor tags={s.tags.map((t) => t.name)} onChange={(tags) => save({ tags })} />
         </Field>
@@ -238,7 +260,7 @@ export default function TransactionScreen() {
         </Field>
 
         <Card style={{ marginTop: 4 }}>
-          <Detail label="Description" value={s.description || "–"} />
+          <Detail label="Description" value={(group.title ?? s.description) || "–"} />
           <Divider inset={16} />
           <Detail label="From" value={s.source.name} />
           <Divider inset={16} />
@@ -283,43 +305,22 @@ export default function TransactionScreen() {
           <Detail label="Added by" value={by(group.created_by) ?? group.created_by} />
         </Card>
 
-        {others.length > 0 && (
-          <>
-            <T v="label" tone="muted" style={{ marginTop: 18, marginBottom: 6 }}>
-              Other parts of this split
-            </T>
-            <Card>
-              {others.map((o, i) => (
-                <View key={o.id}>
-                  {i > 0 && <Divider inset={16} />}
-                  <Pressable onPress={() => router.replace(`/tx/${o.id}`)} style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 14 }}>
-                    <T v="small" style={{ flex: 1 }} numberOfLines={1}>
-                      {o.category?.name ?? o.description ?? counterparty(o)}
-                    </T>
-                    <T v="small" num weight="medium">
-                      {money(signedAmount(o), o.currency)}
-                    </T>
-                    <ChevronRight size={16} color={c.faint} />
-                  </Pressable>
-                </View>
-              ))}
-            </Card>
-          </>
-        )}
-
         {meta?.paperless_enabled && <Documents txId={s.id} />}
 
         <View style={{ flexDirection: "row", gap: 10, marginTop: 22 }}>
           <Button title={s.reviewed ? "Reviewed" : "Mark reviewed"} icon={s.reviewed ? Check : undefined} variant={s.reviewed ? "secondary" : "primary"} flex onPress={() => save({ reviewed: !s.reviewed })} />
           <Button title="Make a rule" icon={Wand2} flex onPress={() => router.push({ pathname: "/rules/edit", params: { from: String(s.id) } })} />
         </View>
+        {!isSplit && !s.pending && (s.type === "withdrawal" || s.type === "deposit") && (
+          <Button title="Split into parts" icon={SplitIcon} style={{ marginTop: 10 }} onPress={() => setSplitting(true)} />
+        )}
         <Button
           title="Delete transaction"
           icon={Trash2}
           variant="danger"
           style={{ marginTop: 10 }}
           onPress={async () => {
-            if (await confirm("Delete this transaction?", "This can't be undone.")) {
+            if (await confirm(isSplit ? "Delete the whole transaction with all its parts?" : "Delete this transaction?", "This can't be undone.")) {
               del.mutate(s.id, {
                 onSuccess: () => {
                   toast("Deleted");
@@ -338,10 +339,19 @@ export default function TransactionScreen() {
         value={s.category_id}
         onPick={(p) => {
           if (p === null) save({ clear_category: true }, "Category removed");
-          else if (p.id) saveCategory({ category_id: p.id }, "Category saved; future payments will follow");
+          else if (p.id) saveCategory({ category_id: p.id }, isSplit ? "Category saved" : "Category saved; future payments will follow");
           else saveCategory({ category_name: p.name }, "Category created");
         }}
       />
+      {splitting && (
+        <SplitEditor
+          group={group}
+          onClose={(g) => {
+            setSplitting(false);
+            if (g && !g.splits.some((x) => x.id === s.id)) router.replace(`/tx/${g.splits[0]!.id}`);
+          }}
+        />
+      )}
       <EditDetails s={s} open={editing} onClose={() => setEditing(false)} />
     </>
   );
@@ -373,9 +383,12 @@ function EditDetails({ s, open, onClose }: { s: Split; open: boolean; onClose: (
     <Sheet open={open} onClose={onClose} title="Edit transaction">
       <SheetBody>
         <View style={{ flexDirection: "row", gap: 12 }}>
-          <Field label="Amount" style={{ flex: 1 }}>
-            <Input value={f.amount} onChangeText={(amount) => setF({ ...f, amount })} keyboardType="decimal-pad" />
-          </Field>
+          {/* A part's amount changes with the split, so the parts always add up. */}
+          {s.group_parts === 1 && (
+            <Field label="Amount" style={{ flex: 1 }}>
+              <Input value={f.amount} onChangeText={(amount) => setF({ ...f, amount })} keyboardType="decimal-pad" />
+            </Field>
+          )}
           <Field label="Date" style={{ flex: 1.3 }}>
             <DateField value={f.date} onChange={(d) => d && setF({ ...f, date: d })} />
           </Field>

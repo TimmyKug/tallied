@@ -73,6 +73,13 @@ def _split_brief(s: dict[str, Any]) -> dict[str, Any]:
         "description": s["description"][:160],
         "category": (s.get("category") or {}).get("name"),
         "tags": [t["name"] for t in s.get("tags", [])],
+        **(
+            {"part_of": {"transaction": s["group_id"], "total": s["group_total"]}}
+            if s.get("group_parts", 1) > 1
+            else {}
+        ),
+        **({"refund_of": s["refund_of"]["id"]} if s.get("refund_of") else {}),
+        **({"refunded": s["refunded"]} if s.get("refunds") else {}),
         **({"pending": True} if s.get("pending") else {}),
         **({"notes": s["notes"][:200]} if s.get("notes") else {}),
     }

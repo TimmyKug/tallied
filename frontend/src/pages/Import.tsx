@@ -16,6 +16,7 @@ type Detect = {
   format: "csv" | "camt" | "mt940" | "finanzguru";
   accounts?: FgAccount[];
   split_parts_skipped?: number;
+  split_bookings?: number;
   filename: string;
   count: number;
   errors: string[];
@@ -31,7 +32,7 @@ type Detect = {
   profile_id?: number;
 };
 type BalanceCheck = { account_id: number; account: string; date?: string; finanzguru?: string; tallied?: string; matches?: boolean; opening_set?: { from: string; to: string } };
-type Result = { batch_id: number; total: number; created: number; duplicates: number; transfers_matched: number; pending_replaced: number; annotated?: number; errors: string[]; balances?: BalanceCheck[]; transfers_unpaired?: number };
+type Result = { batch_id: number; total: number; created: number; duplicates: number; transfers_matched: number; pending_replaced: number; annotated?: number; split?: number; errors: string[]; balances?: BalanceCheck[]; transfers_unpaired?: number };
 type Batch = { id: number; importer: string; filename: string | null; started_at: string; status: string; stats: Partial<Result> };
 
 const MAPPABLE: [string, string][] = [
@@ -154,6 +155,7 @@ export default function Import() {
           <p className="mt-2 text-sm text-muted">
             {result.duplicates > 0 && <>{result.duplicates} already known · </>}
             {(result.annotated ?? 0) > 0 && <>{result.annotated} known ones got tags or a note · </>}
+            {(result.split ?? 0) > 0 && <>{result.split} split into parts · </>}
             {result.transfers_matched > 0 && <>{result.transfers_matched} matched as transfers · </>}
             {result.pending_replaced > 0 && <>{result.pending_replaced} pending bookings settled · </>}
             categorised automatically where possible.
@@ -322,8 +324,11 @@ export default function Import() {
                       </Select>
                     </Field>
                   ))}
+                  {detect.split_bookings ? (
+                    <p className="text-xs text-faint">{detect.split_bookings} split in Finanzguru: imported as one transaction with the same parts.</p>
+                  ) : null}
                   {detect.split_parts_skipped ? (
-                    <p className="text-xs text-faint">{detect.split_parts_skipped} split parts are left out: their original booking is imported instead.</p>
+                    <p className="text-xs text-faint">{detect.split_parts_skipped} split parts don't add up to their booking and are left out; the booking itself is imported.</p>
                   ) : null}
                 </div>
               ) : (

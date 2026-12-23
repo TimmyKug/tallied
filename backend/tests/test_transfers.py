@@ -111,7 +111,8 @@ def test_paypal_debits_are_noticed_and_the_rule_makes_them_transfers(client, db)
     assert _types(db, giro)[-1][2] == "transfer"
 
 
-def test_debit_after_the_first_sync_for_a_purchase_it_knew(client, db):
+@pytest.mark.parametrize("split", [False, True])
+def test_debit_after_the_first_sync_for_a_purchase_it_knew(client, db, split):
     paypal = _paypal(db, [(1, "-20.00", "Shop A")])
     # The first sync was a while ago; the bank collects the money only now.
     from tallied.db.models import ImportBatch
@@ -119,6 +120,11 @@ def test_debit_after_the_first_sync_for_a_purchase_it_knew(client, db):
     batch = db.scalar(select(ImportBatch))
     batch.started_at -= timedelta(days=1)
     db.commit()
+    if split:
+        tx = db.scalar(select(Transaction).where(Transaction.source_id == paypal.id))
+        parts = [{"id": tx.id, "amount": "15.00"}, {"amount": "5.00"}]
+        r = client.put(f"/api/transactions/{tx.id}/split", json={"parts": parts})
+        assert r.status_code == 200, r.text
     rule = {
         "name": "PayPal",
         "triggers": [{"field": "payee", "op": "contains", "value": "paypal"}],
@@ -233,3 +239,22 @@ def test_a_rules_only_token_cannot_change_accounts(client, token_client, db):
     assert token.put(f"/api/rules/{rid}", json=rule).status_code == 403
     assert token.post(f"/api/rules/{rid}/apply", json={"dry_run": False}).status_code == 403
     assert token.post(f"/api/rules/{rid}/apply", json={"dry_run": True}).status_code == 200
+
+
+def test_an_expense_with_a_refund_linked_to_it_stays(client, db):
+    giro = _import(
+        db,
+        "Giro",
+        [(9, "-20.00", PP), (8, "-15.00", PP), (7, "-30.00", PP), (6, "-10.00", PP)],
+    )
+    _import(db, "Giro", [(2, "5.00", "Friend")])
+    _paypal(db, [(10, "-20.00", "Shop A"), (10, "-30.00", "Shop B")])
+    ids = {t.amount: t.id for t in db.scalars(select(Transaction).where(ledger.touching(giro.id)))}
+    r = client.patch(f"/api/transactions/{ids[5]}", json={"refund_of_id": ids[10]})
+    assert r.status_code == 200, r.text
+    s, changed = _add_suggested(client)
+    assert s["count"] == len(changed) == 3
+    assert _types(db, giro)[-2:] == [
+        (_day(6), 10, "withdrawal"),
+        (_day(2), 5, "deposit"),
+    ]

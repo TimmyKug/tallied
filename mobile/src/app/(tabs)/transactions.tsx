@@ -31,7 +31,7 @@ const HELP: [string, string][] = [
   ["amount>50  amount<=10", "Compare amounts"],
   ["after:2026-01-01  before:2026-02-01", "Date range (also date:2026-03)"],
   ["type:withdrawal|deposit|transfer", "Kind of transaction"],
-  ["is:uncategorized  is:pending  is:reviewed  is:split", "Flags"],
+  ["is:uncategorized  is:pending  is:reviewed  is:split  is:refund  is:refunded", "Flags"],
   ["has:notes  has:tags", "Has notes or tags"],
   ["-payee:paypal", "Prefix any filter with - to exclude"],
 ];
@@ -78,7 +78,7 @@ export default function Transactions() {
     <View>
       <PageTitle
         title="Transactions"
-        subtitle={totals ? `${count(totals.total)} transactions` : " "}
+        subtitle={totals ? `${count(totals.transactions)} transactions` : " "}
         actions={
           <>
             <IconButton icon={Download} label={exporting ? "Exporting…" : "Export as CSV"} onPress={exportCsv} />
