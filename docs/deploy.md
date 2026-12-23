@@ -56,7 +56,8 @@ more people with `sudo tallied-admin create-user other@example.org`.
 | `database.createLocally` | `true` | otherwise set `database.url` (+ `database.passwordFile`) |
 | `environment` | `{}` | any other `TALLIED_*` variable |
 | `notifications.<name>` | `{}` | ntfy/webhook channels for an existing account, tokens from files |
-| `mcp.enable`, `mcp.user`, `mcp.scopes` | off | MCP server with an auto-managed token ([`mcp.md`](mcp.md)) |
+| `mcp.publicUrl` | `null` | lets people connect assistants by address, with a login ([`mcp.md`](mcp.md)) |
+| `mcp.enable`, `mcp.user`, `mcp.scopes` | off | separate MCP server with one auto-managed token and no login ([`mcp.md`](mcp.md)) |
 
 Declarative example (pushes to a private ntfy; create the account first, see below):
 
@@ -130,6 +131,7 @@ All settings are environment variables. Secrets also accept a `*_FILE` variant h
 |---|---|---|
 | `TALLIED_DATABASE_URL` | `postgresql+psycopg://tallied@localhost/tallied` | SQLAlchemy URL |
 | `TALLIED_BASE_URL` | `http://localhost:8000` | public URL |
+| `TALLIED_MCP_PUBLIC_URL` | (empty: off) | address where assistants connect with a login ([`mcp.md`](mcp.md)) |
 | `TALLIED_FRONTEND_DIR` | (empty: API only) | built frontend to serve at `/` |
 | `TALLIED_COOKIE_SECURE` | `true` | HTTPS-only session cookies |
 | `TALLIED_SESSION_DAYS` | `30` | how long a login lasts |

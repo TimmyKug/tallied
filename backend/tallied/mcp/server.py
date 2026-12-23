@@ -13,10 +13,14 @@ Run: ``tallied mcp --url http://127.0.0.1:8000 --token-file /run/secrets/tallied
 from __future__ import annotations
 
 import argparse
+import functools
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import anyio
+import anyio.to_thread
 import httpx
 
 try:  # mcp >= 2
@@ -34,7 +38,7 @@ only where stated. Use search_transactions with Tallied's query language, e.g.
 `is:pending`, `type:transfer`. Prefer summaries (overview, spending_by_category, cash_flow)
 for questions about totals. When categorising, use existing category names from
 list_categories ("Parent / Child"). Changes you make are recorded in the audit log under your
-token's name and never override edits the user made by hand."""
+name and never override edits the user made by hand."""
 
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITE = ToolAnnotations(
@@ -85,17 +89,61 @@ def _split_brief(s: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+class _Threads:
+    """Own thread limit: in the web app, tool calls wait for API handlers, which need threads
+    from the shared pool themselves; sharing it could leave both waiting for each other."""
+
+    def __init__(self) -> None:
+        self.limiter: anyio.CapacityLimiter | None = None
+
+    async def run(self, call: Callable[[], Any]) -> Any:
+        if self.limiter is None:  # needs a running event loop
+            self.limiter = anyio.CapacityLimiter(10)
+        return await anyio.to_thread.run_sync(call, limiter=self.limiter)
+
+
+def http_app(server: Any) -> Any:
+    """The server as an ASGI app at /mcp: no sessions, plain JSON answers. It checks neither
+    login nor Host header; the caller does (tallied/mcp/remote.py)."""
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    security = TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    try:
+        return server.streamable_http_app(
+            stateless_http=True, json_response=True, transport_security=security
+        )
+    except TypeError:  # mcp 1.x (FastMCP): these live in settings
+        server.settings.stateless_http = True
+        server.settings.json_response = True
+        server.settings.transport_security = security
+        return server.streamable_http_app()
+
+
 def build(api: Api) -> Any:
     server = _Server(name="tallied", instructions=INSTRUCTIONS)
+    threads = _Threads()
+
+    def tool(annotations: ToolAnnotations) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        """Register a tool that runs in a worker thread, as it waits for the API."""
+
+        def register(fn: Callable[..., Any]) -> Callable[..., Any]:
+            @functools.wraps(fn)
+            async def run(**kwargs: Any) -> Any:
+                return await threads.run(functools.partial(fn, **kwargs))
+
+            server.tool(annotations=annotations)(run)
+            return fn
+
+        return register
 
     # --- reading ------------------------------------------------------------------------------
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def overview() -> dict[str, Any]:
         """Dashboard: balances, net worth, this month's income/spending, budgets, upcoming."""
         return api("GET", "/api/insights/dashboard")
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def list_accounts() -> list[dict[str, Any]]:
         """The user's own accounts with current balances."""
         accts = api("GET", "/api/accounts", params={"type": ["asset", "liability", "cash"]})
@@ -104,7 +152,7 @@ def build(api: Api) -> Any:
             for a in accts
         ]
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def search_transactions(query: str = "", limit: int = 50, offset: int = 0) -> dict[str, Any]:
         """Search transactions with Tallied's query language (see server instructions).
 
@@ -121,12 +169,12 @@ def build(api: Api) -> Any:
             "transactions": [_split_brief(s) for s in page["items"]],
         }
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def get_transaction(transaction_id: int) -> dict[str, Any]:
         """Full details of one transaction (all splits, references, provenance)."""
         return api("GET", f"/api/transactions/{transaction_id}")
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def list_categories() -> list[str]:
         """All category names, as "Parent / Child"."""
         cats = api("GET", "/api/categories")
@@ -138,7 +186,7 @@ def build(api: Api) -> Any:
             for c in cats
         )
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def spending_by_category(start: str | None = None, end: str | None = None) -> Any:
         """Spending per category between two ISO dates (default: this month)."""
         return api(
@@ -147,7 +195,7 @@ def build(api: Api) -> Any:
             params={k: v for k, v in {"start": start, "end": end}.items() if v},
         )
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def cash_flow(months: int = 12) -> Any:
         """Income and spending per month for the last `months` months."""
         from datetime import date
@@ -158,7 +206,7 @@ def build(api: Api) -> Any:
             "GET", "/api/insights/cash-flow", params={"start": date(y, m + 1, 1).isoformat()}
         )
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def top_payees(start: str | None = None, end: str | None = None, limit: int = 15) -> Any:
         """Where the money goes: the biggest payees in a period."""
         return api(
@@ -169,27 +217,27 @@ def build(api: Api) -> Any:
             },
         )
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def forecast(days: int = 60) -> Any:
         """Projected balance for the next `days` days, from subscriptions and habits."""
         return api("GET", "/api/insights/forecast", params={"days": max(7, min(days, 365))})
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def budgets() -> Any:
         """Budgets with how much is spent and left in the current period."""
         return api("GET", "/api/budgets")
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def subscriptions(status: str | None = None) -> Any:
         """Recurring payments (detected, active, cancelled, dismissed) with monthly cost."""
         return api("GET", "/api/subscriptions", params={"status": status} if status else None)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def savings_goals() -> Any:
         """Savings goals: target, saved so far, target date and the monthly amount needed."""
         return api("GET", "/api/piggy-banks")
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def holdings(account_id: int | None = None) -> Any:
         """Securities in the depot(s): latest snapshot (ISIN, quantity, market value) and
         the depot's value over time. Without account_id: every depot that has holdings."""
@@ -201,14 +249,14 @@ def build(api: Api) -> Any:
                 out.append({"name": a["name"], **api("GET", f"/api/accounts/{a['id']}/holdings")})
         return out
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     def notifications(unread_only: bool = True) -> Any:
         """Recent events: budget warnings, new subscriptions, price changes, bank issues."""
         return api("GET", "/api/events", params={"unread": unread_only})
 
     # --- tidying up (needs write scopes) ------------------------------------------------------
 
-    @server.tool(annotations=WRITE)
+    @tool(annotations=WRITE)
     def categorize(transaction_ids: list[int], category: str) -> dict[str, Any]:
         """Set the category ("Parent / Child", created if new) of one or more transactions.
 
@@ -222,7 +270,7 @@ def build(api: Api) -> Any:
                 skipped.append({"id": tid, "reason": str(e)})
         return {"updated": done, "skipped": skipped}
 
-    @server.tool(annotations=WRITE)
+    @tool(annotations=WRITE)
     def tag(
         transaction_ids: list[int], add: list[str] | None = None, remove: list[str] | None = None
     ) -> dict[str, Any]:
@@ -238,7 +286,7 @@ def build(api: Api) -> Any:
             updated.append(tid)
         return {"updated": updated}
 
-    @server.tool(annotations=WRITE)
+    @tool(annotations=WRITE)
     def add_note(transaction_id: int, note: str) -> dict[str, Any]:
         """Append a note to a transaction."""
         g = api("GET", f"/api/transactions/{transaction_id}")
@@ -247,14 +295,15 @@ def build(api: Api) -> Any:
         api("PATCH", f"/api/transactions/{transaction_id}", json={"notes": notes})
         return {"ok": True}
 
-    @server.tool(annotations=WRITE)
+    @tool(annotations=WRITE)
     def create_rule(
         name: str,
         triggers: list[dict[str, Any]],
         actions: list[dict[str, Any]],
         apply_to_existing: bool = False,
     ) -> dict[str, Any]:
-        """Create an automation rule.
+        """Create an automation rule. First call preview_new_rule and show the user what the
+        rule would change.
 
         triggers: [{"field": "payee"|"description"|"amount"|"counterparty_iban"|"creditor_id"|
         "any_text"|..., "op": "contains"|"equals"|"starts"|"regex"|"gt"|"lt"|..., "value": ...}]
@@ -270,12 +319,25 @@ def build(api: Api) -> Any:
             result["changed_transactions"] = len(changes)
         return result
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
+    def preview_new_rule(
+        triggers: list[dict[str, Any]], actions: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """What a rule would change in existing transactions, before creating it. Saves nothing.
+
+        Takes the same triggers and actions as create_rule. Returns how many transactions would
+        change and the newest 50 of them, each with its current category and the changes.
+        Fields the user edited by hand are left alone and not counted."""
+        rule = {"name": "Preview", "triggers": triggers, "actions": actions}
+        changes = api("POST", "/api/rules/preview", json={"rule": rule})
+        return {"would_change": len(changes), "newest": changes[:50]}
+
+    @tool(annotations=READ)
     def preview_rule(rule_id: int) -> Any:
         """What an existing rule would change if applied to all transactions now."""
         return api("POST", f"/api/rules/{rule_id}/apply", json={"dry_run": True})
 
-    @server.tool(annotations=WRITE)
+    @tool(annotations=WRITE)
     def set_subscription_status(subscription_id: int, status: str) -> Any:
         """Confirm ("active"), dismiss ("dismissed") or mark cancelled a subscription."""
         return api("PATCH", f"/api/subscriptions/{subscription_id}", json={"status": status})

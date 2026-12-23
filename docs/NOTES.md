@@ -78,6 +78,17 @@ UI that is pleasant to use. Records *and* budgeting.
 - **Assistant API**: an AI assistant may read everything and write categories, tags,
   notes, payee names, rules and contracts. It may not delete transactions or change
   amounts/dates. The user's own edits always win over automatic ones.
+- **AI only through MCP** (2026-12-23, Timmy): no built-in AI features with the user's own
+  model key ("bring your own key") for now. With MCP the user picks the assistant and
+  model, and Tallied itself never sends financial data to a model provider and needs no
+  chat UI, prompts or provider support. Considered and left out: a model as the last
+  categorisation step, and plain-language search.
+- **Login for the MCP server** (2026-12-23, Timmy): OAuth, so cloud-hosted assistants can be
+  added by address and each user approves their own. Served by the web app, off unless
+  `TALLIED_MCP_PUBLIC_URL` is set; that address may differ from the app's, which can then stay
+  private. Only client ID metadata documents, no dynamic registration (deprecated, and an
+  open write endpoint). Small own routes, as the MCP SDK has no server side for these
+  documents. Design: [`mcp-login.md`](mcp-login.md).
 - **Full history**: FinTS gives what the bank still holds (often up to 2 years); older
   data comes from statement PDFs/CSV exports, including exports from other apps
   (categories carried over).
@@ -144,10 +155,17 @@ UI that is pleasant to use. Records *and* budgeting.
   keeps the platform's switch, alert, navigation bar, back gesture and row chevrons, and
   drops Material's Roboto-tuned letter spacing. Icons stay Lucide (shared names with the
   web app's category icons).
+- **No approval inbox in Tallied** (2026-12-23): assistants already ask before they use a
+  tool, so a "proposal mode" here would mean approving twice. Tallied limits what an assistant
+  may do (scopes, only `read` ticked at first) and shows what a rule would change before it is
+  saved (`POST /api/rules/preview`, MCP tool `preview_new_rule`), so the assistant's own
+  question can say so.
 
 ## Open
 
 - Details are decided per milestone; see [`PLAN.md`](PLAN.md) §16 for the order.
+- The MCP login still has to be tried with Claude on the web, a phone and Claude Code
+  ([`mcp-login.md`](mcp-login.md), step 4).
 
 ## Status
 
@@ -225,4 +243,7 @@ UI that is pleasant to use. Records *and* budgeting.
   them. Such rules need `write:transactions`, so an assistant's rules token can't make them.
   Split bookings and expenses with a linked refund stay as the user arranged them.
   App 0.2.8 has the action and the suggestion too.
+- 2026-12-23: login for the MCP server (OAuth), connected assistants in the web app and the
+  mobile app (0.2.10); a new password now signs out other browsers and disconnects
+  assistants. Tested with the MCP SDK's own client (2.x) and the tools on SDK 1.26 (nixpkgs).
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

@@ -242,11 +242,9 @@ def apply_actions(db: Session, rule: Rule, tx: Transaction, *, dry_run: bool = F
             if str(value).isdigit():
                 cat_id = int(str(value))
             else:
-                cat_id = (
-                    ledger.get_or_create_category(db, tx.user_id, str(value)).id
-                    if not dry_run
-                    else None
-                )
+                lookup = ledger.find_category if dry_run else ledger.get_or_create_category
+                cat = lookup(db, tx.user_id, str(value))
+                cat_id = cat.id if cat else None  # None: a preview, and it doesn't exist yet
             if dry_run:
                 if cat_id is None or tx.category_id != cat_id:
                     out.changes["category"] = str(value)

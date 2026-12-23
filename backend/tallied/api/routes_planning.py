@@ -22,6 +22,7 @@ from tallied.api.schemas import (
     RuleChange,
     RuleIn,
     RuleOut,
+    RulePreview,
     RuleSuggestion,
     SubscriptionIn,
     SubscriptionOut,
@@ -387,22 +388,11 @@ def delete_rule(
     db.commit()
 
 
-@router.post("/rules/{rule_id}/apply", response_model=list[RuleChange])
-def apply_rule(
-    rule_id: int,
-    body: RuleApply,
-    caller: Caller = Depends(require("write:rules")),
-    db: Session = Depends(get_db),
-):
-    """Run one rule over existing transactions (filtered by a search query).
-
-    With dry_run (default) nothing changes; the response previews what would.
-    """
-    r = _owned(db, Rule, rule_id, caller)
-    if not body.dry_run:
-        _may_change_accounts(r.actions, caller)
+def _run_rule(
+    db: Session, r: Rule, query: str, caller: Caller, *, dry_run: bool
+) -> list[RuleChange]:
     try:
-        cond = build_filter(body.query, caller.user.id)
+        cond = build_filter(query, caller.user.id)
     except SearchError as e:
         raise HTTPException(422, str(e)) from e
     txs = db.scalars(
@@ -425,7 +415,8 @@ def apply_rule(
             continue  # merged into another booking a moment ago
         if not rules_engine.rule_matches(r, tx):
             continue
-        outcome = rules_engine.apply_actions(db, r, tx, dry_run=body.dry_run)
+        category = tx.category.name if tx.category else None
+        outcome = rules_engine.apply_actions(db, r, tx, dry_run=dry_run)
         if outcome.changes:
             out.append(
                 RuleChange(
@@ -433,9 +424,42 @@ def apply_rule(
                     description=tx.description,
                     date=tx.date,
                     amount=tx.amount,
+                    category=category,
                     changes=outcome.changes,
                 )
             )
+    return out
+
+
+@router.post("/rules/preview", response_model=list[RuleChange])
+def preview_rule(
+    body: RulePreview,
+    caller: Caller = Depends(require("write:rules")),
+    db: Session = Depends(get_db),
+):
+    """What a rule would change in existing transactions, without saving the rule."""
+    _validate_rule(db, body.rule, caller)
+    r = Rule(user_id=caller.user.id, **body.rule.model_dump())  # never added to the session
+    out = _run_rule(db, r, body.query, caller, dry_run=True)
+    db.rollback()
+    return out
+
+
+@router.post("/rules/{rule_id}/apply", response_model=list[RuleChange])
+def apply_rule(
+    rule_id: int,
+    body: RuleApply,
+    caller: Caller = Depends(require("write:rules")),
+    db: Session = Depends(get_db),
+):
+    """Run one rule over existing transactions (filtered by a search query).
+
+    With dry_run (default) nothing changes; the response previews what would.
+    """
+    r = _owned(db, Rule, rule_id, caller)
+    if not body.dry_run:
+        _may_change_accounts(r.actions, caller)
+    out = _run_rule(db, r, body.query, caller, dry_run=body.dry_run)
     if not body.dry_run:
         r.hits = (r.hits or 0) + len(out)
         audit.record(

@@ -19,6 +19,7 @@ from tallied.db.models import Session as UserSession
 from tallied.db.models import User
 from tallied.domain.defaults import seed_user
 from tallied.domain.wipe import delete_user
+from tallied.oauth.grants import end_all
 from tallied.security import hash_password
 
 router = APIRouter(prefix="/api/users", tags=["users"])
@@ -151,6 +152,7 @@ def update_user(
         if u.id != caller.user.id:  # sign them out everywhere
             for s in db.scalars(select(UserSession).where(UserSession.user_id == u.id)):
                 db.delete(s)
+        end_all(db, u.id)
     audit.record(
         db,
         user_id=caller.user.id,

@@ -24,7 +24,7 @@ flake:
       };
       services.tallied = {
         enable = true;
-        baseUrl = "http://machine:8000";
+        baseUrl = "https://money.example.org";
         cookieSecure = false;
         secretKeyFile = "/etc/tallied-key";
         notifications."my phone" = {
@@ -38,6 +38,7 @@ flake:
           ];
         };
         mcp = {
+          publicUrl = "https://mcp.example.org";
           enable = true;
           user = "owner";
           scopes = [
@@ -99,6 +100,16 @@ flake:
     )
     assert status == "403", f"assistant token could create an account (HTTP {status})"
     machine.succeed("stat -c %a /var/lib/tallied/mcp/token | grep -qx 600")
+
+    # The login for assistants: announced on its own address, which serves nothing else.
+    public = "-H 'Host: mcp.example.org' localhost:8000"
+    machine.succeed(
+        f"curl -sf {public}/.well-known/oauth-authorization-server | jq -e "
+        "'.issuer == \"https://mcp.example.org\" and "
+        ".authorization_endpoint == \"https://money.example.org/oauth/authorize\"'"
+    )
+    machine.succeed(f"curl -s -o /dev/null -w '%{{http_code}}' -X POST {public}/mcp | grep -qx 401")
+    machine.succeed(f"curl -s -o /dev/null -w '%{{http_code}}' {public}/ | grep -qx 404")
 
     # The admin wrapper runs CLI commands as the service user with the service environment.
     machine.succeed("tallied-admin create-token owner --name cli --scopes read")
