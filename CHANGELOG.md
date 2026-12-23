@@ -59,6 +59,14 @@ First version.
   Re-imports and overlaps with the bank sync never
   create duplicates; every import can be undone. The import list shows every import that is
   still active (a multi-account file is one entry with one Undo), plus "Undo all".
+- Firefly III exports (the transactions CSV) are imported account by account, with
+  categories, tags, notes, splits, transfers, loans and opening balances. Where a bank
+  connection already covers an account, only older transactions are imported and the
+  balance stays the bank's. Transfers between currencies stay two bookings. Budgets, rules
+  and recurring transactions are not imported.
+- The import page says what a file was recognised as (Finanzguru, Firefly III, Sparkasse,
+  Volksbank, DKB, ING, comdirect, N26, a saved mapping) and is ready to import; "Map columns
+  yourself" overrides it. Files it doesn't recognise start with the column mapping.
 - "Start over" (Settings → Profile) deletes all your finance data (accounts, transactions,
   imports, budgets, subscriptions, rules, tags, bank connections; categories back to the
   defaults) after you type your username; login, tokens and notification settings stay.

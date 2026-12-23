@@ -390,6 +390,8 @@ def import_entries(
                     stats.transfers_matched += 1
                     _annotate(db, user_id, mirror.id, e)
                     continue
+                if e.transfer_covered:
+                    other, e.transfer_blocked = None, True
             if not e.pending:
                 twin = _find_cross_source_duplicate(db, account, e, source, taken)
                 if twin is not None:

@@ -2,9 +2,13 @@ export type Preview = { date: string; amount: string; currency: string; counterp
 export type CsvConfig = { delimiter: string; encoding: string; skip_rows: number; decimal: string; date_format: string; columns: Record<string, number>; description_columns: number[]; invert_amount: boolean };
 export type FgAccount = { key: string; name: string; iban_last4: string | null; count: number; first_date: string; last_date: string; account_id: number | null };
 export type Detect = {
-  format: "csv" | "camt" | "mt940" | "finanzguru";
+  format: "csv" | "camt" | "mt940" | "finanzguru" | "firefly";
+  /** The app or bank it was recognised as; null means the user has to check the columns. */
+  source: string | null;
   accounts?: FgAccount[];
   split_parts_skipped?: number;
+  /** Firefly III: own account ID → first day its bank sync covers. */
+  synced_from?: Record<string, string>;
   split_bookings?: number;
   filename: string;
   count: number;
@@ -32,6 +36,7 @@ export type ImportResult = {
   errors: string[];
   balances?: BalanceCheck[];
   transfers_unpaired?: number;
+  already_synced?: number;
 };
 export type Batch = { id: number; importer: string; filename: string | null; started_at: string; status: string; stats: Partial<ImportResult> };
 
@@ -53,11 +58,11 @@ export const MAPPABLE: [string, string][] = [
   ["own_iban", "Your account's IBAN"],
 ];
 export const DATE_FORMATS = ["%d.%m.%Y", "%d.%m.%y", "%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y", "%Y-%m-%d %H:%M:%S"];
-export const FORMAT_LABEL = { csv: "CSV", camt: "camt (ISO 20022)", mt940: "MT940", finanzguru: "Finanzguru export" } as const;
+export const FORMAT_LABEL = { csv: "CSV", camt: "camt (ISO 20022)", mt940: "MT940", finanzguru: "Finanzguru export", firefly: "Firefly III export" } as const;
 
 export type BatchGroup = { key: number; filename: string; importer: string; started_at: string; ids: number[]; active: number[]; created: number; duplicates: number };
 
-/** One file import can create several batches (Finanzguru: one per account), so batches of the
+/** One file import can create several batches (Finanzguru, Firefly III: one per account), so batches of the
  * same file started within two minutes of each other are shown and undone together. */
 export function groupBatches(batches: Batch[]): BatchGroup[] {
   const groups: BatchGroup[] = [];

@@ -196,4 +196,14 @@ UI that is pleasant to use. Records *and* budgeting.
   unlocking returns to the same screen. A cold start still locks before anything is mounted.
 - 2026-12-23: splitting transactions and refunds in the web app and the mobile app, splits
   imported from Finanzguru. App 0.2.7. 212 backend tests.
-- Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.
+- 2026-12-23: Firefly III import (`importers/firefly.py`), format taken from Firefly's
+  `ExportDataGenerator`: formula-escaped amounts (`'-1.00`), direction from the account
+  types, not the sign. Decisions: rows on or after an account's first bank-synced booking
+  are left out (dates and texts differ too much to always recognise the same booking) and
+  the opening balance absorbs the older ones; a transfer is never booked into an account
+  that is synced or skipped; the account mapping is remembered in the batch stats
+  (`source_account`), and undo restores the opening balance. Reconciliations are ordinary
+  bookings. Not tried with a real export yet.
+- 2026-12-23: `/imports/detect` returns `source` (what the file was recognised as, or null);
+  `format=csv` skips recognition for mapping by hand. Web and app show it.
+- Next: YNAB import, OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

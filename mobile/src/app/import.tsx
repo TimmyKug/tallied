@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as DocumentPicker from "expo-document-picker";
 import { router, Stack } from "expo-router";
-import { AlertTriangle, ArrowLeft, CheckCircle2, FileSpreadsheet, FileUp, Undo2, Upload } from "lucide-react-native";
+import { AlertTriangle, ArrowLeft, CheckCircle2, Columns3, FileSpreadsheet, FileUp, Sparkles, Undo2, Upload } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, View } from "react-native";
 import { NewAccount } from "@/components/NewAccount";
@@ -33,18 +33,24 @@ export default function Import() {
   const [config, setConfig] = useState<CsvConfig | null>(null);
   const [preview, setPreview] = useState<{ count: number; errors: string[]; preview: Preview[] } | null>(null);
   const [accountId, setAccountId] = useState<string | null>(null);
+  // The user chose to map the columns although the file was recognised.
+  const [manual, setManual] = useState(false);
   const [fgMap, setFgMap] = useState<Record<string, string>>({});
   const [profile, setProfile] = useState("");
   const [result, setResult] = useState<ImportResult | null>(null);
   const [newAccount, setNewAccount] = useState(false);
   const { data: accounts } = useAccounts();
   const own = (accounts ?? []).filter((a) => isOwn(a.type) && a.active);
+  const multi = detect?.format === "finanzguru" || detect?.format === "firefly";
+  // Servers before Firefly III support don't send `source`.
+  const source = detect ? (detect.source ?? (detect.format === "csv" ? null : FORMAT_LABEL[detect.format])) : null;
   const refresh = useLedgerRefresh();
 
   const detectM = useMutation({
-    mutationFn: (f: Picked) => api<Detect>("POST", "/imports/detect", { form: formFor(f) }),
-    onSuccess: (d) => {
+    mutationFn: ({ file, byHand }: { file: Picked; byHand?: boolean }) => api<Detect>("POST", "/imports/detect", { form: formFor(file, byHand ? { format: "csv" } : {}) }),
+    onSuccess: (d, { byHand }) => {
       setDetect(d);
+      setManual(!!byHand);
       setConfig(d.config ?? null);
       setPreview(null);
       if (d.account_id) setAccountId(String(d.account_id));
@@ -58,7 +64,7 @@ export default function Import() {
     if (r.canceled || !f) return;
     setFile(f);
     setResult(null);
-    detectM.mutate(f);
+    detectM.mutate({ file: f });
   };
 
   // Re-preview when the CSV mapping changes.
@@ -75,7 +81,7 @@ export default function Import() {
   const run = useMutation({
     mutationFn: () => {
       if (!file || !detect) throw new Error("No file");
-      if (detect.format === "finanzguru") return api<ImportResult>("POST", "/imports", { form: formFor(file, { format: detect.format, accounts: JSON.stringify(fgMap) }) });
+      if (multi) return api<ImportResult>("POST", "/imports", { form: formFor(file, { format: detect.format, accounts: JSON.stringify(fgMap) }) });
       const extra: Record<string, string> = { format: detect.format, account_id: accountId ?? String(own[0]?.id ?? "") };
       if (config) extra.config = JSON.stringify({ ...config, header_key: detect.header_key });
       if (profile.trim()) extra.save_profile = profile.trim();
@@ -94,17 +100,20 @@ export default function Import() {
     setResult(null);
     setPreview(null);
     setProfile("");
+    setManual(false);
   };
 
+  // A CSV already has its guessed mapping; a multi-account export is read again as plain CSV.
+  const mapByHand = () => (detect?.format === "csv" ? setManual(true) : file && detectM.mutate({ file, byHand: true }));
+
   const shown = preview ?? detect;
-  const fg = detect?.format === "finanzguru";
   const fgCount = (detect?.accounts ?? []).filter((a) => fgMap[a.key] !== "skip").reduce((n, a) => n + a.count, 0);
   const accountOptions = [...own.map((a) => ({ value: String(a.id), label: a.name })), { value: "new", label: "+ New account…" }];
 
   return (
     <>
       <Stack.Screen options={{ title: "" }} />
-      <Screen title="Import" subtitle="Statements from any bank or app: CSV, Excel, Finanzguru exports, camt.052/053 or MT940. Re-importing overlapping files is safe.">
+      <Screen title="Import" subtitle="Statements from any bank or app: CSV, Excel, Finanzguru and Firefly III exports, camt.052/053 or MT940. Re-importing overlapping files is safe.">
         {result ? (
           <Card style={{ padding: 24, alignItems: "center" }}>
             <CheckCircle2 size={44} color={c.accent} />
@@ -120,7 +129,12 @@ export default function Import() {
             </T>
             {result.transfers_unpaired ? (
               <T v="caption" tone="muted" style={{ marginTop: 6, textAlign: "center" }}>
-                {result.transfers_unpaired} transfer{result.transfers_unpaired === 1 ? "" : "s"} Finanzguru flagged had no other side in this file, so they count as income or spending.
+                {result.transfers_unpaired} transfer{result.transfers_unpaired === 1 ? "" : "s"} from {source} could not be linked to the other account, so they count as income or spending.
+              </T>
+            ) : null}
+            {result.already_synced ? (
+              <T v="caption" tone="muted" style={{ marginTop: 6, textAlign: "center" }}>
+                {result.already_synced} left out: your bank sync already covers those days.
               </T>
             ) : null}
             {result.errors.length > 0 && <ErrorNote error={`${result.errors.length} rows skipped: ${result.errors.slice(0, 3).join("; ")}`} />}
@@ -195,14 +209,28 @@ export default function Import() {
               <Button title="Other" size="sm" variant="ghost" icon={ArrowLeft} onPress={reset} />
             </Card>
 
+            <Card style={{ padding: 14, gap: 10 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                {source && !manual ? <Sparkles size={20} color={c.accent} /> : <Columns3 size={20} color={c.muted} />}
+                <T v="small" style={{ flex: 1 }}>
+                  {source && !manual ? `Automatically recognised as ${source}.` : manual ? "Map the columns below." : "Not recognised. Check the columns below, then import."}
+                </T>
+              </View>
+              {source && !manual && (detect.format === "csv" || multi) ? (
+                <Button title="Not right? Map columns yourself" size="sm" variant="ghost" icon={Columns3} loading={detectM.isPending} onPress={mapByHand} />
+              ) : null}
+              {manual ? <Button title="Recognise automatically" size="sm" variant="ghost" loading={detectM.isPending} onPress={() => file && detectM.mutate({ file })} /> : null}
+              <ErrorNote error={detectM.error} />
+            </Card>
+
             <Card style={{ padding: 16 }}>
-              {fg ? (
+              {multi ? (
                 <>
                   <T v="small" tone="muted" style={{ marginBottom: 12 }}>
-                    This file has {detect.accounts?.length} account{detect.accounts?.length === 1 ? "" : "s"}. Choose where each one goes; Finanzguru's categories, tags and notes come along.
+                    This file has {detect.accounts?.length} account{detect.accounts?.length === 1 ? "" : "s"}. Choose where each one goes; categories, tags and notes from {source} come along.
                   </T>
                   {detect.accounts?.map((a) => (
-                    <Field key={a.key} label={a.name} hint={`${a.count} transactions · ${date(a.first_date)} – ${date(a.last_date)}${a.iban_last4 ? ` · IBAN ending ${a.iban_last4}` : ""}`}>
+                    <Field key={a.key} label={a.name} hint={`${a.count} transactions · ${date(a.first_date)} – ${date(a.last_date)}${a.iban_last4 ? ` · IBAN ending ${a.iban_last4}` : ""}${detect.synced_from?.[fgMap[a.key]] ? ` · Your bank sync covers this account from ${date(detect.synced_from[fgMap[a.key]])}; only older transactions are imported.` : ""}`}>
                       <Select
                         value={fgMap[a.key] ?? "new"}
                         options={[{ value: "new", label: `+ New account “${a.name}”` }, ...own.map((o) => ({ value: String(o.id), label: o.name })), { value: "skip", label: "Don't import" }]}
@@ -213,7 +241,7 @@ export default function Import() {
                   ))}
                   {detect.split_bookings ? (
                     <T v="caption" tone="faint">
-                      {detect.split_bookings} split in Finanzguru: imported as one transaction with the same parts.
+                      {detect.split_bookings} split in {source}: imported as one transaction with the same parts.
                     </T>
                   ) : null}
                   {detect.split_parts_skipped ? (
@@ -227,17 +255,17 @@ export default function Import() {
                   <Select value={accountId} options={accountOptions} onChange={(v) => (v === "new" ? setNewAccount(true) : setAccountId(v))} placeholder="Choose…" title="Into account" />
                 </Field>
               )}
-              {detect.format === "csv" && (
+              {detect.format === "csv" && (manual || !source) && (
                 <Field label="Remember this mapping as" hint="Next time a file with these columns is detected automatically.">
                   <Input value={profile} onChangeText={setProfile} placeholder="e.g. My bank CSV" />
                 </Field>
               )}
               <ErrorNote error={run.error} />
               <Button
-                title={`Import ${fg ? fgCount : (shown?.count ?? 0)} transactions`}
+                title={`Import ${multi ? fgCount : (shown?.count ?? 0)} transactions`}
                 variant="primary"
                 size="lg"
-                disabled={fg ? !fgCount : !accountId || !shown?.count}
+                disabled={multi ? !fgCount : !accountId || !shown?.count}
                 loading={run.isPending}
                 onPress={() => run.mutate()}
               />
@@ -246,7 +274,7 @@ export default function Import() {
               </T>
             </Card>
 
-            {detect.format === "csv" && config && detect.header && (
+            {detect.format === "csv" && (manual || !source) && config && detect.header && (
               <Card>
                 <CardHeader title="Columns" subtitle="We guessed these. Fix anything that looks off; the preview updates live." />
                 <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>

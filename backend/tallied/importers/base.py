@@ -48,6 +48,9 @@ class Entry:
     # Not a transfer even though the counterparty IBAN is an own account: that account's
     # statement is in the same import and has no matching booking (Finanzguru exports).
     transfer_blocked: bool = False
+    # The other own account already has this transfer from its bank sync: link to it if it is
+    # known as one, but never book it there a second time (Firefly III exports).
+    transfer_covered: bool = False
     # Tags and a note the source already has (e.g. Finanzguru). Not part of the fingerprint:
     # re-importing the same file finds the booking and adds them to it.
     tags: list[str] = field(default_factory=list)
