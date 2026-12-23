@@ -458,6 +458,8 @@ def _take_over(keep: Transaction, drop: Transaction, *, split: bool) -> None:
     booking, so its own category and description stand."""
     prov = dict(keep.provenance or {})
     theirs = drop.provenance or {}
+    if "split" in theirs and "split" not in prov:
+        prov["split"] = theirs["split"]  # the user (un)did a split: imports keep it that way
     if not split:
         for f in ("category_id", "budget_id"):
             if _by_rank(drop, f) > _by_rank(keep, f):
@@ -526,6 +528,53 @@ def _net(g: TransactionGroup) -> dict[int, Decimal]:
     return dict(out)
 
 
+def _part_pairs(
+    keep: TransactionGroup, drop: TransactionGroup
+) -> list[tuple[Transaction, Transaction]]:
+    """Which part of `keep` takes over which part of `drop`."""
+    if len(drop.splits) == 1:
+        return [(keep.splits[0], drop.splits[0])]
+    left = list(keep.splits)
+    out = []
+    for theirs in drop.splits:
+        mine = next((t for t in left if t.amount == theirs.amount), None)
+        if mine is None:
+            break
+        left.remove(mine)
+        out.append((mine, theirs))
+    if left or len(out) != len(drop.splits):
+        raise LedgerError("both transactions are split differently; undo one split first")
+    return out
+
+
+def _refund_moves(
+    keep: TransactionGroup, pairs: list[tuple[Transaction, Transaction]]
+) -> list[tuple[Transaction, Transaction]]:
+    """(refund, expense) links that `keep` gets from the other copy. Refuses the merge if one
+    doesn't fit, as it would be lost."""
+    out: list[tuple[Transaction, Transaction]] = []
+    room = {t.id: Decimal(t.amount) - t.refunded for t in keep.splits}
+    for mine, theirs in pairs:
+        if theirs.refund_of is not None and mine.refund_of is None:
+            if mine.type != TransactionType.DEPOSIT or mine.amount != theirs.amount:
+                raise LedgerError("one of these is a refund, the other is split; unlink it first")
+            out.append((mine, theirs.refund_of))
+        for refund in theirs.refunds:
+            to = next(
+                (
+                    t
+                    for t in [mine, *keep.splits]
+                    if t.type == TransactionType.WITHDRAWAL and room[t.id] >= refund.amount
+                ),
+                None,
+            )
+            if to is None:
+                raise LedgerError("both have refunds that together exceed the amount")
+            room[to.id] -= Decimal(refund.amount)
+            out.append((refund, to))
+    return out
+
+
 def merge_groups(
     db: Session, user_id: int, one: int, two: int, *, actor: str = "duplicates"
 ) -> tuple[int, int]:
@@ -543,12 +592,18 @@ def merge_groups(
             "merge the accounts instead"
         )
     keep, drop = (a, b) if _richness(a) >= _richness(b) else (b, a)
-    if len(drop.splits) > 1:
-        raise LedgerError("both transactions are split; undo one split first")
+    if drop.splits[0].type == TransactionType.TRANSFER != keep.splits[0].type:
+        # The other account would lose its side of the transfer.
+        raise LedgerError("one is split, the other a transfer; undo the split first")
+    pairs = _part_pairs(keep, drop)
+    refunds = _refund_moves(keep, pairs)
     kept_id, dropped_id = keep.id, drop.id
     before = _snapshot(drop)
     target = keep.splits[0]
-    _take_over(target, drop.splits[0], split=len(keep.splits) > 1)
+    for mine, theirs in pairs:
+        _take_over(mine, theirs, split=len(keep.splits) > len(drop.splits))
+    for refund, expense in refunds:
+        refund.refund_of = expense
     for raw in db.scalars(
         select(RawRecord).where(RawRecord.transaction_id.in_([t.id for t in drop.splits]))
     ):
@@ -556,6 +611,8 @@ def merge_groups(
     if keep.title is None:
         keep.title = drop.title
     db.flush()
+    for t in drop.splits:
+        db.expire(t, ["refunds"])
     db.delete(drop)
     audit.record(
         db,
@@ -578,14 +635,19 @@ def merge_certain(
     listed: Listed | None = None,
     actor: str = "duplicates",
 ) -> set[int]:
-    """Merge the account's certain duplicates. Returns the IDs of the dropped groups."""
+    """Merge the account's certain duplicates. Returns the IDs of the dropped groups. Pairs
+    that can't be merged as they are (e.g. split differently) stay listed for the user."""
     dropped: set[int] = set()
     for _ in range(5):  # a booking known from three sources merges in two rounds
         sure = [p for p in find_pairs(db, user_id, account_id, listed) if p.sure]
-        if not sure:
-            break
+        before = len(dropped)
         for p in sure:
-            dropped.add(merge_groups(db, user_id, p.a.group_id, p.b.group_id, actor=actor)[1])
+            try:
+                dropped.add(merge_groups(db, user_id, p.a.group_id, p.b.group_id, actor=actor)[1])
+            except LedgerError:
+                continue
+        if len(dropped) == before:
+            break
     return dropped
 
 

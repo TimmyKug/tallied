@@ -1,15 +1,18 @@
-import { Check, Clock, Lock } from "lucide-react-native";
+import { Check, Clock, Lock, Split as SplitIcon } from "lucide-react-native";
 import { memo, useMemo } from "react";
 import { Pressable, View } from "react-native";
-import { counterparty, signedAmount } from "@/lib/format";
+import { counterparty, money, signedAmount, toNum } from "@/lib/format";
 import { categoryIndex, useCategories } from "@/lib/queries";
+import { partText, startsGroup } from "@/lib/splits";
 import { useTheme } from "@/lib/theme";
 import type { Split } from "@/lib/types";
 import { CategoryDot, Initials, Money, T } from "./ui";
 
-/** One transaction in a list. */
+/** One transaction in a list, or one part of a split below the transaction it belongs to
+ *  (shown above the first part; `previous` is the row before this one). */
 export const TxRow = memo(function TxRow({
   s,
+  previous,
   onPress,
   onLongPress,
   selected,
@@ -17,6 +20,7 @@ export const TxRow = memo(function TxRow({
   showAccount = true,
 }: {
   s: Split;
+  previous?: Split;
   onPress?: () => void;
   onLongPress?: () => void;
   selected?: boolean;
@@ -28,17 +32,20 @@ export const TxRow = memo(function TxRow({
   const idx = useMemo(() => categoryIndex(cats), [cats]);
   const top = s.category ? idx.top(idx.byId.get(s.category.id)) : undefined;
   const amount = signedAmount(s);
-  const name = counterparty(s);
+  const isPart = s.group_parts > 1;
+  const text = partText(s);
+  const name = isPart ? text || s.category?.name || "Part" : counterparty(s);
   const own = s.type === "deposit" ? s.destination.name : s.source.name;
   const transfer = s.type === "transfer";
-  return (
+  const row = (
     <Pressable
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={300}
       android_ripple={{ color: c.surface3 }}
       style={({ pressed }) => [
-        { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 11 },
+        { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: isPart ? 7 : 11 },
+        isPart && { marginLeft: 34, borderLeftWidth: 1, borderLeftColor: c.border },
         selected && { backgroundColor: c.accentSoft },
         pressed && !selected && { backgroundColor: c.surface2 },
       ]}
@@ -52,7 +59,7 @@ export const TxRow = memo(function TxRow({
       ) : transfer ? (
         <CategoryDot icon="transfer" color="#94a3b8" />
       ) : s.category ? (
-        <CategoryDot icon={s.category.icon ?? top?.icon} color={s.category.color ?? top?.color} />
+        <CategoryDot size={isPart ? "sm" : undefined} icon={s.category.icon ?? top?.icon} color={s.category.color ?? top?.color} />
       ) : (
         <Initials name={name} />
       )}
@@ -65,19 +72,26 @@ export const TxRow = memo(function TxRow({
           {s.provenance?.category_id?.locked && <Lock size={11} color={c.faint} accessibilityLabel="Edited by you" />}
         </View>
         <T v="small" tone="muted" numberOfLines={1}>
-          {s.category ? (
+          {s.refund_of ? (
+            `Refund for ${s.refund_of.payee}`
+          ) : s.category ? (
             s.category.name
           ) : !transfer ? (
             <T v="small" tone="warn">
               Uncategorised
             </T>
           ) : null}
-          {s.description && s.description !== name ? `${s.category || !transfer ? " · " : ""}${s.description}` : ""}
+          {!isPart && s.description && s.description !== name ? `${s.category || !transfer ? " · " : ""}${s.description}` : ""}
         </T>
       </View>
       <View style={{ alignItems: "flex-end", maxWidth: "42%" }}>
         <Money value={amount} currency={s.currency} signed={!transfer} weight="semibold" tone={transfer ? "muted" : amount > 0 ? "pos" : "text"} />
-        {showAccount && (
+        {toNum(s.refunded) > 0 && (
+          <T v="caption" tone="pos">
+            {money(s.refunded, s.currency)} refunded
+          </T>
+        )}
+        {showAccount && !isPart && (
           <T v="caption" tone="faint" numberOfLines={1}>
             {own}
           </T>
@@ -95,5 +109,39 @@ export const TxRow = memo(function TxRow({
         )}
       </View>
     </Pressable>
+  );
+  if (!startsGroup(s, previous)) return row;
+  const total = signedAmount({ ...s, amount: s.group_total });
+  return (
+    <View>
+      <Pressable
+        onPress={onPress}
+        android_ripple={{ color: c.surface3 }}
+        style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 11 }}
+      >
+        <Initials name={counterparty(s)} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T weight="medium" numberOfLines={1}>
+            {counterparty(s)}
+          </T>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <SplitIcon size={12} color={c.muted} />
+            <T v="small" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
+              Split into {s.group_parts}
+              {s.group_title ? ` · ${s.group_title}` : ""}
+            </T>
+          </View>
+        </View>
+        <View style={{ alignItems: "flex-end", maxWidth: "42%" }}>
+          <Money value={total} currency={s.currency} signed weight="semibold" tone={total > 0 ? "pos" : "text"} />
+          {showAccount && (
+            <T v="caption" tone="faint" numberOfLines={1}>
+              {own}
+            </T>
+          )}
+        </View>
+      </Pressable>
+      {row}
+    </View>
   );
 });

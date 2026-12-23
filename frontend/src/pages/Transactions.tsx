@@ -5,7 +5,8 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 import { DuplicatesBanner } from "@/components/DuplicatesBanner";
 import { useToast } from "@/components/toast";
 import { TxRow } from "@/components/TxRow";
-import { CategoryPicker, TxSheet } from "@/components/TxSheet";
+import { CategoryPicker } from "@/components/TxFields";
+import { TxSheet } from "@/components/TxSheet";
 import { Button, Card, Dialog, Empty, ErrorNote, Field, Input, Money, PageHeader, Select, Skeleton } from "@/components/ui";
 import { get, post } from "@/lib/api";
 import { count, cx, date, isOwn, parseAmount, signedAmount, todayIso } from "@/lib/format";
@@ -90,7 +91,7 @@ export default function Transactions() {
     <div>
       <PageHeader
         title="Transactions"
-        subtitle={first ? `${count(first.total)} transactions` : " "}
+        subtitle={first ? `${count(first.transactions)} transactions` : " "}
         actions={
           <>
             <Button
@@ -180,10 +181,11 @@ export default function Transactions() {
                   {net !== 0 && <Money value={net} signed className={cx("font-medium", net > 0 ? "text-pos" : "text-muted")} />}
                 </div>
                 <div className="divide-y divide-line/50">
-                  {splits.map((s) => (
+                  {splits.map((s, i) => (
                     <TxRow
                       key={s.id}
                       s={s}
+                      previous={splits[i - 1]}
                       selected={selected.has(s.id)}
                       onClick={() => (selected.size ? toggle(s.id) : setOpen(s.id))}
                       checkbox={
@@ -382,7 +384,7 @@ const HELP: [string, string][] = [
   ["amount>50  amount<=10", "Compare amounts"],
   ["after:2026-01-01  before:2026-02-01", "Date range (also date:2026-03)"],
   ["type:withdrawal|deposit|transfer", "Kind of transaction"],
-  ["is:uncategorized  is:pending  is:reviewed  is:split", "Flags"],
+  ["is:uncategorized  is:pending  is:reviewed  is:split  is:refund  is:refunded", "Flags"],
   ["has:notes  has:tags", "Has notes or tags"],
   ["-payee:paypal", "Prefix any filter with - to exclude"],
 ];

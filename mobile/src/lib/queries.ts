@@ -2,7 +2,7 @@
 
 import { focusManager, QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppState, Platform } from "react-native";
-import { del, get, patch, post } from "./api";
+import { del, get, patch, post, put } from "./api";
 import type { Account, BudgetStatus, Category, Dashboard, Duplicates, EventItem, Goal, Group, Meta, Subscription, Tag, User } from "./types";
 
 export const queryClient = new QueryClient({
@@ -58,6 +58,15 @@ export function useUpdateSplit() {
   const refresh = useLedgerRefresh();
   return useMutation({
     mutationFn: ({ id, ...body }: { id: number } & Record<string, unknown>) => patch<Group>(`/transactions/${id}`, body),
+    onSuccess: refresh,
+  });
+}
+
+/** Divide a transaction into parts (they replace the current ones; a single one undoes a split). */
+export function useSplit() {
+  const refresh = useLedgerRefresh();
+  return useMutation({
+    mutationFn: ({ id, parts }: { id: number; parts: Record<string, unknown>[] }) => put<Group>(`/transactions/${id}/split`, { parts }),
     onSuccess: refresh,
   });
 }

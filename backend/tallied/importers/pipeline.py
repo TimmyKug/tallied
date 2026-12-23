@@ -6,9 +6,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from tallied.automation.pipeline import process_new
 from tallied.db.models import (
@@ -32,6 +32,7 @@ class ImportStats:
     duplicates: int = 0
     transfers_matched: int = 0
     pending_replaced: int = 0
+    split: int = 0  # bookings divided into the parts the source had
     annotated: int = 0  # known bookings that got tags or a note from this import
     # Bookings known twice (from before, or dated differently) that this import merged.
     merged: int = 0
@@ -46,6 +47,7 @@ class ImportStats:
             "duplicates": self.duplicates,
             "transfers_matched": self.transfers_matched,
             "pending_replaced": self.pending_replaced,
+            "split": self.split,
             "annotated": self.annotated,
             "merged": self.merged,
             "errors": self.errors[:50],
@@ -121,6 +123,14 @@ def _find_cross_source_duplicate(
     """
     amount = abs(Decimal(e.amount))
     side = Transaction.source_id if e.amount < 0 else Transaction.destination_id
+    # A split transaction is still one booking: compare its total, not a part's amount.
+    part = aliased(Transaction)
+    whole = (
+        select(func.sum(part.amount))
+        .where(part.group_id == Transaction.group_id)
+        .correlate(Transaction)
+        .scalar_subquery()
+    )
     candidates = db.scalars(
         select(Transaction)
         .join(TransactionGroup, TransactionGroup.id == Transaction.group_id)
@@ -128,23 +138,27 @@ def _find_cross_source_duplicate(
             Transaction.user_id == account.user_id,
             Transaction.pending.is_(False),
             side == account.id,
-            Transaction.amount == amount,
+            whole == amount,
             Transaction.date >= e.booking_date - timedelta(days=1),
             Transaction.date <= e.booking_date + timedelta(days=1),
             TransactionGroup.created_by.like("import:%"),
         )
-        .order_by(Transaction.date, Transaction.id)
+        .order_by(Transaction.date, Transaction.group_id, Transaction.order, Transaction.id)
     ).all()
     if not candidates:
         return None
+    first_part: dict[int, Transaction] = {}
+    for t in candidates:
+        first_part.setdefault(t.group_id, t)
+    candidates = list(first_part.values())
     # Transactions that already have a record from this kind of source are spoken for
     # (matched by an earlier import), whatever their own origin.
     linked = {
-        tid
-        for tid, src in db.execute(
-            select(RawRecord.transaction_id, RawRecord.source).where(
-                RawRecord.transaction_id.in_([t.id for t in candidates])
-            )
+        gid
+        for gid, src in db.execute(
+            select(Transaction.group_id, RawRecord.source)
+            .join(Transaction, Transaction.id == RawRecord.transaction_id)
+            .where(Transaction.group_id.in_(first_part))
         )
         if _family(src) == _family(source)
     }
@@ -156,7 +170,7 @@ def _find_cross_source_duplicate(
 
     likeliest = sorted(candidates, key=lambda t: (other_payee(t), t.date != e.booking_date))
     for tx in likeliest:
-        if tx.id in taken or tx.id in linked:
+        if tx.id in taken or tx.group_id in linked:
             continue
         created_by = tx.group.created_by.removeprefix("import:")
         if _family(created_by) == _family(source):
@@ -225,6 +239,61 @@ def _by_reference(db: Session, account: Account, entries: list[Entry]) -> dict[s
     }
 
 
+def _apply_parts(db: Session, user_id: int, tx_id: int, e: Entry, source: str) -> bool:
+    """Divide a booking the way the source did. Leaves it alone if it is already split or
+    not the same any more, or if the user chose its category, split or merged it by hand."""
+    if not e.parts:
+        return False
+    tx = db.get(Transaction, tx_id)
+    if tx is None or tx.user_id != user_id or tx.pending or len(tx.group.splits) != 1:
+        return False
+    prov = tx.provenance or {}
+    if any(prov.get(f, {}).get("locked") for f in ("category_id", "split")):
+        return False
+    if tx.type not in (TransactionType.WITHDRAWAL, TransactionType.DEPOSIT):
+        return False
+    if Decimal(tx.amount) != abs(Decimal(e.amount)):
+        return False
+    own_tags = [t.name for t in tx.tags]
+    try:
+        with db.begin_nested():
+            splits = ledger.split_group(
+                db,
+                tx.group,
+                [
+                    (tx.id if i == 0 else None, abs(Decimal(p.amount)))
+                    for i, p in enumerate(e.parts)
+                ],
+            )
+    except ledger.LedgerError:  # e.g. a refund larger than its part
+        db.refresh(tx.group)
+        db.refresh(tx)
+        return False
+    for split, p in zip(splits, e.parts, strict=True):
+        # Splitting was the user's own work in the other app: rules must not undo it.
+        prov = {
+            **(split.provenance or {}),
+            "category_id": {"by": f"import:{source}", "locked": True},
+        }
+        split.category_id = (
+            ledger.get_or_create_category(db, user_id, p.category_hint).id
+            if p.category_hint
+            else None
+        )
+        if not p.category_hint:
+            del prov["category_id"]
+        split.provenance = prov
+        if p.description and not prov.get("description", {}).get("locked"):
+            split.description = p.description[:1000]
+        # Tags of the whole booking hold for every part.
+        names = list(dict.fromkeys([*own_tags, *p.tags]))
+        split.tags = ledger.get_or_create_tags(db, user_id, names)
+        if p.notes and p.notes not in (split.notes or ""):
+            split.notes = f"{split.notes}\n{p.notes}" if split.notes else p.notes
+    db.flush()
+    return True
+
+
 def import_entries(
     db: Session,
     user_id: int,
@@ -266,18 +335,26 @@ def import_entries(
     new_txs: list[Transaction] = []
     taken: set[int] = set()
     seen: set[int] = set()  # transactions this source lists in words already known
+
+    def enrich(tx_id: int, e: Entry, category_from: str | None = None) -> None:
+        """What the source adds to a booking Tallied already has."""
+        if _annotate(db, user_id, tx_id, e, category_from=category_from):
+            stats.annotated += 1
+        if _apply_parts(db, user_id, tx_id, e, source):
+            stats.split += 1
+
     for e, h in zip(entries, hashes, strict=True):
         if h in existing:
             stats.duplicates += 1
             tid = known.get(h)
             if tid is not None:
                 seen.add(tid)
-            if tid is not None and _annotate(db, user_id, tid, e):
-                stats.annotated += 1
+                enrich(tid, e)
             continue
         if e.bank_reference and not e.pending:
             found = db.scalar(
-                select(Transaction).where(
+                select(Transaction)
+                .where(
                     Transaction.user_id == user_id,
                     Transaction.external_id == e.bank_reference,
                     or_(
@@ -285,6 +362,8 @@ def import_entries(
                         Transaction.destination_id == account.id,
                     ),
                 )
+                .order_by(Transaction.group_id, Transaction.order)
+                .limit(1)
             )
             if found is None and e.bank_reference in by_ref:
                 found = db.get(Transaction, by_ref[e.bank_reference])
@@ -298,10 +377,9 @@ def import_entries(
                 if Decimal(e.amount) != 0 and (e.amount < 0) == (found.source_id == account.id):
                     found.amount = abs(Decimal(e.amount))
                 stats.pending_replaced += 1
-            elif dup:
+            elif found is not None:
                 stats.duplicates += 1
-                if _annotate(db, user_id, dup, e):
-                    stats.annotated += 1
+                enrich(found.id, e)
             if dup:
                 seen.add(dup)
                 existing.add(h)
@@ -367,8 +445,7 @@ def import_entries(
                     raw.transaction_id = twin.id
                     taken.add(twin.id)
                     stats.duplicates += 1
-                    if _annotate(db, user_id, twin.id, e, category_from=source):
-                        stats.annotated += 1
+                    enrich(twin.id, e, category_from=source)
                     continue
             out = Decimal(e.amount) < 0
             name = e.counterparty_name or e.booking_text or (e.purpose or "")[:60] or None
@@ -408,8 +485,10 @@ def import_entries(
             raw.transaction_id = group.splits[0].id
             if e.transfer_blocked and cp_iban:
                 group.splits[0].counterparty_iban = cp_iban
-            new_txs.extend(group.splits)
             stats.created += 1
+            if _apply_parts(db, user_id, group.splits[0].id, e, source):
+                stats.split += 1
+            new_txs.extend(group.splits)
         except (ledger.LedgerError, IntegrityError) as err:
             stats.errors.append(f"{e.booking_date} {e.amount}: {err}")
     db.flush()

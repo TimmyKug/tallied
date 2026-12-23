@@ -86,9 +86,9 @@ def list_duplicates(
     txs = {
         t.id: t
         for t in db.scalars(
-            select(Transaction).where(
-                Transaction.id.in_([i for p in shown for i in (p.a.tx_id, p.b.tx_id)])
-            )
+            select(Transaction)
+            .where(Transaction.id.in_([i for p in shown for i in (p.a.tx_id, p.b.tx_id)]))
+            .options(*ledger.split_load())
         )
     }
     return {

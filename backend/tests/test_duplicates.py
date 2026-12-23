@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 
 from tallied.db.models import Account, Event, OpenBankingConnection, RawRecord, Transaction
 from tallied.domain import duplicates, ledger
-from tallied.importers.base import Entry
+from tallied.importers.base import Entry, EntryPart
 from tallied.importers.pipeline import import_entries
 
 DAY = date(2026, 3, 2)
@@ -307,7 +307,7 @@ def test_a_split_booking_keeps_its_parts(db, user_id):
     tx.group.splits.append(second)
     db.flush()
     stats = load(db, acct, [entry(DAY, "-50.00", "EXAMPLE SHOP", purpose="card")], "enablebanking")
-    assert stats.merged == 1 and stats.created == 0
+    assert stats.duplicates == 1 and stats.created == 0
     assert sorted(t.amount for t in txs(db, acct)) == [20, 30]
 
 
@@ -412,3 +412,93 @@ def test_accounts_of_one_connection_and_paypal_stay(db, user_id):
     shops = [entry(e.booking_date, str(e.amount), SHOPS[i % 6]) for i, e in enumerate(paid)]
     stats = load(db, pal, shops, "csv", absorb=True)
     assert stats.account_id == pal.id
+
+
+def split_entries() -> list[Entry]:
+    out = guru()
+    out[6].parts = [
+        EntryPart(out[6].amount + 4, category_hint="Groceries", notes="weekly"),
+        EntryPart(Decimal(-4), category_hint="Household"),
+    ]
+    return out
+
+
+def test_a_split_from_finanzguru_wins_over_the_bank_copy(db, user_id):
+    acct = account(db, user_id, "Everyday")
+    load(db, acct, bank(shift=3), "enablebanking")
+    stats = load(db, acct, split_entries(), "finanzguru")
+    assert stats.split == 1 and stats.merged == 10  # the two at the edges are only suggested
+    parts = [t for t in txs(db, acct) if t.group_parts == 2]
+    assert len(txs(db, acct)) == 15
+    assert {t.category.name for t in parts if t.category} == {"Groceries", "Household"}
+
+
+def test_the_same_split_in_two_accounts(db, user_id):
+    one, two = account(db, user_id, "One"), account(db, user_id, "Two")
+    load(db, one, split_entries(), "finanzguru")
+    load(db, two, split_entries(), "finanzguru")
+    assert duplicates.merge_accounts(db, user_id, two, one) == 12
+    assert len(txs(db, one)) == 13
+
+
+def test_refund_links_survive_a_merge(db, user_id):
+    acct = account(db, user_id, "Everyday")
+    pair = [entry(DAY, "-50.00", "Shop"), entry(DAY + timedelta(days=9), "50.00", "Friend")]
+    load(db, acct, pair, "csv")
+    cost, back = txs(db, acct)
+    copies = [entry(e.booking_date, str(e.amount), e.counterparty_name or "") for e in pair]
+    other = account(db, user_id, "Other")
+    load(db, other, copies, "enablebanking")
+    cost2, back2 = txs(db, other)
+    # Linked on the copy with less to it, which is the one that goes.
+    cost.notes, cost.provenance = "mine", {"notes": {"locked": True}}
+    back.provenance = {"notes": {"locked": True}}
+    back2.refund_of = cost2
+    db.flush()
+    keep = (cost.id, back.id)
+    duplicates.merge_accounts(db, user_id, other, acct)
+    db.expire_all()
+    left = txs(db, acct)
+    assert tuple(t.id for t in left) == keep
+    assert left[1].refund_of_id == left[0].id and left[0].refunded == 50
+
+
+def test_refunds_that_do_not_fit_stop_the_merge(db, user_id):
+    acct = account(db, user_id, "Everyday")
+    load(db, acct, [entry(DAY, "-50.00", "Shop"), entry(DAY, "40.00", "Ann")], "csv")
+    load(
+        db,
+        acct,
+        [entry(DAY + timedelta(days=3), "-50.00", "Shop"), entry(DAY, "30.00", "Bo")],
+        "enablebanking",
+    )
+    costs = [t for t in txs(db, acct) if t.amount == 50]
+    backs = [t for t in txs(db, acct) if t.amount != 50]
+    for c, b in zip(costs, backs, strict=True):
+        b.refund_of = c
+    db.flush()
+    db.expire_all()
+    with pytest.raises(ledger.LedgerError, match="refunds"):
+        duplicates.merge_groups(db, user_id, costs[0].group_id, costs[1].group_id)
+    # An import carries on and leaves them for the user.
+    duplicates.merge_certain(db, user_id, acct.id)
+    assert len(txs(db, acct)) == 4
+
+
+def test_a_split_never_replaces_a_transfer(db, user_id):
+    acct, savings = account(db, user_id, "Everyday"), account(db, user_id, "Savings")
+    split = entry(DAY, "-50.00", "Savings")
+    split.parts = [EntryPart(Decimal(-30)), EntryPart(Decimal(-20))]
+    load(db, acct, [split], "finanzguru")
+    group = ledger.create_group(
+        db,
+        user_id,
+        [
+            ledger.SplitSpec(
+                date=DAY, amount=Decimal(50), source_id=acct.id, destination_id=savings.id
+            )
+        ],
+    )
+    other = next(t for t in txs(db, acct) if t.group_id != group.id)
+    with pytest.raises(ledger.LedgerError, match="transfer"):
+        duplicates.merge_groups(db, user_id, group.id, other.group_id)

@@ -165,6 +165,7 @@ def _detect_finanzguru(
         "count": len(entries),
         "errors": fg.errors[:20],
         "split_parts_skipped": fg.split_parts_skipped,
+        "split_bookings": fg.split_bookings,
         "preview": [_entry_preview(e) for e in entries[:20]],
         "accounts": accounts,
         "account_id": None,
@@ -480,6 +481,7 @@ def _import_finanzguru(
             "duplicates",
             "transfers_matched",
             "pending_replaced",
+            "split",
             "annotated",
             "merged",
         ):

@@ -57,9 +57,24 @@ UI that is pleasant to use. Records *and* budgeting.
   cover, most with a matching payee or text (else PayPal looks like the bank account it is
   funded from). Two accounts of one connection or one Finanzguru file are never the same.
   Two files (CSV, camt, MT940) of one account in different wording follow the same limits.
-  The older account stays; a connected one's balance counts. Merges can't be undone, but the dropped booking is in the audit log.
+  The older account stays; a connected one's balance counts. Refund links move to the copy that
+  stays. Pairs that would lose something (refunds that don't fit, two different splits, a
+  split against a transfer) aren't merged until the user changes one of them. Merges can't be undone, but the dropped booking is in the audit log.
 - **Raw bank data is kept unchanged** (append-only), separate from the editable data, so
   imports can be replayed and nothing is lost.
+- **A split never replaces the real transaction** (2026-12-23, Timmy: "we never just have
+  fake transactions"): the transaction group is the booking, its rows are parts that always
+  add up to it and share its date, accounts and currency, and every list shows the whole
+  above its parts. Bank records stay linked when parts are removed, and imports compare a
+  group's total, so a split booking is never imported again. No parent row in the
+  `transactions` table: balances and reports sum parts and would count it twice. A part's
+  category isn't remembered for the payee. Splits from Finanzguru lock the parts' categories,
+  so rules don't flatten them; a split or merge made in Tallied wins over the file's.
+- **Refunds are links** (2026-12-23): `refund_of_id` on the incoming part points to the
+  expense part. Reports, budgets and the forecast count the expense less its refunds, on the
+  expense's date, and leave the refund out of income; balances and the bookings themselves
+  don't change. One incoming part belongs to one expense and can't exceed it: a payment that
+  covers several is split first.
 - **Assistant API**: an AI assistant may read everything and write categories, tags,
   notes, payee names, rules and contracts. It may not delete transactions or change
   amounts/dates. The user's own edits always win over automatic ones.
@@ -183,7 +198,7 @@ UI that is pleasant to use. Records *and* budgeting.
   the web app does, the app does: a check of every API call each client makes found this
   the only gap.
 - 2026-12-23: duplicates between Finanzguru and bank connections: automatic merging of
-  accounts and bookings, a Duplicates page, merging by hand (web and app 0.2.7).
+  accounts and bookings, a Duplicates page, merging by hand (web and app 0.2.8).
 - 2026-12-23: "Add a bank" was very slow for Germany (1,000+ banks, every row and full-size
   logo drawn, all again per keystroke). App 0.2.5 uses a virtualised list, sorts once and
   asks Enable Banking for 96 px logos; the web page adds rows while scrolling. The web list
@@ -195,4 +210,6 @@ UI that is pleasant to use. Records *and* budgeting.
 - 2026-12-23: app 0.2.6 keeps the open screens mounted while locked: the lock screen covers
   them (a window overlay on iOS, a modal on Android) instead of replacing them, so
   unlocking returns to the same screen. A cold start still locks before anything is mounted.
+- 2026-12-23: splitting transactions and refunds in the web app and the mobile app, splits
+  imported from Finanzguru. App 0.2.7. 212 backend tests.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

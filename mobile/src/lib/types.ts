@@ -80,9 +80,24 @@ export interface Tag {
   color: string | null;
 }
 
+/** The other side of a refund link. */
+export interface RefundRef {
+  id: number;
+  date: string;
+  amount: Money;
+  currency: string;
+  payee: string;
+  description: string;
+}
+
+/** One part of a transaction; most transactions have just one. */
 export interface Split {
   id: number;
   group_id: number;
+  /** The whole transaction, as booked. */
+  group_total: Money;
+  group_parts: number;
+  group_title: string | null;
   order: number;
   type: TxType;
   date: string;
@@ -99,6 +114,10 @@ export interface Split {
   category: { id: number; name: string; color: string | null; icon: string | null } | null;
   budget_id: number | null;
   subscription_id: number | null;
+  /** The expense this money came back for. */
+  refund_of: RefundRef | null;
+  refunds: RefundRef[];
+  refunded: Money;
   tags: Tag[];
   pending: boolean;
   reviewed: boolean;
@@ -122,7 +141,10 @@ export interface Group {
 
 export interface TxPage {
   items: Split[];
+  /** Rows (parts), for paging. */
   total: number;
+  /** Whole transactions. */
+  transactions: number;
   sum_in: Money;
   sum_out: Money;
 }

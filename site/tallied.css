@@ -142,25 +142,73 @@ section::before {
 .why-text p:first-child { color: var(--ink); font-size: 1.15rem; }
 @media (min-width: 52rem) { .why { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); } }
 
-/* Features */
-.grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 2.25rem 3rem; }
-@media (min-width: 40rem) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 62rem) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.grid li { padding-top: 1rem; border-top: 2px solid var(--rust); }
-.grid p { margin: 0; color: var(--ink-2); }
+/* Features: cards with a small drawing each. The k- classes colour the made-up categories. */
+.cards { list-style: none; margin: 1.5rem 0 0; padding: 0; display: grid; gap: 1rem; }
+.cards li {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 1.4rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.cards p { margin: 0; color: var(--ink-2); font-size: 1rem; line-height: 1.5; }
+.art { flex: 1; display: grid; align-items: center; margin-bottom: 1.4rem; }
+@media (min-width: 52rem) {
+  .cards { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .cards li { grid-column: span 2; }
+  .cards .wide { grid-column: span 3; }
+  .cards .full { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; align-items: center; }
+}
+
+.k-home { --k: #7c5cf0; }
+.k-saved { --k: #2fae87; }
+.k-food { --k: #e8793a; }
+.k-shop { --k: #d9488f; }
+.k-subs { --k: #5b78e8; }
+
+.tx { display: flex; align-items: center; gap: 0.8rem; padding: 0.55rem 0; font-size: 1rem; line-height: 1.25; }
+.tx + .tx { border-top: 1px solid var(--line); }
+.tx i {
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--k) 22%, transparent);
+  font-style: normal;
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+.tx > span { flex: 1; min-width: 0; }
+.tx small { display: block; color: var(--ink-3); font-size: 0.85rem; }
+.tx b { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.art svg { display: block; width: 100%; }
+.flow path { fill: var(--k); opacity: 0.6; }
+.flow rect { fill: var(--ink-3); }
+.flow text { fill: var(--ink-2); font: 14px var(--sans); }
+@media (max-width: 62rem) { .flow text { font-size: 19px; } }
+.ahead path { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.ahead .due { stroke: var(--rust); stroke-dasharray: 4 6; }
+.ahead circle { fill: var(--ink); }
+
+.rise { line-height: 1.25; }
+.rise small { display: block; color: var(--ink-3); font-size: 0.95rem; }
+.rise span { display: block; font-size: 2.4rem; }
+.rise b { font-weight: 400; font-size: 1rem; color: var(--rust); }
+.query { padding: 0.8rem 1rem; background: var(--code); border-radius: 8px; font: 0.9rem/1.6 var(--mono); }
+.cards .full { gap: 1.4rem 2.5rem; }
+.chat { display: grid; gap: 0.6rem; }
+.cards .chat p { justify-self: start; max-width: 88%; padding: 0.6rem 0.9rem; background: var(--code); border-radius: 12px 12px 12px 3px; color: var(--ink); }
+.cards .chat .me { justify-self: end; background: var(--accent); color: var(--accent-ink); border-radius: 12px 12px 3px 12px; }
 
 /* Screenshots */
 .gallery { display: grid; gap: 2rem; }
 @media (min-width: 52rem) { .gallery { grid-template-columns: 1fr 1fr; } }
 .gallery figure { margin: 0; }
 .gallery figcaption { margin-top: 0.75rem; font-family: var(--hand); font-weight: 300; color: var(--ink-3); }
-
-/* Sources */
-.sources { margin: 0; display: grid; gap: 1.75rem 3rem; }
-@media (min-width: 52rem) { .sources { grid-template-columns: 1fr 1fr; } }
-.sources div { padding: 1.25rem 1.4rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
-.sources dt { font-size: 1.2rem; margin-bottom: 0.35rem; }
-.sources dd { margin: 0; color: var(--ink-2); }
 
 /* Promises */
 .promises ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.75rem 3rem; counter-reset: p; }

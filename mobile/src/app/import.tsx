@@ -113,6 +113,7 @@ export default function Import() {
             </T>
             <T v="small" tone="muted" style={{ marginTop: 6, textAlign: "center" }}>
               {result.duplicates > 0 && `${result.duplicates} already known · `}
+              {(result.split ?? 0) > 0 && `${result.split} split into parts · `}
               {result.transfers_matched > 0 && `${result.transfers_matched} matched as transfers · `}
               {result.pending_replaced > 0 && `${result.pending_replaced} pending bookings settled · `}
               categorised automatically where possible.
@@ -210,9 +211,14 @@ export default function Import() {
                       />
                     </Field>
                   ))}
+                  {detect.split_bookings ? (
+                    <T v="caption" tone="faint">
+                      {detect.split_bookings} split in Finanzguru: imported as one transaction with the same parts.
+                    </T>
+                  ) : null}
                   {detect.split_parts_skipped ? (
                     <T v="caption" tone="faint">
-                      {detect.split_parts_skipped} split parts are left out: their original booking is imported instead.
+                      {detect.split_parts_skipped} split parts don't add up to their booking and are left out; the booking itself is imported.
                     </T>
                   ) : null}
                 </>
