@@ -443,6 +443,8 @@ def import_entries(
                     stats.transfers_matched += 1
                     _annotate(db, user_id, mirror.id, e)
                     continue
+                if e.transfer_covered:
+                    other, e.transfer_blocked = None, True
             if other is None and e.amount > 0 and not e.pending:
                 made = transfers.find_rule_transfer(
                     db,

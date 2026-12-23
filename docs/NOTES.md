@@ -246,4 +246,15 @@ UI that is pleasant to use. Records *and* budgeting.
 - 2026-12-23: login for the MCP server (OAuth), connected assistants in the web app and the
   mobile app (0.2.10); a new password now signs out other browsers and disconnects
   assistants. Tested with the MCP SDK's own client (2.x) and the tools on SDK 1.26 (nixpkgs).
-- Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.
+- 2026-12-23: Firefly III import (`importers/firefly.py`), format taken from Firefly's
+  `ExportDataGenerator`: formula-escaped amounts (`'-1.00`), direction from the account
+  types, not the sign. Decisions: rows on or after an account's first bank-synced booking
+  are left out (dates and texts differ too much to always recognise the same booking) and
+  the opening balance absorbs the older ones; a transfer is never booked into an account
+  that is synced or skipped; the account mapping is remembered in the batch stats
+  (`source_account`), and undo restores the opening balance. Reconciliations are ordinary
+  bookings. Not tried with a real export yet. An account that turns out to be one the bank
+  already syncs is merged into it (`duplicates.absorb`), and undo still keeps the bank's balance.
+- 2026-12-23: `/imports/detect` returns `source` (what the file was recognised as, or null);
+  `format=csv` skips recognition for mapping by hand. Web and app show it.
+- Next: YNAB import, OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

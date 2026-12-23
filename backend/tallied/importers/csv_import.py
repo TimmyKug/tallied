@@ -158,6 +158,29 @@ class CsvConfig:
         return asdict(self)
 
 
+# Bank exports recognised by columns only that bank has together.
+_KNOWN_HEADERS: list[tuple[str, frozenset[str]]] = [
+    ("DKB", frozenset({"buchungsdatum", "zahlungspflichtige*r", "zahlungsempfänger*in"})),
+    (
+        "Volksbank Raiffeisenbank",
+        frozenset({"bezeichnung auftragskonto", "name zahlungsbeteiligter"}),
+    ),
+    (
+        "Sparkasse",
+        frozenset({"auftragskonto", "beguenstigter/zahlungspflichtiger", "kontonummer/iban"}),
+    ),
+    ("comdirect", frozenset({"wertstellung (valuta)", "vorgang", "umsatz in eur"})),
+    ("ING", frozenset({"buchung", "auftraggeber/empfänger", "buchungstext", "saldo"})),
+    ("N26", frozenset({"partner name", "partner iban", "payment reference"})),
+]
+
+
+def known_source(header: list[str]) -> str | None:
+    """The bank a CSV header belongs to, or None."""
+    names = {_norm_header(h) for h in header}
+    return next((label for label, needed in _KNOWN_HEADERS if needed <= names), None)
+
+
 def decode(data: bytes, encoding: str | None = None) -> tuple[str, str]:
     if data.startswith(b"\xef\xbb\xbf"):
         return data[3:].decode("utf-8"), "utf-8"
@@ -226,7 +249,8 @@ def _guess_columns(header: list[str]) -> tuple[dict[str, int], list[int]]:
 
 
 def _parse_decimal(raw: str, decimal_sep: str) -> Decimal:
-    s = raw.strip().replace(" ", "").replace(" ", "").replace("€", "").replace("EUR", "")
+    s = raw.strip().removeprefix("'")  # "'-1.00": escaped against spreadsheet formulas
+    s = s.replace(" ", "").replace(" ", "").replace("€", "").replace("EUR", "")
     s = s.replace("+", "")
     neg = s.startswith("(") and s.endswith(")")
     s = s.strip("()")
@@ -253,6 +277,10 @@ def _parse_date(raw: str, fmt: str) -> date:
                 return datetime.strptime(raw, f).date()
             except ValueError:
                 continue
+    try:  # timestamps such as 2026-01-05T00:00:00+01:00
+        return datetime.fromisoformat(raw).date()
+    except ValueError:
+        pass
     raise ValueError(f"not a date: {raw!r}")
 
 
