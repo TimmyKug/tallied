@@ -4,10 +4,68 @@ Tallied includes a [Model Context Protocol](https://modelcontextprotocol.io) ser
 assistant (Claude, a local agent, anything that speaks MCP) can answer questions about your
 money and help with the tedious parts: categorising, tagging, writing rules.
 
+There are two ways to connect one:
+
+- **By address, with a login** (below): works with cloud-hosted assistants, on the web and on
+  phones too. You sign in to Tallied and tick what the assistant may do.
+- **With a token**, for an assistant on your own computer or network
+  ([Setup with a token](#setup-with-a-token)).
+
+## Connect by address
+
+**As the operator**, set `TALLIED_MCP_PUBLIC_URL` (NixOS: `services.tallied.mcp.publicUrl`) to
+an HTTPS address that reaches the web app from the internet, e.g. `https://mcp.example.org`.
+`TALLIED_BASE_URL` must be HTTPS too. Off by default.
+
+**As a user**, open **Settings → API & assistants**, copy the address
+(`https://mcp.example.org/mcp`) and add it in your assistant (in Claude: as a custom
+connector). Your browser opens Tallied: sign in, check who is asking, tick the permissions,
+**Allow**. The same settings page lists connected assistants and disconnects them.
+
+### Keep the web app private
+
+Only four paths have to be reachable from the internet: `/mcp`, `/api/oauth/token`,
+`/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server`. The
+approval page is opened by your own browser. So with a second host name the app itself can
+stay on your VPN or home network:
+
+```nix
+services.tallied.baseUrl = "https://money.example.org";       # private
+services.tallied.mcp.publicUrl = "https://mcp.example.org";   # public
+
+services.caddy.virtualHosts."mcp.example.org".extraConfig = ''
+  @assistants path /mcp /api/oauth/token /.well-known/oauth-protected-resource/mcp /.well-known/oauth-authorization-server
+  reverse_proxy @assistants 127.0.0.1:8000
+  respond 404
+'';
+```
+
+Tallied also refuses everything else on that host name itself, but it only knows the name if
+the proxy passes it on (`Host` or `X-Forwarded-Host`; Caddy does, nginx needs
+`proxy_set_header Host $host;`). So restrict the paths in the proxy too.
+
+### How it is protected
+
+- Only `read` is ticked at first. An assistant can never get `write:transactions`,
+  `as:owner` or `admin` this way.
+- Only you, signed in with your password in a browser, can approve; an API token can't.
+- Access lasts an hour and is renewed by the assistant; a connection unused for 30 days ends.
+  A login code or renewal token used twice ends the connection at once.
+- These tokens work only for the MCP server, not for the REST API.
+- Changing your password disconnects all assistants (and signs out other browsers). API
+  tokens stay; revoke those in the settings.
+- What an assistant reads goes to its provider. Texts in bank transactions are written by
+  strangers and could try to steer an assistant, so tick only what you need.
+
+Assistants must support Client ID Metadata Documents (the way the MCP specification
+recommends since 2026-07-28); Claude publishes them for its apps and for Claude Code. The
+design and its reasons: [`mcp-login.md`](mcp-login.md).
+
 ## Safety model
 
-- The MCP server is a client of the REST API with an **API token**. It can do exactly what
-  that token's scopes allow, nothing more.
+- With a token, the MCP server is a client of the REST API with an **API token**. It can do
+  exactly what that token's scopes allow, nothing more. An assistant connected by address has
+  the permissions you ticked.
 - Scopes:
 
   | Scope | Allows |
@@ -24,7 +82,7 @@ money and help with the tedious parts: categorising, tagging, writing rules.
 
   Give an assistant `read,write:annotations` (and `write:rules`, `write:subscriptions` if
   you like). It should not need the last two.
-- Assistant edits are recorded with the token's name in the audit log
+- Assistant edits are recorded with the token's or assistant's name in the audit log
   (**Settings → Audit**) and never override your own edits: a field you set by hand is
   locked against automatic changes until you unlock it.
 - **No scope can move money.** Tallied has no code that initiates payments.
@@ -34,11 +92,17 @@ money and help with the tedious parts: categorising, tagging, writing rules.
 Read: `overview`, `list_accounts`, `search_transactions` (same search syntax as the app,
 e.g. `category:Groceries after:2026-01-01 amount>50`), `get_transaction`,
 `list_categories`, `spending_by_category`, `cash_flow`, `top_payees`, `forecast`,
-`budgets`, `savings_goals`, `holdings` (depot securities and value), `subscriptions`, `notifications`, `preview_rule`.
+`budgets`, `savings_goals`, `holdings` (depot securities and value), `subscriptions`, `notifications`, `preview_rule`,
+`preview_new_rule` (what a rule would change, before it is created; both previews need
+`write:rules`).
 
 Write: `categorize`, `tag`, `add_note`, `create_rule`, `set_subscription_status`.
 
-## Setup
+Tallied has no approval inbox of its own: if you want to confirm changes first, let your
+assistant ask before it uses a write tool. For rules it can show you the result of
+`preview_new_rule` with the question.
+
+## Setup with a token
 
 Create a token (in **Settings → API tokens**, or on the command line):
 

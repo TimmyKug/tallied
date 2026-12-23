@@ -153,6 +153,23 @@ def find_own_account_by_iban(db: Session, user_id: int, iban: str | None) -> Acc
     )
 
 
+def find_category(db: Session, user_id: int, name: str) -> Category | None:
+    """The category get_or_create_category would return, or None if it would create one."""
+    parts = [normalize_name(p) for p in name.split("/") if normalize_name(p)]
+    cat: Category | None = None
+    for part in parts[:2]:
+        cat = db.scalar(
+            select(Category).where(
+                Category.user_id == user_id,
+                func.lower(Category.name) == part.lower(),
+                Category.parent_id == cat.id if cat else Category.parent_id.is_(None),
+            )
+        )
+        if cat is None:
+            return None
+    return cat
+
+
 def get_or_create_category(db: Session, user_id: int, name: str) -> Category:
     """`name` may be "Parent / Child"."""
     parts = [normalize_name(p) for p in name.split("/") if normalize_name(p)]

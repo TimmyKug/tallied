@@ -29,7 +29,7 @@ export default defineConfig({
       },
       workbox: {
         // Never cache API responses: financial data stays fresh and on the server.
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/mcp$/, /^\/\.well-known\//],
         runtimeCaching: [],
       },
     }),
