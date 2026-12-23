@@ -2,7 +2,7 @@
   "expo": {
     "name": "Tallied",
     "slug": "tallied",
-    "version": "0.2.8",
+    "version": "0.2.10",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "tallied",
@@ -30,7 +30,7 @@
         "android.permission.RECORD_AUDIO",
         "android.permission.SYSTEM_ALERT_WINDOW"
       ],
-      "versionCode": 200899
+      "versionCode": 201099
     },
     "web": {
       "output": "single",

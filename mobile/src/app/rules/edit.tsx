@@ -7,7 +7,7 @@ import { useToast } from "@/components/toast";
 import { Button, Card, ErrorNote, Field, Input, Segmented, Select, T, ToggleRow } from "@/components/ui";
 import { del, get, post, put } from "@/lib/api";
 import { confirm } from "@/lib/confirm";
-import { categoryIndex, useCategories, useLedgerRefresh } from "@/lib/queries";
+import { categoryIndex, useAccounts, useCategories, useLedgerRefresh, useRuleSuggestions } from "@/lib/queries";
 import { ACTIONS, blankRule, type Draft, FIELDS, isNum, NO_ACTION_VALUE, NO_VALUE, NUM_OPS, TEXT_OPS } from "@/lib/rules";
 import { useTheme } from "@/lib/theme";
 import type { Rule } from "@/lib/types";
@@ -18,19 +18,23 @@ const opts = (m: Record<string, string>) => Object.entries(m).map(([value, label
 
 export default function RuleEditor() {
   const { c } = useTheme();
-  const { id, from } = useLocalSearchParams<{ id?: string; from?: string }>();
+  const { id, from, suggestion } = useLocalSearchParams<{ id?: string; from?: string; suggestion?: string }>();
+  const suggestions = useRuleSuggestions();
   const qc = useQueryClient();
   const rules = useQuery({ queryKey: ["rules"], queryFn: () => get<Rule[]>("/rules"), enabled: !!id });
-  const [d, setD] = useState<Draft | null>(id ? null : from ? null : blankRule());
+  const [d, setD] = useState<Draft | null>(id || from || suggestion ? null : blankRule());
   const [preview, setPreview] = useState<Change[] | null>(null);
   const { data: cats } = useCategories();
   const idx = categoryIndex(cats);
+  const { data: accounts } = useAccounts();
   const refresh = useLedgerRefresh();
   const toast = useToast();
 
   // Editing an existing rule: take it from the list once loaded.
   const existing = id ? rules.data?.find((r) => r.id === Number(id)) : undefined;
   if (existing && !d) setD({ ...existing });
+  // "Review rule" on a suggestion.
+  if (suggestion && !d && (suggestions.data || suggestions.error)) setD({ ...blankRule(), ...suggestions.data?.find((s) => s.account_id === Number(suggestion))?.rule });
   // "Make a rule" from a transaction: the server suggests one.
   useEffect(() => {
     if (!from) return;
@@ -163,6 +167,14 @@ export default function RuleEditor() {
                   title="Category"
                   searchable
                 />
+              ) : a.type === "transfer_to_account" ? (
+                <Select
+                  value={String(a.value ?? "") || null}
+                  options={(accounts ?? []).map((x) => ({ value: String(x.id), label: x.name }))}
+                  onChange={(value) => setA(i, { value: value ?? "" })}
+                  placeholder="Choose your account…"
+                  title="Account"
+                />
               ) : !NO_ACTION_VALUE.has(a.type) ? (
                 <Input value={String(a.value ?? "")} onChangeText={(value) => setA(i, { value })} />
               ) : null}
@@ -183,7 +195,7 @@ export default function RuleEditor() {
               <T key={p.transaction_id} v="caption" tone="muted" numberOfLines={1} style={{ marginTop: 4 }}>
                 {p.description || `#${p.transaction_id}`} →{" "}
                 {Object.entries(p.changes)
-                  .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`)
+                  .map(([k, v]) => `${k.replaceAll("_", " ")}: ${Array.isArray(v) ? v.join(", ") : v}`)
                   .join("; ")}
               </T>
             ))}

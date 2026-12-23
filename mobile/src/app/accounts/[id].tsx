@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { Archive, Eraser, Pencil, Trash2 } from "lucide-react-native";
+import { Archive, Eraser, Merge, Pencil, Trash2 } from "lucide-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { BalanceArea } from "@/components/charts";
@@ -12,7 +12,7 @@ import { del, get, patch, post } from "@/lib/api";
 import { ACCOUNT_COLORS, maskIban, ROLE_LABELS, typeForRole } from "@/lib/accounts";
 import { confirm } from "@/lib/confirm";
 import { amountInput, date, isOwn, parseAmount, toNum, todayIso } from "@/lib/format";
-import { useLedgerRefresh } from "@/lib/queries";
+import { useAccounts, useLedgerRefresh } from "@/lib/queries";
 import type { Account } from "@/lib/types";
 
 const RANGES = [
@@ -128,6 +128,19 @@ function EditAccount({ account, onClose }: { account: Account; onClose: () => vo
     },
     onError: fail,
   });
+  const { data: accounts } = useAccounts();
+  const targets = (accounts ?? []).filter((x) => isOwn(x.type) && x.id !== account.id && x.currency === account.currency);
+  const [target, setTarget] = useState<number | null>(null);
+  const merge = useMutation({
+    mutationFn: () => post<Account>(`/accounts/${account.id}/merge-into/${target}`),
+    onSuccess: (a) => {
+      refresh();
+      toast(`Merged into ${a.name}`);
+      onClose();
+      router.replace(`/accounts/${a.id}`);
+    },
+    onError: fail,
+  });
   const remove = useMutation({
     mutationFn: () => del(`/accounts/${account.id}`),
     onSuccess: () => {
@@ -191,6 +204,23 @@ function EditAccount({ account, onClose }: { account: Account; onClose: () => vo
           }
         />
         <Divider />
+        {isOwn(account.type) && targets.length > 0 && (
+          <View style={{ marginTop: 20 }}>
+            <Field label="Same bank account as" hint="For an account that is here twice, e.g. from Finanzguru and from the bank connection. Transactions both have are merged; categories, tags and notes stay.">
+              <Select value={target} options={targets.map((x) => ({ value: x.id, label: x.name }))} onChange={setTarget} />
+            </Field>
+            <Button
+              title="Merge accounts"
+              icon={Merge}
+              disabled={target === null}
+              loading={merge.isPending}
+              onPress={async () => {
+                const name = targets.find((x) => x.id === target)?.name;
+                if (await confirm(`Merge into “${name}”?`, `All transactions move there and “${account.name}” is removed. This can't be undone.`, "Merge")) merge.mutate();
+              }}
+            />
+          </View>
+        )}
         <View style={{ gap: 10, marginTop: 16 }}>
           <Button title={account.active ? "Close account" : "Reopen account"} icon={Archive} onPress={() => save.mutate({ active: !account.active })} />
           {isOwn(account.type) && (

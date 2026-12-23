@@ -46,6 +46,20 @@ UI that is pleasant to use. Records *and* budgeting.
   none), so the 4-a-day unattended limit doesn't apply; the worker syncs every 12 h.
   Accounts are keyed by Enable Banking's identification hash, so a renewed consent keeps
   them; currency accounts sharing one IBAN (Revolut) get separate Tallied accounts.
+- **Duplicates across sources** (2026-12-23, Timmy; `domain/duplicates.py`): a booking or a
+  whole account known from Finanzguru and from a bank connection is merged automatically
+  when certain, otherwise suggested. Bookings pair only across different sources (one source
+  lists a booking once, so equal ones there are real). Certain: same amount and account,
+  no contradicting IBAN, and within 1 day with a matching payee/reference/text, or up to 5
+  days if both sources cover both dates; with only amount and day agreeing, just when no
+  other booking fits. Accounts, connected or not (changed the same day): at least 5 matches
+  with 3 different amounts, 80% of the shorter and half of the longer list in the period both
+  cover, most with a matching payee or text (else PayPal looks like the bank account it is
+  funded from). Two accounts of one connection or one Finanzguru file are never the same.
+  Two files (CSV, camt, MT940) of one account in different wording follow the same limits.
+  The older account stays; a connected one's balance counts. Refund links move to the copy that
+  stays. Pairs that would lose something (refunds that don't fit, two different splits, a
+  split against a transfer) aren't merged until the user changes one of them. Merges can't be undone, but the dropped booking is in the audit log.
 - **Raw bank data is kept unchanged** (append-only), separate from the editable data, so
   imports can be replayed and nothing is lost.
 - **A split never replaces the real transaction** (2026-12-23, Timmy: "we never just have
@@ -198,6 +212,11 @@ UI that is pleasant to use. Records *and* budgeting.
   Set up: pick the `.pem` with the document picker, copy the redirect URL), so everything
   the web app does, the app does: a check of every API call each client makes found this
   the only gap.
+- 2026-12-23: duplicates between Finanzguru and bank connections: automatic merging of
+  accounts and bookings, a Duplicates page, merging by hand (web and app 0.2.9).
+  Merging two copies of a transfer a rule made puts one back into the opening balance; a
+  rule's target follows a merged account; a booking whose accounts the user chose is never
+  merged into a rule's transfer.
 - 2026-12-23: "Add a bank" was very slow for Germany (1,000+ banks, every row and full-size
   logo drawn, all again per keystroke). App 0.2.5 uses a virtualised list, sorts once and
   asks Enable Banking for 96 px logos; the web page adds rows while scrolling. The web list
@@ -211,7 +230,17 @@ UI that is pleasant to use. Records *and* budgeting.
   unlocking returns to the same screen. A cold start still locks before anything is mounted.
 - 2026-12-23: splitting transactions and refunds in the web app and the mobile app, splits
   imported from Finanzguru. App 0.2.7. 212 backend tests.
+- 2026-12-23: PayPal goes through Enable Banking (its own API needs a business account).
+- 2026-12-23: rule action `transfer_to_account` and a suggestion for it
+  (`automation/transfers.py`), instead of PayPal-specific code in the sync: the user sees and
+  controls it, and it fits any own account the bank names only by the service. PayPal reports
+  a purchase funded from the bank without the funding, so the bank's debit becomes the
+  transfer; accounts that do report the incoming side (Revolut) get both merged. Transfers for
+  bookings of an account's first sync come out of its opening balance, which had made up for
+  them. Such rules need `write:transactions`, so an assistant's rules token can't make them.
+  Split bookings and expenses with a linked refund stay as the user arranged them.
+  App 0.2.8 has the action and the suggestion too.
 - 2026-12-23: login for the MCP server (OAuth), connected assistants in the web app and the
-  mobile app (0.2.8); a new password now signs out other browsers and disconnects
+  mobile app (0.2.10); a new password now signs out other browsers and disconnects
   assistants. Tested with the MCP SDK's own client (2.x) and the tools on SDK 1.26 (nixpkgs).
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

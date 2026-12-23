@@ -72,7 +72,7 @@ design and its reasons: [`mcp-login.md`](mcp-login.md).
   |---|---|
   | `read` | read everything |
   | `write:annotations` | categories, tags, notes, payee names, budgets on transactions |
-  | `write:rules` | create and change rules |
+  | `write:rules` | create and change rules (rules that make transfers also need `write:transactions`) |
   | `write:subscriptions` | confirm, dismiss or cancel detected subscriptions |
   | `write:budgets` | create, change and delete budgets and savings goals |
   | `write:transactions` | create, edit and delete transactions, accounts and imports (implies every `write:` scope) |

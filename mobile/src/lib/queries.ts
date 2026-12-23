@@ -3,7 +3,7 @@
 import { focusManager, QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppState, Platform } from "react-native";
 import { del, get, patch, post, put } from "./api";
-import type { Account, BudgetStatus, Category, Dashboard, EventItem, Goal, Group, Meta, Subscription, Tag, User } from "./types";
+import type { Account, BudgetStatus, Category, Dashboard, Duplicates, EventItem, Goal, Group, Meta, Subscription, Tag, User, RuleSuggestion } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -29,6 +29,15 @@ export const useDashboard = () => useQuery({ queryKey: ["dashboard"], queryFn: (
 export const useBudgets = () => useQuery({ queryKey: ["budgets"], queryFn: () => get<BudgetStatus[]>("/budgets") });
 export const useGoals = () => useQuery({ queryKey: ["goals"], queryFn: () => get<Goal[]>("/piggy-banks") });
 export const useSubscriptions = () => useQuery({ queryKey: ["subscriptions"], queryFn: () => get<Subscription[]>("/subscriptions") });
+/** Rules Tallied offers to add, and saying no to one. Under "rules", so both refresh together. */
+export const useRuleSuggestions = () => useQuery({ queryKey: ["rules", "suggestions"], queryFn: () => get<RuleSuggestion[]>("/rules/suggestions") });
+export function useDismissSuggestion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (accountId: number) => post(`/rules/suggestions/${accountId}/dismiss`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["rules"] }),
+  });
+}
 export const useEvents = () =>
   useQuery({ queryKey: ["events"], queryFn: () => get<EventItem[]>("/events", { limit: 50 }), refetchInterval: 60_000 });
 
@@ -36,9 +45,22 @@ export const useEvents = () =>
 export function useLedgerRefresh() {
   const qc = useQueryClient();
   return () => {
-    for (const k of ["transactions", "transaction", "dashboard", "accounts", "account", "budgets", "insights", "subscriptions", "events", "tags", "goals"])
+    for (const k of ["transactions", "transaction", "dashboard", "accounts", "account", "budgets", "insights", "subscriptions", "duplicates", "events", "tags", "rules", "goals"])
       qc.invalidateQueries({ queryKey: [k] });
   };
+}
+
+/** Possible duplicates; checking compares all transactions, so not on every focus. */
+export const useDuplicates = () =>
+  useQuery({ queryKey: ["duplicates"], queryFn: () => get<Duplicates>("/duplicates"), staleTime: 300_000, refetchOnWindowFocus: false });
+
+/** Merge, or mark as not the same: one call for the page's buttons. */
+export function useResolveDuplicates() {
+  const refresh = useLedgerRefresh();
+  return useMutation({
+    mutationFn: ({ path, body }: { path: string; body?: unknown }) => post<{ merged?: number; accounts?: number; transactions?: number }>(path, body),
+    onSuccess: refresh,
+  });
 }
 
 export function useUpdateSplit() {

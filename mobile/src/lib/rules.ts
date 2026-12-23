@@ -1,4 +1,4 @@
-import type { Rule } from "./types";
+import type { Account, Rule } from "./types";
 
 export const FIELDS: Record<string, string> = {
   payee: "Payee",
@@ -19,6 +19,7 @@ export const TEXT_OPS: Record<string, string> = { contains: "contains", not_cont
 export const NUM_OPS: Record<string, string> = { equals: "=", gt: ">", gte: "≥", lt: "<", lte: "≤", between: "between" };
 export const ACTIONS: Record<string, string> = {
   set_category: "Set category",
+  transfer_to_account: "Transfer with",
   add_tag: "Add tag",
   remove_tag: "Remove tag",
   set_description: "Rename to",
@@ -40,10 +41,11 @@ export const blankRule = (): Draft => ({
   actions: [{ type: "set_category", value: "" }],
 });
 
-export function describeRule(r: Pick<Rule, "triggers" | "actions" | "strict">) {
+export function describeRule(r: Pick<Rule, "triggers" | "actions" | "strict">, accounts?: Pick<Account, "id" | "name">[]) {
+  const name = (x: Rule["actions"][number]) => (x.type === "transfer_to_account" ? (accounts?.find((a) => a.id === Number(x.value))?.name ?? "a deleted account") : x.value);
   const t = r.triggers
     .map((x) => `${FIELDS[x.field] ?? x.field} ${(isNum(x.field) ? NUM_OPS : TEXT_OPS)[x.op] ?? x.op}${x.value !== undefined && x.value !== "" ? ` “${Array.isArray(x.value) ? x.value.join("–") : x.value}”` : ""}`)
     .join(r.strict ? " and " : " or ");
-  const a = r.actions.map((x) => `${(ACTIONS[x.type] ?? x.type).toLowerCase()}${x.value ? ` “${x.value}”` : ""}`).join(", ");
+  const a = r.actions.map((x) => `${(ACTIONS[x.type] ?? x.type).toLowerCase()}${x.value ? ` “${name(x)}”` : ""}`).join(", ");
   return { t, a };
 }

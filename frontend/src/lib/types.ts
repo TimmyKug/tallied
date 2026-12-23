@@ -196,6 +196,9 @@ export interface Subscription {
   cancellation_deadline: string | null;
 }
 
+/** A rule Tallied offers: other accounts keep paying this one by name. */
+export type RuleSuggestion = { account_id: number; account_name: string; payee: string; count: number; total: string; currency: string; rule: Omit<Rule, "id" | "created_by" | "hits"> };
+
 export interface Rule {
   id: number;
   name: string;
@@ -285,3 +288,11 @@ export type Goal = {
   icon: string | null;
   monthly_needed: string | null;
 };
+
+/** The same booking or bank account known twice (GET /duplicates). */
+export interface Duplicates {
+  count: number;
+  sure: number;
+  accounts: { keep_id: number; keep: string; drop_id: number; drop: string; matched: number; overlap: number; sure: boolean }[];
+  transactions: { a: Split; b: Split; days: number; sure: boolean }[];
+}

@@ -12,6 +12,7 @@ import Login from "@/pages/Login";
 import Transactions from "@/pages/Transactions";
 
 // Less-visited screens load on demand.
+const Duplicates = lazy(() => import("@/pages/Duplicates"));
 const Accounts = lazy(() => import("@/pages/Accounts"));
 const AccountDetail = lazy(() => import("@/pages/AccountDetail"));
 const Budgets = lazy(() => import("@/pages/Budgets"));
@@ -53,6 +54,7 @@ function App() {
           <Route index element={<Dashboard />} />
           <Route path="transactions" element={<Transactions />} />
           <Route path="transactions/:id" element={<Transactions />} />
+          <Route path="duplicates" element={<Duplicates />} />
           <Route path="accounts" element={<Accounts />} />
           <Route path="accounts/:id" element={<AccountDetail />} />
           <Route path="budgets" element={<Budgets />} />

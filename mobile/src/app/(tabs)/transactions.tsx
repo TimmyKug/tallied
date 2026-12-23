@@ -3,6 +3,7 @@ import { CircleHelp, Download, Plus } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { DuplicatesBanner } from "@/components/DuplicatesBanner";
 import { useToast } from "@/components/toast";
 import { TxList } from "@/components/TxList";
 import { Chip, IconButton, Money, PageTitle, SearchInput, Sheet, T } from "@/components/ui";
@@ -86,6 +87,7 @@ export default function Transactions() {
           </>
         }
       />
+      <DuplicatesBanner />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         <View style={{ flex: 1 }}>
           <SearchInput value={draft} onChangeText={setDraft} placeholder="Payee, words, category:…, amount>20" />

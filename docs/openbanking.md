@@ -67,7 +67,35 @@ it, so transfers from your other banks match it). An existing account with the s
 and currency is used instead of a new one. The opening balance is set so Tallied's balance
 matches the bank's.
 
+If you already have the account from a file without an IBAN (Finanzguru often exports its own
+ID instead), Tallied recognises it by its bookings during the sync and continues that
+account: categories, tags and notes stay, and nothing is there twice. With too few bookings
+to be sure, it asks under **Duplicates** (linked from Accounts); you can also merge two
+accounts yourself (account → Edit → "Same bank account as").
+
 Pending card payments appear as pending and turn into booked ones when the bank books them.
+
+### PayPal
+
+PayPal gets its own account. It reports a purchase as one booking, even when it collects the
+money from your bank, and the bank shows that as a debit to "PayPal". Until Tallied knows that
+the two belong together, the purchase counts twice.
+
+After three such debits Tallied offers a rule on the overview: "payee contains PayPal → transfer
+with PayPal". Review it, choose **Preview** to see what it would change, then **Save & apply to
+existing**. From then on the bank's debits are transfers to the PayPal account and the purchase,
+with the shop's name, is the expense.
+
+- Debits from before the PayPal account's history stay expenses, as nothing else records them.
+- Until the bank's debit arrives, the PayPal balance is negative by that amount.
+- The offered rule covers debits only. Money PayPal sends to your bank still shows as income
+  there; change its source to the PayPal account by hand.
+- If you change a booking's accounts by hand, rules leave them alone.
+- Should the PayPal connection stop working, switch the rule off until it's back: its transfers
+  aren't spending, and the purchases would be missing.
+
+The same rule works for other accounts, such as Revolut top-ups or cash withdrawals to a wallet
+account you keep by hand.
 
 ## Day to day
 
