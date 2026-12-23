@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { DialogHost } from "@/components/dialog";
+import { LockCover } from "@/components/LockScreen";
 import { ToastProvider } from "@/components/toast";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { queryClient } from "@/lib/queries";
@@ -51,7 +52,7 @@ function Navigator() {
         <Stack.Protected guard={status === "locked"}>
           <Stack.Screen name="lock" options={{ headerShown: false, animation: "fade" }} />
         </Stack.Protected>
-        <Stack.Protected guard={status === "signedIn"}>
+        <Stack.Protected guard={status === "signedIn" || status === "relocked"}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="tx/[id]" options={{ title: "", presentation: "card" }} />
           <Stack.Screen name="tx/new" options={{ title: "New transaction", presentation: "modal", animation: "slide_from_bottom" }} />
@@ -76,6 +77,7 @@ function Navigator() {
           <Stack.Screen name="settings/danger" options={{ title: "" }} />
         </Stack.Protected>
       </Stack>
+      {status === "relocked" && <LockCover />}
     </NavThemeProvider>
   );
 }

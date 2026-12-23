@@ -12,7 +12,11 @@ import { queryClient } from "./queries";
 import { getPref, getSecret, setPref, setSecret } from "./storage";
 import type { User } from "./types";
 
-type Status = "loading" | "signedOut" | "locked" | "signedIn";
+/**
+ * "locked": started locked, nothing is mounted yet. "relocked": locked while in use; the open
+ * screens stay mounted under the lock screen, so unlocking returns to them.
+ */
+type Status = "loading" | "signedOut" | "locked" | "relocked" | "signedIn";
 
 type AuthCtx = {
   status: Status;
@@ -80,7 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const since = backgroundSince.current;
         backgroundSince.current = null;
         if (lockEnabled && since && Date.now() - since > LOCK_AFTER_MS) {
-          setStatus((s) => (s === "signedIn" ? "locked" : s));
+          setStatus((s) => (s === "signedIn" ? "relocked" : s));
         }
       }
     });

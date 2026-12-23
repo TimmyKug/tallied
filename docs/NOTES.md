@@ -178,6 +178,9 @@ UI that is pleasant to use. Records *and* budgeting.
   restricted application) is an error now; the callback used to report success and the
   first sync cleared the warning. Its session is ended, so clients offer Approve. The API
   can't tell which banks or accounts are linked, nor that some were left out.
+- 2026-12-23: app 0.2.6 keeps the open screens mounted while locked: the lock screen covers
+  them (a window overlay on iOS, a modal on Android) instead of replacing them, so
+  unlocking returns to the same screen. A cold start still locks before anything is mounted.
 - 2026-12-23: PayPal goes through Enable Banking (its own API needs a business account).
 - 2026-12-23: rule action `transfer_to_account` and a suggestion for it
   (`automation/transfers.py`), instead of PayPal-specific code in the sync: the user sees and
@@ -186,5 +189,5 @@ UI that is pleasant to use. Records *and* budgeting.
   transfer; accounts that do report the incoming side (Revolut) get both merged. Transfers for
   bookings of an account's first sync come out of its opening balance, which had made up for
   them. Such rules need `write:transactions`, so an assistant's rules token can't make them.
-  App 0.2.6 has the action and the suggestion too.
+  App 0.2.8 has the action and the suggestion too.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.
