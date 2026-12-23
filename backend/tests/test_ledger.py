@@ -82,6 +82,31 @@ def test_search_language(client, checking):
     assert client.get("/api/transactions", params={"q": "amount>>"}).status_code == 422
 
 
+def test_search_exclude_keeps_empty_fields(client, checking):
+    # Neither has a counterparty name of its own (NULL), and one has no category.
+    for day, payee, extra in (
+        ("2026-03-02", "Corner Grocer", {"category_name": "Food / Groceries"}),
+        ("2026-03-03", "Kiosk", {}),
+    ):
+        _tx(
+            client,
+            date=day,
+            amount="5",
+            source_id=checking["id"],
+            destination_name=payee,
+            **extra,
+        )
+
+    def payees(q: str) -> list[str]:
+        page = client.get("/api/transactions", params={"q": q}).json()
+        return [s["destination"]["name"] for s in page["items"]]
+
+    assert payees("-kiosk") == ["Corner Grocer"]
+    assert payees("-category:groceries") == ["Kiosk"]
+    assert payees("-category:none") == ["Corner Grocer"]
+    assert payees("-subscription:1") == ["Kiosk", "Corner Grocer"]
+
+
 def test_user_edit_locks_field(client, checking):
     g = _tx(
         client, date="2026-03-02", amount="5", source_id=checking["id"], destination_name="Bakery"

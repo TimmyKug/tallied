@@ -190,6 +190,9 @@ First version.
 - Assistants can preview a new rule before creating it: how many transactions it would change,
   and which (`POST /api/rules/preview`, MCP tool `preview_new_rule`). Rule previews no longer
   list transactions that already have the category.
+- Excluding in a search (`-kiosk`, `-category:groceries`) no longer drops transactions where
+  that field is empty; `-kiosk` used to find nothing at all. "Make a rule" fills in the
+  transaction's category.
 - Changing your password signs out your other browsers and disconnects assistants.
 - CSV and JSON export; German or English number format.
 - PWA, light and dark theme, command palette.
