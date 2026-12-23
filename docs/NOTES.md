@@ -170,6 +170,10 @@ UI that is pleasant to use. Records *and* budgeting.
   Set up: pick the `.pem` with the document picker, copy the redirect URL), so everything
   the web app does, the app does: a check of every API call each client makes found this
   the only gap.
+- 2026-12-23: "Add a bank" was very slow for Germany (1,000+ banks, every row and full-size
+  logo drawn, all again per keystroke). App 0.2.5 uses a virtualised list, sorts once and
+  asks Enable Banking for 96 px logos; the web page adds rows while scrolling. The web list
+  shows a plain icon: the CSP (`img-src 'self'`) always blocked the logos there.
 - 2026-12-23: PayPal goes through Enable Banking (its own API needs a business account).
   First try gave no account and no error: a consent without readable accounts was shown as a
   successful sync; it is an error now.
@@ -180,5 +184,5 @@ UI that is pleasant to use. Records *and* budgeting.
   transfer; accounts that do report the incoming side (Revolut) get both merged. Transfers for
   bookings of an account's first sync come out of its opening balance, which had made up for
   them. Such rules need `write:transactions`, so an assistant's rules token can't make them.
-  App 0.2.5 has the action and the suggestion too.
+  App 0.2.6 has the action and the suggestion too.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.
