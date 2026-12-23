@@ -152,6 +152,8 @@ def _find_cross_source_duplicate(
     for tx in exact_day:
         if tx.id in taken or tx.id in linked:
             continue
+        if (tx.extra or {}).get("paypal_account_id") == account.id:
+            continue  # the bank's side of a PayPal payment, never one of PayPal's bookings
         created_by = tx.group.created_by.removeprefix("import:")
         if _family(created_by) == _family(source):
             continue

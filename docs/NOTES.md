@@ -172,6 +172,9 @@ UI that is pleasant to use. Records *and* budgeting.
   the only gap.
 - 2026-12-23: PayPal goes through Enable Banking (its own API needs a business account).
   First try gave no account and no error: a consent without readable accounts was shown as a
-  successful sync; it is an error now. Still to do once real PayPal bookings are seen: PayPal
-  as its own account, with the bank's PayPal debits booked as transfers to it.
+  successful sync; it is an error now. PayPal reports a purchase funded from the bank as one
+  booking, without the funding, so `importers/enablebanking/paypal.py` turns the bank's
+  PayPal debits into transfers to the PayPal account. It runs only after a successful PayPal
+  sync, so a broken connection can't make spending disappear, and takes the transfers for
+  already-synced purchases out of the opening balance so the balance still matches.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

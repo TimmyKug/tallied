@@ -67,6 +67,22 @@ matches the bank's.
 
 Pending card payments appear as pending and turn into booked ones when the bank books them.
 
+### PayPal
+
+PayPal gets its own account. It reports a purchase as one booking, even when it collects the
+money from your bank, and the bank shows that as a debit to "PayPal". So that the purchase
+counts once, each PayPal sync turns the bank's PayPal debits into transfers to the PayPal
+account; the purchase, with the shop's name, stays the expense. A category you set on the
+debit by hand moves to the purchase. Refunds that PayPal passes on to the bank become
+transfers too.
+
+- Debits from before PayPal's history begins stay expenses, as nothing else records them.
+  Around its start (10 days), only debits with a matching purchase are changed.
+- Until the bank's debit arrives, the PayPal balance is negative by that amount.
+- A payout of PayPal balance to your bank isn't recognised: it shows as income there. Change
+  its source to the PayPal account by hand.
+- A booking you change back stays as you set it, and so do debits you split.
+
 ## Day to day
 
 - The worker syncs every 12 hours (`TALLIED_OPEN_BANKING_SYNC_INTERVAL_MINUTES`). Many banks

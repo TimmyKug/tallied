@@ -24,6 +24,9 @@ First version.
   See `docs/openbanking.md`.
 - Connecting a bank through Enable Banking that passes on no readable account (e.g. one not
   linked to the application yet) now says so instead of showing a successful sync.
+- PayPal through Enable Banking: purchases paid from your bank count once. After each PayPal
+  sync, the bank's PayPal debits (and refunds passed on to the bank) become transfers to the
+  PayPal account; a category you gave the debit moves to the purchase.
 - Bank connections page: all connections in one list, and one plus button to add any
   bank: choose it from a search list, then log in the way it needs (bank's own page, bank
   code and PIN, or phone and PIN). Server setup sits under "Connection methods" for admins.

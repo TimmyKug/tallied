@@ -15,10 +15,20 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import select
 
-from tallied.db.models import Account, AppSetting, Event, OpenBankingConnection, Transaction
+from tallied.db.models import (
+    Account,
+    AccountType,
+    AppSetting,
+    Event,
+    OpenBankingConnection,
+    Transaction,
+    User,
+)
+from tallied.importers.base import Entry
 from tallied.importers.enablebanking import client as ebclient
 from tallied.importers.enablebanking import guard
 from tallied.importers.enablebanking import sync as ebsync
+from tallied.importers.pipeline import import_entries
 
 APP_ID = "0b3f8a52-1c3e-4c7d-9f00-000000000001"
 IBAN = "LT121000011101001000"  # the official example IBAN for Lithuania
@@ -257,9 +267,10 @@ class FakeEnableBanking:
             )
         if path == "/auth" and request.method == "POST":
             body = json.loads(request.content)
-            assert body["aspsp"] == {"name": "Revolut", "country": "LT"}
+            assert body["aspsp"]["name"] in ("Revolut", "PayPal")
             until = datetime.fromisoformat(body["access"]["valid_until"])
-            assert timedelta(days=170) < until - datetime.now(UTC) < timedelta(days=181)
+            if body["aspsp"]["name"] == "Revolut":
+                assert timedelta(days=170) < until - datetime.now(UTC) < timedelta(days=181)
             self.state, self.redirect = body["state"], body["redirect_url"]
             return httpx.Response(
                 200, json={"url": "https://bank.example/consent?x=1", "authorization_id": "a1"}
@@ -622,3 +633,159 @@ def test_approval_started_in_the_app_returns_to_the_app(client, fake):
         follow_redirects=False,
     )
     assert r.headers["location"].startswith("http://localhost:8000/settings/banks?")
+
+
+# --- PayPal -----------------------------------------------------------------------------------
+
+
+def _bank(db, user_id, rows, name="Giro"):
+    """Import bank bookings: (day, amount, counterparty)."""
+    acct = db.scalar(select(Account).where(Account.name == name))
+    if acct is None:
+        acct = Account(user_id=user_id, type=AccountType.ASSET, name=name, currency="EUR")
+        db.add(acct)
+        db.flush()
+    entries = [
+        Entry(date.fromisoformat(d), Decimal(a), counterparty_name=cp, purpose=f"{cp} {d} {a}")
+        for d, a, cp in rows
+    ]
+    import_entries(db, user_id, acct, entries, source="csv", notify=False)
+    db.commit()
+    return acct
+
+
+def _buy(ref, day, amount, shop="Example Shop", kind="DBIT"):
+    return _tx(
+        entry_reference=ref,
+        booking_date=day,
+        value_date=day,
+        credit_debit_indicator=kind,
+        transaction_amount={"amount": amount, "currency": "EUR"},
+        creditor={"name": shop},
+        debtor={"name": shop},
+    )
+
+
+def _connect_paypal(client, fake):
+    fake.accounts = [{"uid": "acc-eur", "identification_hash": "pp", "currency": "EUR"}]
+    fake.balances["acc-eur"] = "0.00"
+    r = client.post(
+        "/api/open-banking/connections", json={"aspsp_name": "PayPal", "aspsp_country": "DE"}
+    )
+    cid = r.json()["connection"]["id"]
+    client.get(
+        "/api/open-banking/callback",
+        params={"state": fake.state, "code": "good-code"},
+        follow_redirects=False,
+    )
+    return cid
+
+
+def _paypal_sync(client, db, cid):
+    r = client.post(f"/api/open-banking/connections/{cid}/sync")
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    return r.json()
+
+
+def _kinds(db, acct):
+    """(day, amount) → type of the account's bookings."""
+    txs = db.scalars(
+        select(Transaction).where(
+            (Transaction.source_id == acct.id) | (Transaction.destination_id == acct.id)
+        )
+    )
+    return {
+        (t.date.isoformat(), str(t.amount.quantize(Decimal("0.01")))): t.type.value for t in txs
+    }
+
+
+PP = "PayPal Europe S.a.r.l. et Cie S.C.A"
+
+
+def test_bank_debits_to_paypal_become_transfers(client, fake, db):
+    _set_app(client)
+    user_id = db.scalar(select(User.id))
+    giro = _bank(
+        db,
+        user_id,
+        [
+            ("2026-09-20", "-9.00", PP),  # before PayPal's history: the only record
+            ("2026-10-02", "-7.00", PP),  # at its start, no purchase known: likewise
+            ("2026-10-03", "-20.00", PP),
+            ("2026-10-20", "-15.00", PP),  # part of the purchase came from PayPal balance
+            ("2026-10-21", "-20.00", "Corner Bakery"),
+            ("2026-10-25", "20.00", PP),  # the refund, passed on
+            ("2026-10-26", "50.00", PP),  # a payout: nothing at PayPal explains it
+        ],
+    )
+    fake.eur = [
+        _buy("p1", "2026-10-01", "20.00"),
+        _buy("p2", "2026-10-18", "18.00"),
+        _buy("p3", "2026-10-24", "20.00", kind="CRDT"),
+    ]
+    cid = _connect_paypal(client, fake)
+    out = _paypal_sync(client, db, cid)
+    assert out["stats"]["transfers_matched"] == 3
+    # The balance still matches PayPal's.
+    assert out["accounts"][0]["in_sync"], out["accounts"]
+    assert _kinds(db, giro) == {
+        ("2026-09-20", "9.00"): "withdrawal",
+        ("2026-10-02", "7.00"): "withdrawal",
+        ("2026-10-03", "20.00"): "transfer",
+        ("2026-10-20", "15.00"): "transfer",
+        ("2026-10-21", "20.00"): "withdrawal",
+        ("2026-10-25", "20.00"): "transfer",
+        ("2026-10-26", "50.00"): "deposit",
+    }
+
+    # Syncing again changes nothing.
+    out = _paypal_sync(client, db, cid)
+    assert out["stats"]["transfers_matched"] == 0 and out["accounts"][0]["in_sync"]
+
+
+def test_paypal_purchases_after_the_first_sync(client, fake, db):
+    _set_app(client)
+    user_id = db.scalar(select(User.id))
+    # The purchase is known at the first sync, the bank's debit comes later.
+    fake.eur = [_buy("p1", "2026-10-01", "5.00"), _buy("p2", "2026-11-01", "20.00")]
+    cid = _connect_paypal(client, fake)
+    assert _paypal_sync(client, db, cid)["accounts"][0]["in_sync"]
+    giro = _bank(db, user_id, [("2026-11-03", "-20.00", PP)])
+    out = _paypal_sync(client, db, cid)
+    assert out["stats"]["transfers_matched"] == 1 and out["accounts"][0]["in_sync"]
+
+    # A new purchase: PayPal is owed the money until the bank's debit arrives.
+    fake.eur.append(_buy("p3", "2026-11-10", "30.00"))
+    out = _paypal_sync(client, db, cid)
+    assert Decimal(out["accounts"][0]["balance"]) == Decimal("-30")
+    _bank(db, user_id, [("2026-11-12", "-30.00", PP)])
+    out = _paypal_sync(client, db, cid)
+    assert out["stats"]["transfers_matched"] == 1 and out["accounts"][0]["in_sync"]
+    assert set(_kinds(db, giro).values()) == {"transfer"}
+
+    # A same-day refund of the same amount is its own booking, not the bank's transfer.
+    fake.eur.append(_buy("p4", "2026-11-12", "30.00", kind="CRDT"))
+    assert _paypal_sync(client, db, cid)["stats"]["created"] == 1
+
+
+def test_the_users_edits_to_paypal_debits_win(client, fake, db):
+    _set_app(client)
+    user_id = db.scalar(select(User.id))
+    giro = _bank(db, user_id, [("2026-10-03", "-20.00", PP)])
+    debit = db.scalar(select(Transaction))
+    url = f"/api/transactions/{debit.id}"
+    assert client.patch(url, json={"category_name": "Hobby"}).status_code == 200
+    fake.eur = [_buy("p1", "2026-10-01", "20.00"), _buy("p0", "2026-10-01", "3.00")]
+    cid = _connect_paypal(client, fake)
+    _paypal_sync(client, db, cid)
+    # The category the user gave the bank's debit is on the purchase now.
+    purchase = db.scalar(select(Transaction).where(Transaction.external_id == "eb:p1"))
+    assert purchase.category.name == "Hobby"
+    assert purchase.provenance["category_id"]["locked"]
+
+    # Changed back by hand: it stays that way.
+    r = client.patch(url, json={"destination_name": "PayPal"})
+    assert r.status_code == 200, r.text
+    _paypal_sync(client, db, cid)
+    assert set(_kinds(db, giro).values()) == {"withdrawal"}
