@@ -139,6 +139,8 @@ UI that is pleasant to use. Records *and* budgeting.
 ## Open
 
 - Details are decided per milestone; see [`PLAN.md`](PLAN.md) §16 for the order.
+- Login (OAuth) for the MCP server, so cloud-hosted assistants can connect: proposed in
+  [`mcp-login.md`](mcp-login.md), not built.
 
 ## Status
 
