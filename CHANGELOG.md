@@ -148,6 +148,8 @@ First version.
   and the redirect URL is one tap to copy. Nothing needs the web app any more.
 - App 0.2.5: "Add a bank" no longer lags: the list only draws the banks on screen and loads
   small logos. Its search ignores accents ("koln" finds "Köln").
+- App 0.2.6: unlocking after a while in the background returns to the screen you were on
+  (with open sheets and typed text) instead of the start page.
 - App 0.2.7: split a transaction into parts and link refunds, as on the web; lists show the
   whole transaction above its parts.
 

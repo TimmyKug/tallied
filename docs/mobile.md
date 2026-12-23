@@ -18,7 +18,8 @@ then your username and password. It signs in once, creates an API token named
 on the server; you can also revoke it under **Settings → API & assistants**.
 
 Optional **App lock** (Settings) asks for your fingerprint, face or device PIN when the app
-opens and after a minute in the background.
+opens and after a minute in the background. Unlocking returns to the screen you were on;
+only when the phone has closed the app in the meantime does it start on the overview.
 
 ## Installing on Android with Obtainium
 
