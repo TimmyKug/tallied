@@ -1,1 +1,0 @@
-export{t as AccountDialog,r as COLORS,i as ROLE_LABELS,n as default,a as maskIban}from"./Accounts-Ds8cJqsA.js";
