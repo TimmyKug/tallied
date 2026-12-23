@@ -3,6 +3,7 @@ import { ArrowRight, CalendarClock, Inbox, Sparkles, TrendingDown, TrendingUp, U
 import { useState } from "react";
 import { Link } from "react-router";
 import { BalanceArea, CashFlowBars, CategoryDonut, Delta } from "@/components/charts";
+import { RuleSuggestions } from "@/components/RuleSuggestions";
 import { TxRow } from "@/components/TxRow";
 import { TxSheet } from "@/components/TxSheet";
 import { Badge, Card, CardHeader, CategoryDot, Empty, Money, Progress, Skeleton } from "@/components/ui";
@@ -73,6 +74,8 @@ export default function Dashboard() {
           )}
         </div>
       </section>
+
+      <RuleSuggestions />
 
       {d.month.uncategorised > 0 && (
         <Link

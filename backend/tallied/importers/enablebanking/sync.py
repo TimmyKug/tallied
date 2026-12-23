@@ -48,7 +48,6 @@ from tallied.db.models import (
 )
 from tallied.domain import ledger
 from tallied.importers.base import Entry
-from tallied.importers.enablebanking import paypal
 from tallied.importers.enablebanking.client import ApiError, Client, check_private_key
 from tallied.importers.pipeline import ImportStats, import_entries
 from tallied.notify.events import emit
@@ -820,7 +819,6 @@ def _sync(
     result = SyncResult(connection_id=conn.id)
     today = date.today()
     totals = ImportStats()
-    paypal_ids = {v for v in (conn.account_map or {}).values() if v}
     for info in conn.session_accounts or []:
         uid = info.get("uid")
         if not uid:
@@ -868,9 +866,6 @@ def _sync(
             log.info("balance for account %s unavailable: %s", acct.id, e)
         if bank_balance is not None and not had_history:
             _align_opening_balance(db, acct, bank_balance)
-        if paypal.is_paypal(conn.aspsp_name):
-            paypal_ids.add(acct.id)
-            totals.transfers_matched += paypal.link_bank_bookings(db, acct, paypal_ids)
         ours = ledger.balances(db, conn.user_id, [acct.id], include_pending=False).get(acct.id)
         iban = info.get("iban") or ""
         result.accounts.append(

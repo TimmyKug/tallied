@@ -4,6 +4,7 @@ import { ArrowRight, Inbox, Plus, Sparkles, TrendingDown, TrendingUp, Upload } f
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { BalanceArea, CashFlowBars, CategoryDonut, Delta } from "@/components/charts";
+import { RuleSuggestions } from "@/components/RuleSuggestions";
 import { TopBar } from "@/components/TopBar";
 import { TxRow } from "@/components/TxRow";
 import { Badge, Card, CardHeader, CategoryDot, Dot, ErrorState, Fab, Gap, HStack, Money, Progress, Screen, Skeleton, T } from "@/components/ui";
@@ -110,6 +111,7 @@ export default function Overview() {
           {nw.length > 1 ? <BalanceArea id="nw" height={120} showAxis={false} label="Net worth" data={nw.map((p) => ({ date: p.date, value: toNum(p.net_worth) }))} /> : <View style={{ height: 24 }} />}
         </View>
 
+        <RuleSuggestions style={{ marginTop: 12 }} />
         {d.month.uncategorised > 0 && (
           <Pressable
             onPress={() => router.push({ pathname: "/transactions", params: { q: "is:uncategorized" } })}

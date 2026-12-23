@@ -2,12 +2,13 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Eye, Play, Plus, Trash2, Wand2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
+import { RuleSuggestions } from "@/components/RuleSuggestions";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, Dialog, Empty, ErrorNote, Field, Input, PageHeader, Select, Skeleton, Toggle } from "@/components/ui";
 import { del, get, post, put } from "@/lib/api";
 import { cx } from "@/lib/format";
-import { categoryIndex, useCategories, useLedgerRefresh } from "@/lib/queries";
-import type { Rule } from "@/lib/types";
+import { categoryIndex, useAccounts, useCategories, useLedgerRefresh, useRuleSuggestions } from "@/lib/queries";
+import type { Account, Rule } from "@/lib/types";
 
 const FIELDS: Record<string, string> = {
   payee: "Payee",
@@ -28,6 +29,7 @@ const TEXT_OPS: Record<string, string> = { contains: "contains", not_contains: "
 const NUM_OPS: Record<string, string> = { equals: "=", gt: ">", gte: "≥", lt: "<", lte: "≤", between: "between" };
 const ACTIONS: Record<string, string> = {
   set_category: "Set category",
+  transfer_to_account: "Transfer with",
   add_tag: "Add tag",
   remove_tag: "Remove tag",
   set_description: "Rename to",
@@ -42,16 +44,19 @@ const isNum = (f: string) => f === "amount" || f === "date_day";
 type Draft = { id?: number; name: string; strict: boolean; stop_processing: boolean; active: boolean; triggers: Rule["triggers"]; actions: Rule["actions"] };
 const blank = (): Draft => ({ name: "", strict: true, stop_processing: false, active: true, triggers: [{ field: "payee", op: "contains", value: "" }], actions: [{ type: "set_category", value: "" }] });
 
-function describe(r: Pick<Rule, "triggers" | "actions" | "strict">) {
+function describe(r: Pick<Rule, "triggers" | "actions" | "strict">, accounts?: Pick<Account, "id" | "name">[]) {
+  const name = (x: Rule["actions"][number]) => (x.type === "transfer_to_account" ? (accounts?.find((a) => a.id === Number(x.value))?.name ?? "a deleted account") : x.value);
   const t = r.triggers
     .map((x) => `${FIELDS[x.field] ?? x.field} ${(isNum(x.field) ? NUM_OPS : TEXT_OPS)[x.op] ?? x.op}${x.value !== undefined && x.value !== "" ? ` “${Array.isArray(x.value) ? x.value.join("–") : x.value}”` : ""}`)
     .join(r.strict ? " and " : " or ");
-  const a = r.actions.map((x) => `${(ACTIONS[x.type] ?? x.type).toLowerCase()}${x.value ? ` “${x.value}”` : ""}`).join(", ");
+  const a = r.actions.map((x) => `${(ACTIONS[x.type] ?? x.type).toLowerCase()}${x.value ? ` “${name(x)}”` : ""}`).join(", ");
   return { t, a };
 }
 
 export default function Rules() {
   const rules = useQuery({ queryKey: ["rules"], queryFn: () => get<Rule[]>("/rules") });
+  const { data: accounts } = useAccounts();
+  const suggestions = useRuleSuggestions();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [params, setParams] = useSearchParams();
   const from = params.get("from");
@@ -61,6 +66,14 @@ export default function Rules() {
       .then((d) => setDraft({ ...blank(), ...d }))
       .finally(() => setParams({}, { replace: true }));
   }, [from, setParams]);
+  // "Review rule" on a suggestion (here or on the overview): open it in the editor.
+  const suggested = params.get("suggestion");
+  useEffect(() => {
+    if (!suggested || !suggestions.data) return;
+    const s = suggestions.data.find((x) => x.account_id === Number(suggested));
+    if (s) setDraft({ ...blank(), ...s.rule });
+    setParams({}, { replace: true });
+  }, [suggested, suggestions.data, setParams]);
 
   return (
     <div>
@@ -69,6 +82,7 @@ export default function Rules() {
         subtitle="Teach Tallied once; it handles every matching transaction from then on."
         actions={<Button variant="primary" icon={Plus} onClick={() => setDraft(blank())}>New rule</Button>}
       />
+      <RuleSuggestions className="mb-4" />
       {rules.isPending ? (
         <Skeleton className="h-48" />
       ) : !rules.data?.length ? (
@@ -81,7 +95,7 @@ export default function Rules() {
         <Card>
           <ul className="divide-y divide-line/60">
             {rules.data.map((r) => {
-              const { t, a } = describe(r);
+              const { t, a } = describe(r, accounts);
               return (
                 <li key={r.id}>
                   <button onClick={() => setDraft({ ...r })} className={cx("flex w-full items-start gap-4 px-5 py-4 text-left transition hover:bg-surface-2", !r.active && "opacity-50")}>
@@ -117,6 +131,7 @@ function RuleDialog({ draft, onClose }: { draft: Draft | null; onClose: () => vo
   }, [draft]);
   const { data: cats } = useCategories();
   const idx = categoryIndex(cats);
+  const { data: accounts } = useAccounts();
   const refresh = useLedgerRefresh();
   const toast = useToast();
   const [preview, setPreview] = useState<{ transaction_id: number; description?: string; changes: Record<string, unknown> }[] | null>(null);
@@ -203,6 +218,11 @@ function RuleDialog({ draft, onClose }: { draft: Draft | null; onClose: () => vo
                     <option value="">Choose a category…</option>
                     {idx.sorted.map((c) => <option key={c.id} value={idx.fullName(c)}>{idx.fullName(c)}</option>)}
                   </Select>
+                ) : a.type === "transfer_to_account" ? (
+                  <Select value={String(a.value ?? "")} onChange={(e) => setA(i, { value: e.target.value })} aria-label="Account">
+                    <option value="">Choose your account…</option>
+                    {accounts?.map((x) => <option key={x.id} value={String(x.id)}>{x.name}</option>)}
+                  </Select>
                 ) : !NO_ACTION_VALUE.has(a.type) ? (
                   <Input value={String(a.value ?? "")} onChange={(e) => setA(i, { value: e.target.value })} />
                 ) : (
@@ -227,7 +247,7 @@ function RuleDialog({ draft, onClose }: { draft: Draft | null; onClose: () => vo
             <div className="mb-2 text-sm font-medium">{preview.length ? `Would change ${preview.length} transaction${preview.length === 1 ? "" : "s"}` : "Matches nothing that would change."}</div>
             <ul className="max-h-40 space-y-1 overflow-y-auto text-xs text-muted">
               {preview.slice(0, 50).map((p) => (
-                <li key={p.transaction_id} className="truncate">#{p.transaction_id} {p.description} → {Object.entries(p.changes).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`).join("; ")}</li>
+                <li key={p.transaction_id} className="truncate">#{p.transaction_id} {p.description} → {Object.entries(p.changes).map(([k, v]) => `${k.replaceAll("_", " ")}: ${Array.isArray(v) ? v.join(", ") : v}`).join("; ")}</li>
               ))}
             </ul>
             <p className="mt-2 text-[11px] text-faint">Fields you edited by hand are never changed.</p>

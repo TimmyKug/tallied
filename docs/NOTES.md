@@ -172,9 +172,12 @@ UI that is pleasant to use. Records *and* budgeting.
   the only gap.
 - 2026-12-23: PayPal goes through Enable Banking (its own API needs a business account).
   First try gave no account and no error: a consent without readable accounts was shown as a
-  successful sync; it is an error now. PayPal reports a purchase funded from the bank as one
-  booking, without the funding, so `importers/enablebanking/paypal.py` turns the bank's
-  PayPal debits into transfers to the PayPal account. It runs only after a successful PayPal
-  sync, so a broken connection can't make spending disappear, and takes the transfers for
-  already-synced purchases out of the opening balance so the balance still matches.
+  successful sync; it is an error now.
+- 2026-12-23: rule action `transfer_to_account` and a suggestion for it
+  (`automation/transfers.py`), instead of PayPal-specific code in the sync: the user sees and
+  controls it, and it fits any own account the bank names only by the service. PayPal reports
+  a purchase funded from the bank without the funding, so the bank's debit becomes the
+  transfer; accounts that do report the incoming side (Revolut) get both merged. Transfers for
+  bookings of an account's first sync come out of its opening balance, which had made up for
+  them. Such rules need `write:transactions`, so an assistant's rules token can't make them.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

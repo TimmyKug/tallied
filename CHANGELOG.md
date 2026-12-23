@@ -24,9 +24,6 @@ First version.
   See `docs/openbanking.md`.
 - Connecting a bank through Enable Banking that passes on no readable account (e.g. one not
   linked to the application yet) now says so instead of showing a successful sync.
-- PayPal through Enable Banking: purchases paid from your bank count once. After each PayPal
-  sync, the bank's PayPal debits (and refunds passed on to the bank) become transfers to the
-  PayPal account; a category you gave the debit moves to the purchase.
 - Bank connections page: all connections in one list, and one plus button to add any
   bank: choose it from a search list, then log in the way it needs (bank's own page, bank
   code and PIN, or phone and PIN). Server setup sits under "Connection methods" for admins.
@@ -89,6 +86,11 @@ First version.
   current one, so imported history says which year it's from (web, and app 0.1.4).
 
 **Automation**
+- Rule action "Transfer with" one of your accounts, for payments the bank names only by the
+  service: PayPal debits, card top-ups, cash withdrawals. If that account's own statement has
+  the incoming side, both become one booking. Tallied notices when your accounts keep paying
+  another of yours by name (e.g. a connected PayPal account) and offers the rule on the
+  overview and the rules page, in the web app and the phone app.
 - Rules with dry-run preview; payee memory; a small local classifier; built-in knowledge of
   common German and European merchants for the first import. Your own edits always win.
 - After categorising one transaction by hand, file the payee's other uncategorised ones in

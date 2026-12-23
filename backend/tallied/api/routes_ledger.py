@@ -693,6 +693,12 @@ def update_transaction(
             )
             tx.type = ledger.infer_type(src, dst)
             tx.source, tx.destination = src, dst
+            if caller.acts_as_owner:
+                # Rules must not turn it back into a transfer (or into another one).
+                tx.provenance = {
+                    **(tx.provenance or {}),
+                    "accounts": {"by": "user", "locked": True},
+                }
     except LedgerError as e:
         raise _422(e) from e
     audit.record(

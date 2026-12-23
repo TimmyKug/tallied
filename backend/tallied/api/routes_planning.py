@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -22,21 +22,27 @@ from tallied.api.schemas import (
     RuleChange,
     RuleIn,
     RuleOut,
+    RuleSuggestion,
     SubscriptionIn,
     SubscriptionOut,
     SubscriptionUpdate,
 )
 from tallied.automation import rules as rules_engine
+from tallied.automation import transfers
 from tallied.automation.subscriptions import cancellation_deadline, detect_and_store, monthly_cost
 from tallied.db import get_db
 from tallied.db.models import (
+    OWN_ACCOUNT_TYPES,
     Budget,
     PiggyBank,
     Rule,
     Subscription,
     SubscriptionStatus,
     Transaction,
+    TransactionGroup,
+    User,
 )
+from tallied.domain import ledger
 from tallied.domain.planning import budget_status, piggy_monthly_needed
 from tallied.domain.search import SearchError, build_filter
 
@@ -262,18 +268,61 @@ def list_rules(caller: Caller = Depends(require("read")), db: Session = Depends(
     ).all()
 
 
-def _validate_rule(body: RuleIn) -> None:
+def _may_change_accounts(actions: list[dict], caller: Caller) -> None:
+    """A rule can't do more than the token it comes from: transfers change the ledger."""
+    if rules_engine.changes_accounts(actions) and not caller.allows("write:transactions"):
+        raise HTTPException(403, "rules that make transfers need write:transactions")
+
+
+def _validate_rule(db: Session, body: RuleIn, caller: Caller) -> None:
     try:
         rules_engine.validate(body.triggers, body.actions)
-    except rules_engine.RuleError as e:
+        _may_change_accounts(body.actions, caller)
+        for a in body.actions:
+            if a["type"] == transfers.ACTION:
+                acct = ledger.get_account(db, caller.user.id, int(str(a["value"])))
+                if acct.type not in OWN_ACCOUNT_TYPES:
+                    raise rules_engine.RuleError("a transfer needs one of your own accounts")
+    except (rules_engine.RuleError, ledger.LedgerError) as e:
         raise HTTPException(422, str(e)) from e
+
+
+@router.get("/rules/suggestions", response_model=list[RuleSuggestion])
+def rule_suggestions(caller: Caller = Depends(require("read")), db: Session = Depends(get_db)):
+    """Rules Tallied would add: accounts of yours that your other accounts pay by name."""
+    return [
+        RuleSuggestion(
+            account_id=s.account.id,
+            account_name=s.account.name,
+            payee=s.payee,
+            count=s.count,
+            total=s.total,
+            currency=s.account.currency,
+            rule=RuleIn(**s.rule()),
+        )
+        for s in transfers.suggestions(db, caller.user)
+    ]
+
+
+@router.post("/rules/suggestions/{account_id}/dismiss", status_code=204)
+def dismiss_rule_suggestion(
+    account_id: int, caller: Caller = Depends(require("write:rules")), db: Session = Depends(get_db)
+):
+    user = db.get(User, caller.user.id)
+    assert user is not None
+    old = (user.settings or {}).get(transfers.DISMISSED) or []
+    user.settings = {
+        **(user.settings or {}),
+        transfers.DISMISSED: sorted({*old, account_id}),
+    }
+    db.commit()
 
 
 @router.post("/rules", response_model=RuleOut, status_code=201)
 def create_rule(
     body: RuleIn, caller: Caller = Depends(require("write:rules")), db: Session = Depends(get_db)
 ):
-    _validate_rule(body)
+    _validate_rule(db, body, caller)
     r = Rule(
         user_id=caller.user.id,
         created_by="user" if caller.acts_as_owner else caller.actor,
@@ -301,7 +350,7 @@ def update_rule(
     caller: Caller = Depends(require("write:rules")),
     db: Session = Depends(get_db),
 ):
-    _validate_rule(body)
+    _validate_rule(db, body, caller)
     r = _owned(db, Rule, rule_id, caller)
     before = RuleOut.model_validate(r).model_dump()
     for k, v in body.model_dump().items():
@@ -350,6 +399,8 @@ def apply_rule(
     With dry_run (default) nothing changes; the response previews what would.
     """
     r = _owned(db, Rule, rule_id, caller)
+    if not body.dry_run:
+        _may_change_accounts(r.actions, caller)
     try:
         cond = build_filter(body.query, caller.user.id)
     except SearchError as e:
@@ -362,12 +413,15 @@ def apply_rule(
             selectinload(Transaction.source),
             selectinload(Transaction.destination),
             selectinload(Transaction.category),
+            selectinload(Transaction.group).selectinload(TransactionGroup.splits),
         )
         .order_by(Transaction.date.desc())
         .limit(10000)
     ).all()
     out: list[RuleChange] = []
     for tx in txs:
+        if not inspect(tx).persistent:
+            continue  # merged into another booking a moment ago
         if not rules_engine.rule_matches(r, tx):
             continue
         outcome = rules_engine.apply_actions(db, r, tx, dry_run=body.dry_run)

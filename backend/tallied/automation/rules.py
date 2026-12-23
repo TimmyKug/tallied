@@ -11,7 +11,8 @@ An action is ``{"type": ..., "value": ...}``:
 
     set_category (name, "Parent / Child" or id), clear_category, set_budget (id),
     add_tag, remove_tag, set_description, append_notes, mark_reviewed,
-    link_subscription (id)
+    link_subscription (id), transfer_to_account (id of an own account: the booking becomes
+    a transfer with it, money going the way it went)
 
 Actions never touch a field the owner locked (see Transaction.provenance).
 """
@@ -25,7 +26,8 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from tallied.db.models import OWN_ACCOUNT_TYPES, Rule, Transaction
+from tallied.automation import transfers
+from tallied.db.models import OWN_ACCOUNT_TYPES, Account, Rule, Transaction
 from tallied.domain import ledger
 
 TRIGGER_FIELDS = {
@@ -64,6 +66,7 @@ ACTION_TYPES = {
     "append_notes",
     "mark_reviewed",
     "link_subscription",
+    transfers.ACTION,
 }
 
 
@@ -89,6 +92,13 @@ def validate(triggers: list[dict[str, Any]], actions: list[dict[str, Any]]) -> N
     for a in actions:
         if a.get("type") not in ACTION_TYPES:
             raise RuleError(f"unknown action {a.get('type')!r}")
+        if a["type"] == transfers.ACTION and not str(a.get("value") or "").isdigit():
+            raise RuleError("choose the account for the transfer")
+
+
+def changes_accounts(actions: list[dict[str, Any]]) -> bool:
+    """Whether a rule changes the ledger itself, not only annotations."""
+    return any(a.get("type") == transfers.ACTION for a in actions)
 
 
 def _num(v: Any) -> Decimal:
@@ -223,6 +233,7 @@ def apply_actions(db: Session, rule: Rule, tx: Transaction, *, dry_run: bool = F
             "append_notes": "notes",
             "mark_reviewed": "reviewed",
             "link_subscription": "subscription_id",
+            transfers.ACTION: transfers.FIELD,
         }[kind]
         if _locked(tx, f):
             out.skipped_locked.append(f)
@@ -282,6 +293,15 @@ def apply_actions(db: Session, rule: Rule, tx: Transaction, *, dry_run: bool = F
                     tx.notes = ((tx.notes + "\n") if tx.notes else "") + str(value)
                     _mark(tx, f, by)
                 out.changes["notes"] = str(value)
+        elif kind == transfers.ACTION:
+            account = db.get(Account, int(str(value)))
+            if account is not None and transfers.can_transfer(
+                tx, account, transfers.history_start(db, account)
+            ):
+                if not dry_run:
+                    transfers.make_transfer(db, tx, account)
+                    _mark(tx, f, by)
+                out.changes["transfer_with"] = account.name
         elif kind == "mark_reviewed" and not tx.reviewed:
             if not dry_run:
                 tx.reviewed = True
