@@ -198,7 +198,10 @@ UI that is pleasant to use. Records *and* budgeting.
   the web app does, the app does: a check of every API call each client makes found this
   the only gap.
 - 2026-12-23: duplicates between Finanzguru and bank connections: automatic merging of
-  accounts and bookings, a Duplicates page, merging by hand (web and app 0.2.8).
+  accounts and bookings, a Duplicates page, merging by hand (web and app 0.2.9).
+  Merging two copies of a transfer a rule made puts one back into the opening balance; a
+  rule's target follows a merged account; a booking whose accounts the user chose is never
+  merged into a rule's transfer.
 - 2026-12-23: "Add a bank" was very slow for Germany (1,000+ banks, every row and full-size
   logo drawn, all again per keystroke). App 0.2.5 uses a virtualised list, sorts once and
   asks Enable Banking for 96 px logos; the web page adds rows while scrolling. The web list
@@ -212,4 +215,14 @@ UI that is pleasant to use. Records *and* budgeting.
   unlocking returns to the same screen. A cold start still locks before anything is mounted.
 - 2026-12-23: splitting transactions and refunds in the web app and the mobile app, splits
   imported from Finanzguru. App 0.2.7. 212 backend tests.
+- 2026-12-23: PayPal goes through Enable Banking (its own API needs a business account).
+- 2026-12-23: rule action `transfer_to_account` and a suggestion for it
+  (`automation/transfers.py`), instead of PayPal-specific code in the sync: the user sees and
+  controls it, and it fits any own account the bank names only by the service. PayPal reports
+  a purchase funded from the bank without the funding, so the bank's debit becomes the
+  transfer; accounts that do report the incoming side (Revolut) get both merged. Transfers for
+  bookings of an account's first sync come out of its opening balance, which had made up for
+  them. Such rules need `write:transactions`, so an assistant's rules token can't make them.
+  Split bookings and expenses with a linked refund stay as the user arranged them.
+  App 0.2.8 has the action and the suggestion too.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

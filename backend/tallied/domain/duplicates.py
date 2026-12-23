@@ -32,6 +32,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, aliased
 
 from tallied import audit
+from tallied.automation import transfers
 from tallied.db.models import (
     OWN_ACCOUNT_TYPES,
     Account,
@@ -125,6 +126,7 @@ def _bookings(db: Session, user_id: int, account_id: int) -> list[Booking]:
             Transaction.end_to_end_id,
             Transaction.external_id,
             Transaction.extra,
+            Transaction.provenance,
             TransactionGroup.created_by,
             src.name.label("src_name"),
             src.iban.label("src_iban"),
@@ -163,9 +165,13 @@ def _bookings(db: Session, user_id: int, account_id: int) -> list[Booking]:
         name = r.counterparty_name or (r.dst_name if outgoing else r.src_name)
         if name and name != "(unknown)":
             b.names.add(name)
-        # A payee's own IBAN isn't used: payees collect several.
+        # A payee's own IBAN isn't used: payees collect several. Nor is that of an account a
+        # rule chose: the statement names only the service, or gives another IBAN.
+        by_rule = str((r.provenance or {}).get(transfers.FIELD, {}).get("by") or "")
         iban = r.counterparty_iban or (
-            (r.dst_iban if outgoing else r.src_iban) if transfer else None
+            (r.dst_iban if outgoing else r.src_iban)
+            if transfer and not by_rule.startswith("rule:")
+            else None
         )
         if iban:
             b.ibans.add(iban.replace(" ", "").upper())
@@ -460,6 +466,8 @@ def _take_over(keep: Transaction, drop: Transaction, *, split: bool) -> None:
     theirs = drop.provenance or {}
     if "split" in theirs and "split" not in prov:
         prov["split"] = theirs["split"]  # the user (un)did a split: imports keep it that way
+    if theirs.get(transfers.FIELD, {}).get("locked"):
+        prov[transfers.FIELD] = theirs[transfers.FIELD]  # rules must not change the accounts
     if not split:
         for f in ("category_id", "budget_id"):
             if _by_rank(drop, f) > _by_rank(keep, f):
@@ -595,11 +603,19 @@ def merge_groups(
     if drop.splits[0].type == TransactionType.TRANSFER != keep.splits[0].type:
         # The other account would lose its side of the transfer.
         raise LedgerError("one is split, the other a transfer; undo the split first")
+    if transfers.made_by_rule(keep.splits[0]) and any(
+        t.type != TransactionType.TRANSFER
+        and (t.provenance or {}).get(transfers.FIELD, {}).get("locked")
+        for t in drop.splits
+    ):
+        raise LedgerError("a rule made one a transfer, you chose otherwise for the other")
     pairs = _part_pairs(keep, drop)
     refunds = _refund_moves(keep, pairs)
     kept_id, dropped_id = keep.id, drop.id
     before = _snapshot(drop)
     target = keep.splits[0]
+    if target.type == drop.splits[0].type == TransactionType.TRANSFER:
+        transfers.merge_transfers(target, drop.splits[0])
     for mine, theirs in pairs:
         _take_over(mine, theirs, split=len(keep.splits) > len(drop.splits))
     for refund, expense in refunds:
@@ -889,6 +905,10 @@ def _first_day(db: Session, account_id: int) -> date | None:
     return db.scalar(select(func.min(Transaction.date)).where(ledger.touching(account_id)))
 
 
+def _transfers_with(action: dict[str, Any], account_id: int) -> bool:
+    return action.get("type") == transfers.ACTION and str(action.get("value")) == str(account_id)
+
+
 def merge_accounts(
     db: Session, user_id: int, src: Account, dst: Account, *, actor: str = "duplicates"
 ) -> int:
@@ -963,6 +983,18 @@ def merge_accounts(
                 else t
                 for t in rule.triggers
             ]
+        if any(_transfers_with(a, src_id) for a in rule.actions):
+            rule.actions = [
+                {**a, "value": str(dst_id)} if _transfers_with(a, src_id) else a
+                for a in rule.actions
+            ]
+    user = db.get(User, user_id)
+    declined = (user.settings or {}).get(transfers.DISMISSED) or [] if user else []
+    if user is not None and src_id in declined:
+        user.settings = {
+            **(user.settings or {}),
+            transfers.DISMISSED: sorted({dst_id if i == src_id else i for i in declined}),
+        }
     if synced is src and src.iban:
         dst.iban, dst.bic = src.iban, src.bic or dst.bic
     for f in ("iban", "bic", "account_number", "role", "group", "color", "icon"):

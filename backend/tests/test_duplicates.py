@@ -502,3 +502,133 @@ def test_a_split_never_replaces_a_transfer(db, user_id):
     other = next(t for t in txs(db, acct) if t.group_id != group.id)
     with pytest.raises(ledger.LedgerError, match="transfer"):
         duplicates.merge_groups(db, user_id, group.id, other.group_id)
+
+
+# --- together with rules that make transfers ----------------------------------------------------
+
+PAYPAL = "PayPal Europe"
+
+
+def paypal_rule(client, acct):
+    r = client.post(
+        "/api/rules",
+        json={
+            "name": "PayPal",
+            "triggers": [{"field": "payee", "op": "contains", "value": "paypal"}],
+            "actions": [{"type": "transfer_to_account", "value": str(acct.id)}],
+        },
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def debits(ref: str, shift: int = 0) -> list[Entry]:
+    return [
+        entry(
+            DAY + timedelta(days=5 * i + shift),
+            f"-{20 + i}.00",
+            PAYPAL,
+            purpose=f"{ref} {i}",
+            bank_reference=f"{ref}:{i}",
+        )
+        for i in range(6)
+    ]
+
+
+def paypal_account(db, user_id) -> Account:
+    """As its first sync leaves it: the opening balance makes it 0."""
+    acct = account(db, user_id, "PayPal", iban="LT601010012345678901")
+    rows = [entry(DAY + timedelta(days=5 * i), f"-{20 + i}.00", SHOPS[i]) for i in range(6)]
+    load(db, acct, rows, "enablebanking")
+    acct.opening_balance = Decimal(135)
+    acct.opening_date = DAY - timedelta(days=1)
+    db.commit()
+    return acct
+
+
+def balance(db, acct) -> Decimal:
+    db.expire_all()
+    return ledger.balances(db, acct.user_id, [acct.id])[acct.id]
+
+
+@pytest.mark.parametrize("both", [True, False])
+def test_transfers_a_rule_made_in_both_copies_count_once(client, db, user_id, both):
+    paypal = paypal_account(db, user_id)
+    one, two = account(db, user_id, "Giro"), account(db, user_id, "Giro bank")
+    load(db, one, debits("fg"), "finanzguru")
+    if both:
+        load(db, two, debits("eb", 1), "enablebanking")
+    db.commit()
+    rid = paypal_rule(client, paypal)
+    r = client.post(f"/api/rules/{rid}/apply", json={"dry_run": False})
+    assert len(r.json()) == (12 if both else 6)
+    db.expire_all()
+    if not both:  # the second copy arrives later, and the rule applies to it at once
+        load(db, two, debits("eb", 1), "enablebanking")
+        db.commit()
+    assert duplicates.merge_accounts(db, user_id, two, one) == 6
+    db.commit()
+    assert [t.type.value for t in txs(db, one)] == ["transfer"] * 6
+    assert balance(db, paypal) == 0
+
+
+def test_a_rule_follows_the_account_it_transfers_to(client, db, user_id):
+    old = account(db, user_id, "PayPal old")
+    new = account(db, user_id, "PayPal")
+    db.commit()
+    paypal_rule(client, old)
+    assert client.post(f"/api/rules/suggestions/{old.id}/dismiss").status_code == 204
+    db.expire_all()
+    duplicates.merge_accounts(db, user_id, old, new)
+    db.commit()
+    assert client.get("/api/rules").json()[0]["actions"][0]["value"] == str(new.id)
+    from tallied.db.models import User
+
+    db.expire_all()
+    assert db.get(User, user_id).settings["dismissed_transfer_suggestions"] == [new.id]
+
+
+def test_accounts_the_user_chose_are_not_merged_into_a_rules_transfer(client, db, user_id):
+    paypal = paypal_account(db, user_id)
+    giro = account(db, user_id, "Giro")
+    load(db, giro, debits("fg")[:1], "finanzguru")
+    db.commit()
+    rid = paypal_rule(client, paypal)
+    client.post(f"/api/rules/{rid}/apply", json={"dry_run": False})
+    load(db, giro, [entry(DAY + timedelta(days=9), "-20.00", "Someone")], "enablebanking")
+    db.commit()
+    a, b = txs(db, giro)
+    r = client.patch(f"/api/transactions/{b.id}", json={"destination_name": "Gift"})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    with pytest.raises(ledger.LedgerError, match="you chose"):
+        duplicates.merge_groups(db, user_id, a.group_id, b.group_id)
+
+
+def test_a_rules_transfer_and_the_other_sources_copy_become_one(client, db, user_id):
+    """The rule's account has an IBAN the bank's statement doesn't give."""
+    paypal = paypal_account(db, user_id)
+    paypal_rule(client, paypal)
+    giro = account(db, user_id, "Giro")
+    load(db, giro, debits("fg"), "finanzguru")
+    other = [
+        entry(
+            e.booking_date + timedelta(days=3),
+            str(e.amount),
+            PAYPAL,
+            purpose="direct debit",
+            counterparty_iban="LU120010001234567891",
+        )
+        for e in debits("eb")
+    ]
+    load(db, giro, other, "enablebanking")
+    db.commit()
+    # At either end of the period only one source covers the day, so the user decides.
+    assert len(txs(db, giro)) == 8
+    pairs = duplicates.find_pairs(db, user_id, giro.id)
+    assert len(pairs) == 2
+    for p in pairs:
+        duplicates.merge_groups(db, user_id, p.a.group_id, p.b.group_id)
+    db.commit()
+    assert [t.type.value for t in txs(db, giro)] == ["transfer"] * 6
+    assert balance(db, paypal) == 0

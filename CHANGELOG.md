@@ -66,7 +66,7 @@ First version.
   Finanzguru's categories replace automatic ones, tags and notes are combined, and the
   balance stays the bank's. Less certain pairs are listed under "Duplicates" (linked from
   Accounts and Transactions when there are any) to merge or keep. By hand: select two
-  transactions → Merge, or account → Edit → "Same bank account as". In the app from 0.2.8.
+  transactions → Merge, or account → Edit → "Same bank account as". In the app from 0.2.9.
   This works for any two accounts with the same bookings, also without a bank connection:
   two CSV exports from different apps are recognised in two accounts or in one.
 - Undoing an import keeps bookings that another import has too.
@@ -111,6 +111,11 @@ First version.
   current one, so imported history says which year it's from (web, and app 0.1.4).
 
 **Automation**
+- Rule action "Transfer with" one of your accounts, for payments the bank names only by the
+  service: PayPal debits, card top-ups, cash withdrawals. If that account's own statement has
+  the incoming side, both become one booking. Tallied notices when your accounts keep paying
+  another of yours by name (e.g. a connected PayPal account) and offers the rule on the
+  overview and the rules page, in the web app and the phone app.
 - Rules with dry-run preview; payee memory; a small local classifier; built-in knowledge of
   common German and European merchants for the first import. Your own edits always win.
 - After categorising one transaction by hand, file the payee's other uncategorised ones in
@@ -163,6 +168,8 @@ First version.
   (with open sheets and typed text) instead of the start page.
 - App 0.2.7: split a transaction into parts and link refunds, as on the web; lists show the
   whole transaction above its parts.
+- App 0.2.8: rules can make payments transfers with one of your accounts ("Transfer with"),
+  and the overview and the rules screen offer that rule when Tallied notices such payments.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it
