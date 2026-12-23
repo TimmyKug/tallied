@@ -1,7 +1,8 @@
 import { keepPreviousData, useInfiniteQuery, useMutation } from "@tanstack/react-query";
-import { CheckCheck, CircleHelp, Download, Plus, Search, Tag as TagIcon, Tags, X } from "lucide-react";
+import { CheckCheck, CircleHelp, Download, Merge, Plus, Search, Tag as TagIcon, Tags, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
+import { DuplicatesBanner } from "@/components/DuplicatesBanner";
 import { useToast } from "@/components/toast";
 import { TxRow } from "@/components/TxRow";
 import { CategoryPicker } from "@/components/TxFields";
@@ -9,7 +10,7 @@ import { TxSheet } from "@/components/TxSheet";
 import { Button, Card, Dialog, Empty, ErrorNote, Field, Input, Money, PageHeader, Select, Skeleton } from "@/components/ui";
 import { get, post } from "@/lib/api";
 import { count, cx, date, isOwn, parseAmount, signedAmount, todayIso } from "@/lib/format";
-import { useAccounts, useLedgerRefresh } from "@/lib/queries";
+import { useAccounts, useLedgerRefresh, useResolveDuplicates } from "@/lib/queries";
 import type { Split, TxPage } from "@/lib/types";
 
 const CHIPS = [
@@ -106,6 +107,8 @@ export default function Transactions() {
           </>
         }
       />
+
+      <DuplicatesBanner />
 
       <div className="sticky top-14 z-10 -mx-4 mb-4 bg-bg/85 px-4 pt-1 pb-3 backdrop-blur-xl sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">
         <div className="relative">
@@ -234,6 +237,7 @@ function BulkBar({ ids, onDone }: { ids: number[]; onDone: () => void }) {
     },
     onError: toast.error,
   });
+  const merge = useResolveDuplicates();
   return (
     <div className="fixed inset-x-0 bottom-20 z-40 flex justify-center px-4 sm:bottom-6 lg:pl-64">
       <div className="animate-in w-full max-w-xl rounded-2xl border border-line bg-surface p-2 shadow-2xl">
@@ -262,6 +266,24 @@ function BulkBar({ ids, onDone }: { ids: number[]; onDone: () => void }) {
           <Button size="sm" variant="ghost" icon={CheckCheck} onClick={() => bulk.mutate({ reviewed: true })}>
             Reviewed
           </Button>
+          {ids.length === 2 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={Merge}
+              loading={merge.isPending}
+              title="These two are the same booking"
+              onClick={() =>
+                confirm("Merge these two into one transaction? The one with more details stays and gets the other's category, tags and notes. This can't be undone.") &&
+                merge.mutate(
+                  { path: "/duplicates/merge", body: { transactions: [ids] } },
+                  { onSuccess: () => (toast.ok("Merged"), onDone()), onError: toast.error },
+                )
+              }
+            >
+              Merge
+            </Button>
+          )}
           <Button size="sm" variant="ghost" icon={X} onClick={onDone} aria-label="Clear selection" />
         </div>
       </div>

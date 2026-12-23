@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { CreditCard, Landmark, PiggyBank, Plus, Wallet } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
+import { DuplicatesBanner } from "@/components/DuplicatesBanner";
 import { useToast } from "@/components/toast";
 import { Button, Card, Dialog, Empty, ErrorNote, Field, Input, Money, PageHeader, Select, Skeleton } from "@/components/ui";
 import { post } from "@/lib/api";
@@ -53,6 +54,7 @@ export default function Accounts() {
         subtitle={own.length ? <>Together <Money value={total} className="font-medium text-ink" /></> : undefined}
         actions={<Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add account</Button>}
       />
+      <DuplicatesBanner />
       {isPending ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-36" />)}</div>
       ) : !own.length ? (

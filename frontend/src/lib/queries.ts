@@ -7,6 +7,7 @@ import type {
   BudgetStatus,
   Category,
   Dashboard,
+  Duplicates,
   EventItem,
   Group,
   Meta,
@@ -46,9 +47,22 @@ export const useEvents = () =>
 export function useLedgerRefresh() {
   const qc = useQueryClient();
   return () => {
-    for (const k of ["transactions", "dashboard", "accounts", "budgets", "insights", "subscriptions", "events", "tags", "rules"])
+    for (const k of ["transactions", "dashboard", "accounts", "budgets", "insights", "subscriptions", "duplicates", "events", "tags", "rules"])
       qc.invalidateQueries({ queryKey: [k] });
   };
+}
+
+/** Possible duplicates; checking compares all transactions, so not on every focus. */
+export const useDuplicates = () =>
+  useQuery({ queryKey: ["duplicates"], queryFn: () => get<Duplicates>("/duplicates"), staleTime: 300_000, refetchOnWindowFocus: false });
+
+/** Merge, or mark as not the same: one call for the page's buttons. */
+export function useResolveDuplicates() {
+  const refresh = useLedgerRefresh();
+  return useMutation({
+    mutationFn: ({ path, body }: { path: string; body?: unknown }) => post<{ merged?: number; accounts?: number; transactions?: number }>(path, body),
+    onSuccess: refresh,
+  });
 }
 
 export function useUpdateSplit() {

@@ -656,3 +656,56 @@ def test_approval_started_in_the_app_returns_to_the_app(client, fake):
         follow_redirects=False,
     )
     assert r.headers["location"].startswith("http://localhost:8000/settings/banks?")
+
+
+def test_account_known_from_finanzguru_is_continued(client, fake, db):
+    """Finanzguru gave its own ID instead of an IBAN, so nothing but the bookings tells that
+    the bank's account is the one already there."""
+    head = "Booking date;Account number;Account name;Amount;Balance;Currency;Counterparty;"
+    head += "Purpose;Analysis main category;Analysis sub category;Booking ID;Tags;Note"
+    names = ["Example Shop", "Corner Cafe", "Sample Books"]
+    lines, balance = [], Decimal("300.00")
+    # Two older bookings the bank no longer offers, then six both have.
+    for i in range(8):
+        amount = Decimal(-10 - i)
+        balance += amount
+        day = date(2026, 9, 1) + timedelta(days=4 * i)
+        lines.append(
+            f"{day};guru-id;Pocket;{amount};{balance};EUR;{names[i % 3]};bought;Shopping;Fun;"
+            f"b{i};holiday;note {i}"
+        )
+    data = "\n".join([head, *reversed(lines)]).encode()
+    r = client.post(
+        "/api/imports",
+        files={"file": ("export.csv", data)},
+        data={"format": "finanzguru", "accounts": '{"guru-id": "new"}'},
+    )
+    assert r.status_code == 200 and r.json()["created"] == 8, r.text
+    pocket = r.json()["batches"][0]["account_id"]
+
+    fake.eur = [
+        _tx(
+            entry_reference=f"r{i}",
+            booking_date=str(date(2026, 9, 1) + timedelta(days=4 * i)),
+            transaction_amount={"amount": f"{10 + i}.00", "currency": "EUR"},
+            creditor={"name": names[i % 3].upper()},
+            creditor_account=None,
+            remittance_information=[f"card {i}"],
+        )
+        for i in range(2, 8)
+    ]
+    fake.balances["acc-eur"] = str(balance)
+    _set_app(client)
+    cid = _connect(client, fake)
+    out = client.post(f"/api/open-banking/connections/{cid}/sync").json()
+    eur = out["accounts"][0]
+    assert eur["account_id"] == pocket and eur["imported"] == 0 and eur["in_sync"]
+    txs = client.get("/api/transactions", params={"account_id": pocket}).json()
+    assert txs["total"] == 8
+    assert all(t["category"]["name"] == "Fun" and t["tags"] and t["notes"] for t in txs["items"])
+    acct = client.get(f"/api/accounts/{pocket}").json()
+    assert acct["name"] == "Pocket" and acct["iban"] == IBAN
+    assert Decimal(acct["opening_balance"]) == Decimal("300")
+    # The next sync finds nothing new and stays with that account.
+    out = client.post(f"/api/open-banking/connections/{cid}/sync").json()
+    assert out["stats"]["created"] == 0 and out["accounts"][0]["account_id"] == pocket

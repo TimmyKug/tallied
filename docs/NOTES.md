@@ -46,6 +46,20 @@ UI that is pleasant to use. Records *and* budgeting.
   none), so the 4-a-day unattended limit doesn't apply; the worker syncs every 12 h.
   Accounts are keyed by Enable Banking's identification hash, so a renewed consent keeps
   them; currency accounts sharing one IBAN (Revolut) get separate Tallied accounts.
+- **Duplicates across sources** (2026-12-23, Timmy; `domain/duplicates.py`): a booking or a
+  whole account known from Finanzguru and from a bank connection is merged automatically
+  when certain, otherwise suggested. Bookings pair only across different sources (one source
+  lists a booking once, so equal ones there are real). Certain: same amount and account,
+  no contradicting IBAN, and within 1 day with a matching payee/reference/text, or up to 5
+  days if both sources cover both dates; with only amount and day agreeing, just when no
+  other booking fits. Accounts, connected or not (changed the same day): at least 5 matches
+  with 3 different amounts, 80% of the shorter and half of the longer list in the period both
+  cover, most with a matching payee or text (else PayPal looks like the bank account it is
+  funded from). Two accounts of one connection or one Finanzguru file are never the same.
+  Two files (CSV, camt, MT940) of one account in different wording follow the same limits.
+  The older account stays; a connected one's balance counts. Refund links move to the copy that
+  stays. Pairs that would lose something (refunds that don't fit, two different splits, a
+  split against a transfer) aren't merged until the user changes one of them. Merges can't be undone, but the dropped booking is in the audit log.
 - **Raw bank data is kept unchanged** (append-only), separate from the editable data, so
   imports can be replayed and nothing is lost.
 - **A split never replaces the real transaction** (2026-12-23, Timmy: "we never just have
@@ -183,6 +197,11 @@ UI that is pleasant to use. Records *and* budgeting.
   Set up: pick the `.pem` with the document picker, copy the redirect URL), so everything
   the web app does, the app does: a check of every API call each client makes found this
   the only gap.
+- 2026-12-23: duplicates between Finanzguru and bank connections: automatic merging of
+  accounts and bookings, a Duplicates page, merging by hand (web and app 0.2.9).
+  Merging two copies of a transfer a rule made puts one back into the opening balance; a
+  rule's target follows a merged account; a booking whose accounts the user chose is never
+  merged into a rule's transfer.
 - 2026-12-23: "Add a bank" was very slow for Germany (1,000+ banks, every row and full-size
   logo drawn, all again per keystroke). App 0.2.5 uses a virtualised list, sorts once and
   asks Enable Banking for 96 px logos; the web page adds rows while scrolling. The web list

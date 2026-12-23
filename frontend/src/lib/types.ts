@@ -288,3 +288,11 @@ export type Goal = {
   icon: string | null;
   monthly_needed: string | null;
 };
+
+/** The same booking or bank account known twice (GET /duplicates). */
+export interface Duplicates {
+  count: number;
+  sure: number;
+  accounts: { keep_id: number; keep: string; drop_id: number; drop: string; matched: number; overlap: number; sure: boolean }[];
+  transactions: { a: Split; b: Split; days: number; sure: boolean }[];
+}
