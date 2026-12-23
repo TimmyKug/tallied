@@ -178,4 +178,7 @@ UI that is pleasant to use. Records *and* budgeting.
   restricted application) is an error now; the callback used to report success and the
   first sync cleared the warning. Its session is ended, so clients offer Approve. The API
   can't tell which banks or accounts are linked, nor that some were left out.
+- 2026-12-23: app 0.2.6 keeps the open screens mounted while locked: the lock screen covers
+  them (a window overlay on iOS, a modal on Android) instead of replacing them, so
+  unlocking returns to the same screen. A cold start still locks before anything is mounted.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.
