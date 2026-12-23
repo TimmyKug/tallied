@@ -1,6 +1,6 @@
 {
   "name": "tallied-mobile",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "main": "expo-router/entry",
   "dependencies": {
     "@material/material-color-utilities": "^0.4.0",

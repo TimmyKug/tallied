@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bankReturn, bankReturnFromUrl, firstTime } from "./openbanking.ts";
+import { bankReturn, bankReturnFromUrl, firstTime, foldName, smallLogo } from "./openbanking.ts";
 
 test("reads a successful approval", () => {
   assert.deepEqual(bankReturnFromUrl("tallied://settings/banks?open_banking=7&open_banking_connected=1"), { id: 7, connected: true, error: null });
@@ -31,4 +31,16 @@ test("a return is handled once", () => {
   assert.ok(!firstTime(r, 2000));
   assert.ok(firstTime(r, 200_000));
   assert.ok(firstTime({ id: 10, connected: true, error: null }, 200_001));
+});
+
+test("bank names compare without case or accents", () => {
+  assert.equal(foldName("Sparkasse KölnBonn"), "sparkasse kolnbonn");
+  assert.ok(foldName("Österreich Bank") < foldName("Postbank"));
+});
+
+test("asks Enable Banking for small logos and leaves other URLs alone", () => {
+  assert.equal(smallLogo("https://enablebanking.com/brands/FI/Nordea/"), "https://enablebanking.com/brands/FI/Nordea/-/resize/96x/");
+  assert.equal(smallLogo("https://enablebanking.com/brands/FI/Nordea/-/resize/50x/"), "https://enablebanking.com/brands/FI/Nordea/-/resize/50x/");
+  assert.equal(smallLogo("https://example.com/logo.png"), "https://example.com/logo.png");
+  assert.equal(smallLogo(null), null);
 });

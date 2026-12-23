@@ -46,3 +46,18 @@ export function firstTime(r: BankReturn, now = Date.now()): boolean {
   handled = { key, at: now };
   return true;
 }
+
+/** A bank name as compared for sorting and search: no case, no accents ("Köln" is "koln").
+ * Plain comparison of these is far cheaper on a phone than `localeCompare`. */
+export function foldName(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+/** Enable Banking serves logos at full size; its image host shrinks them on request. */
+export function smallLogo(url: string | null | undefined): string | null {
+  if (!url) return null;
+  return /^https:\/\/enablebanking\.com\/brands\/[^?#]*\/$/.test(url) && !url.includes("/-/") ? `${url}-/resize/96x/` : url;
+}

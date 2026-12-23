@@ -170,7 +170,15 @@ UI that is pleasant to use. Records *and* budgeting.
   Set up: pick the `.pem` with the document picker, copy the redirect URL), so everything
   the web app does, the app does: a check of every API call each client makes found this
   the only gap.
-- 2026-12-22: app 0.2.5 keeps the open screens mounted while locked: the lock screen covers
+- 2026-12-23: "Add a bank" was very slow for Germany (1,000+ banks, every row and full-size
+  logo drawn, all again per keystroke). App 0.2.5 uses a virtualised list, sorts once and
+  asks Enable Banking for 96 px logos; the web page adds rows while scrolling. The web list
+  shows a plain icon: the CSP (`img-src 'self'`) always blocked the logos there.
+- 2026-12-23: an Enable Banking approval that shares no accounts (not linked to the
+  restricted application) is an error now; the callback used to report success and the
+  first sync cleared the warning. Its session is ended, so clients offer Approve. The API
+  can't tell which banks or accounts are linked, nor that some were left out.
+- 2026-12-23: app 0.2.6 keeps the open screens mounted while locked: the lock screen covers
   them (a window overlay on iOS, a modal on Android) instead of replacing them, so
   unlocking returns to the same screen. A cold start still locks before anything is mounted.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

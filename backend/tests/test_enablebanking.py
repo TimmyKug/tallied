@@ -190,6 +190,7 @@ class FakeEnableBanking:
         self.sessions_deleted: list[str] = []
         self.psu_seen: list[dict[str, str]] = []
         self.fail: dict[str, tuple[int, str]] = {}
+        self.linked = True  # accounts linked to the restricted application
         self.eur = [
             _tx(entry_reference="e1", booking_date="2026-10-01"),
             _tx(
@@ -265,6 +266,8 @@ class FakeEnableBanking:
         if path == "/sessions" and request.method == "POST":
             if json.loads(request.content)["code"] != "good-code":
                 return httpx.Response(422, json={"error": "WRONG_REQUEST_PARAMETERS"})
+            if not self.linked:
+                return httpx.Response(200, json={"session_id": "sess-0", "accounts": []})
             return httpx.Response(
                 200,
                 json={
@@ -542,6 +545,58 @@ def test_reminder_before_the_consent_ends(client, fake, db):
     db.commit()
     due = db.scalars(select(Event).where(Event.type == "bank.sca_due")).all()
     assert len(due) == 1 and "Revolut" in due[0].title
+
+
+def test_accounts_not_linked_at_enable_banking_are_reported(client, fake, db):
+    """A restricted application gets an empty account list, not an error."""
+    _set_app(client)
+    fake.linked = False
+    r = client.post(
+        "/api/open-banking/connections", json={"aspsp_name": "Revolut", "aspsp_country": "LT"}
+    )
+    cid = r.json()["connection"]["id"]
+    r = client.get(
+        "/api/open-banking/callback",
+        params={"state": fake.state, "code": "good-code"},
+        follow_redirects=False,
+    )
+    query = parse_qs(urlsplit(r.headers["location"]).query)
+    assert "open_banking_connected" not in query
+    assert "link them" in query["open_banking_error"][0]
+    assert fake.sessions_deleted == ["sess-0"]
+    conn = client.get("/api/open-banking/connections").json()[0]
+    assert conn["status"] == "error" and not conn["has_session"]
+    # The worker leaves it alone and keeps the explanation.
+    assert ebsync.sync_connection(db, cid) is None
+    conn = client.get("/api/open-banking/connections").json()[0]
+    assert conn["status"] == "error" and "link them" in conn["status_message"]
+    # Linked now: approving again works.
+    fake.linked = True
+    client.post(f"/api/open-banking/connections/{cid}/authorize")
+    r = client.get(
+        "/api/open-banking/callback",
+        params={"state": fake.state, "code": "good-code"},
+        follow_redirects=False,
+    )
+    assert "open_banking_connected=1" in r.headers["location"]
+    out = client.post(f"/api/open-banking/connections/{cid}/sync", json={}).json()
+    assert len(out["accounts"]) == 2
+
+
+def test_an_older_connection_without_accounts_stops_looking_fine(client, fake, db):
+    """Before the check, such a connection synced "ok" with nothing in it."""
+    _set_app(client)
+    cid = _connect(client, fake)
+    conn = db.get(OpenBankingConnection, cid)
+    conn.session_accounts = []
+    conn.status, conn.last_success_at = "ok", datetime.now(UTC)
+    db.commit()
+    assert ebsync.sync_connection(db, cid) is None
+    assert conn.status == "error" and "link them" in (conn.status_message or "")
+    assert ebsync.sync_connection(db, cid) is None
+    assert conn.status == "error"  # not "approval has ended"
+    events = db.scalars(select(Event).where(Event.type == "bank.sync_failed")).all()
+    assert len(events) == 1
 
 
 def test_approval_started_in_the_app_returns_to_the_app(client, fake):
