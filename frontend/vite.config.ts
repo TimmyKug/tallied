@@ -6,11 +6,13 @@ import { VitePWA } from "vite-plugin-pwa";
 // In development, the API runs separately (`tallied serve`); proxy /api to it.
 const api = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.TALLIED_API ?? "http://127.0.0.1:8000";
 
-export default defineConfig({
+// `--mode demo`: the public demo on the home page (src/demo/), static files for any folder.
+export default defineConfig(({ mode }) => ({
+  base: mode === "demo" ? "./" : "/",
   plugins: [
     react(),
     tailwindcss(),
-    VitePWA({
+    mode !== "demo" && VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["favicon.svg"],
       manifest: {
@@ -37,6 +39,7 @@ export default defineConfig({
   server: { proxy: { "/api": api } },
   resolve: { alias: { "@": new URL("./src", import.meta.url).pathname } },
   build: {
+    outDir: mode === "demo" ? "dist-demo" : "dist",
     rollupOptions: {
       output: {
         // Charts are big and change rarely: their own chunk caches across app updates.
@@ -45,4 +48,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

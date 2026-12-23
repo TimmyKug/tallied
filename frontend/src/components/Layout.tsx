@@ -17,6 +17,7 @@ import {
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { post } from "@/lib/api";
+import { DEMO } from "@/lib/demo";
 import { cx, timeAgo } from "@/lib/format";
 import { queryClient, useEvents, useMarkEventsRead, useMe } from "@/lib/queries";
 import { CommandPalette } from "./CommandPalette";
@@ -31,7 +32,7 @@ const NAV = [
   { to: "/reports", label: "Reports", icon: ChartNoAxesCombined },
   { to: "/rules", label: "Rules", icon: Wand2 },
   { to: "/import", label: "Import", icon: Upload },
-];
+].filter((n) => !DEMO || n.to !== "/import");
 const MOBILE = [NAV[0], NAV[1], NAV[3], NAV[5], { to: "/settings", label: "More", icon: Settings }];
 
 export function useTheme() {
@@ -184,12 +185,23 @@ export function Layout() {
             <button onClick={toggle} aria-label="Toggle theme" className="rounded-lg p-1.5 text-muted hover:bg-surface-2">
               {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
             </button>
-            <button onClick={logout} aria-label="Log out" className="rounded-lg p-1.5 text-muted hover:bg-surface-2">
-              <LogOut className="size-4" />
-            </button>
+            {!DEMO && (
+              <button onClick={logout} aria-label="Log out" className="rounded-lg p-1.5 text-muted hover:bg-surface-2">
+                <LogOut className="size-4" />
+              </button>
+            )}
           </div>
         </div>
       </aside>
+
+      {DEMO && (
+        <p className="border-b border-accent/30 bg-accent-soft px-4 py-2 text-center text-[13px]">
+          Demo with made-up data; changes aren't saved.{" "}
+          <a href="../#install" className="font-medium text-accent hover:underline">
+            Install it
+          </a>
+        </p>
+      )}
 
       {/* Top bar */}
       <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line/60 bg-bg/75 px-4 backdrop-blur-xl sm:px-6 lg:px-10">

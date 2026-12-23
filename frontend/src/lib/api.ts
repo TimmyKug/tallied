@@ -42,6 +42,8 @@ export async function api<T = unknown>(
   path: string,
   opts: { params?: Params; json?: unknown; form?: FormData } = {},
 ): Promise<T> {
+  // Spelled out rather than DEMO, so other builds leave the demo's code out.
+  if (import.meta.env.MODE === "demo") return (await import("@/demo/backend")).answer(method, `${path}${qs(opts.params)}`, opts.json) as Promise<T>;
   // X-Tallied-Client: a custom header no other site can send without our (absent) CORS
   // consent; the server requires it on writes (CSRF protection, see backend api/app.py).
   const init: RequestInit = { method, credentials: "same-origin", headers: { "X-Tallied-Client": "web" } };

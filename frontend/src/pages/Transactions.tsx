@@ -9,6 +9,7 @@ import { CategoryPicker } from "@/components/TxFields";
 import { TxSheet } from "@/components/TxSheet";
 import { Button, Card, Dialog, Empty, ErrorNote, Field, Input, Money, PageHeader, Select, Skeleton } from "@/components/ui";
 import { get, post } from "@/lib/api";
+import { DEMO } from "@/lib/demo";
 import { count, cx, date, isOwn, parseAmount, signedAmount, todayIso } from "@/lib/format";
 import { useAccounts, useLedgerRefresh, useResolveDuplicates } from "@/lib/queries";
 import type { Split, TxPage } from "@/lib/types";
@@ -94,13 +95,15 @@ export default function Transactions() {
         subtitle={first ? `${count(first.transactions)} transactions` : " "}
         actions={
           <>
-            <Button
-              variant="ghost"
-              icon={Download}
-              aria-label="Export as CSV"
-              title={q ? "Export these transactions as CSV" : "Export all transactions as CSV"}
-              onClick={() => window.location.assign(`/api/export/transactions.csv?q=${encodeURIComponent(q)}`)}
-            />
+            {!DEMO && (
+              <Button
+                variant="ghost"
+                icon={Download}
+                aria-label="Export as CSV"
+                title={q ? "Export these transactions as CSV" : "Export all transactions as CSV"}
+                onClick={() => window.location.assign(`/api/export/transactions.csv?q=${encodeURIComponent(q)}`)}
+              />
+            )}
             <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>
               Add
             </Button>

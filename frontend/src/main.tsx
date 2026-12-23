@@ -2,10 +2,11 @@ import "./index.css";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { lazy, StrictMode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from "react-router";
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useNavigate } from "react-router";
 import { Layout } from "@/components/Layout";
 import { ToastProvider } from "@/components/toast";
 import { Spinner } from "@/components/ui";
+import { DEMO } from "@/lib/demo";
 import { queryClient, useMe } from "@/lib/queries";
 import Dashboard from "@/pages/Dashboard";
 import Login from "@/pages/Login";
@@ -48,8 +49,8 @@ function App() {
   return (
     <Suspense fallback={<Loading />}>
       <Routes>
-        <Route path="/login" element={<Login />} />
-        <Route path="/oauth/authorize" element={<Authorize />} />
+        <Route path="/login" element={DEMO ? <Navigate to="/" replace /> : <Login />} />
+        {!DEMO && <Route path="/oauth/authorize" element={<Authorize />} />}
         <Route element={<RequireAuth />}>
           <Route index element={<Dashboard />} />
           <Route path="transactions" element={<Transactions />} />
@@ -62,7 +63,7 @@ function App() {
           <Route path="subscriptions/:id" element={<Subscriptions />} />
           <Route path="reports" element={<Reports />} />
           <Route path="rules" element={<Rules />} />
-          <Route path="import" element={<Import />} />
+          <Route path="import" element={DEMO ? <Navigate to="/" replace /> : <Import />} />
           <Route path="settings/:section?" element={<Settings />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
@@ -71,13 +72,17 @@ function App() {
   );
 }
 
+// The demo is a static page: no server to load the data from, or to answer deep links.
+if (import.meta.env.MODE === "demo") await (await import("@/demo/backend")).start();
+const Router = DEMO ? HashRouter : BrowserRouter;
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <BrowserRouter>
+        <Router>
           <App />
-        </BrowserRouter>
+        </Router>
       </ToastProvider>
     </QueryClientProvider>
   </StrictMode>,

@@ -7,6 +7,9 @@ reaches 1.0; until then minor versions may change behaviour (always noted here).
 
 First version.
 
+**Demo**
+- Try the web app without installing it, on the home page: made-up data, nothing is saved.
+
 **Ledger and imports**
 - Double-entry ledger: accounts, split transactions, transfers, categories with
   subcategories, tags, notes; raw bank data kept next to your edits.

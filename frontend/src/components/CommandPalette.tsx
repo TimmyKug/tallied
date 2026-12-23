@@ -4,9 +4,10 @@ import { ArrowRight, CornerDownLeft, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { cx } from "@/lib/format";
+import { DEMO } from "@/lib/demo";
 import { useAccounts } from "@/lib/queries";
 
-const PAGES = [
+const ALL_PAGES = [
   ["Overview", "/"],
   ["Transactions", "/transactions"],
   ["Uncategorised transactions", "/transactions?q=is:uncategorized"],
@@ -21,6 +22,7 @@ const PAGES = [
   ["API tokens", "/settings/tokens"],
   ["Settings", "/settings"],
 ] as const;
+const PAGES = DEMO ? ALL_PAGES.filter(([, to]) => to !== "/import" && !to.startsWith("/settings/")) : ALL_PAGES;
 
 const HINTS = ["payee:rewe", "amount>50", "after:2026-01-01", "category:groceries", "is:uncategorized", "tag:holiday"];
 
