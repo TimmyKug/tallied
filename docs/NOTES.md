@@ -170,4 +170,8 @@ UI that is pleasant to use. Records *and* budgeting.
   Set up: pick the `.pem` with the document picker, copy the redirect URL), so everything
   the web app does, the app does: a check of every API call each client makes found this
   the only gap.
+- 2026-12-23: PayPal goes through Enable Banking (its own API needs a business account).
+  First try gave no account and no error: a consent without readable accounts was shown as a
+  successful sync; it is an error now. Still to do once real PayPal bookings are seen: PayPal
+  as its own account, with the bank's PayPal debits booked as transfers to it.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

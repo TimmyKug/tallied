@@ -37,7 +37,9 @@ refused before it leaves the server; the tests check this.
    address (Settings → Banks shows the exact URL to copy).
 3. Click **Activate by linking accounts** and link your own accounts at each bank you want
    to sync. This is Enable Banking's free *restricted mode*: the application can only read
-   accounts linked here. (Full activation is for businesses and needs a contract.)
+   accounts linked here. (Full activation is for businesses and needs a contract.) When you
+   add another bank later (PayPal, say), link it here first too: otherwise the bank approves
+   access but Enable Banking passes on no accounts, and Tallied shows an error saying so.
 4. In Tallied, on the web or in the Android/iOS app (0.2.4 or later): Settings → Bank
    connections → **Connection methods** (admins only) → Enable Banking → **Set up**, choose
    the `.pem` file (the application ID fills in from its name) and save. Steps 1 to 3 work

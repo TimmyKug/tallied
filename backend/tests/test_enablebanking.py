@@ -190,6 +190,8 @@ class FakeEnableBanking:
         self.sessions_deleted: list[str] = []
         self.psu_seen: list[dict[str, str]] = []
         self.fail: dict[str, tuple[int, str]] = {}
+        # Set to answer POST /sessions with these accounts instead of the two below.
+        self.accounts: list[dict] | None = None
         self.eur = [
             _tx(entry_reference="e1", booking_date="2026-10-01"),
             _tx(
@@ -270,7 +272,9 @@ class FakeEnableBanking:
                 json={
                     "session_id": "sess-1",
                     "access": {"valid_until": "2027-06-01T00:00:00+00:00"},
-                    "accounts": [
+                    "accounts": self.accounts
+                    if self.accounts is not None
+                    else [
                         {
                             "uid": "acc-eur",
                             "identification_hash": "hash-eur",
@@ -493,6 +497,47 @@ def test_denied_consent_and_unknown_state(client, fake):
     )
     assert "no+longer+valid" in r.headers["location"]
     assert parse_qs(urlsplit(r.headers["location"]).query)["open_banking_error"]
+
+
+@pytest.mark.parametrize(
+    ("accounts", "hint"),
+    [
+        # Restricted mode strips accounts that aren't linked to the application.
+        ([], "control panel"),
+        # An account whose data Enable Banking can't fetch comes without a uid.
+        ([{"uid": None, "identification_hash": "h", "currency": "EUR"}], "can't read"),
+    ],
+)
+def test_a_consent_without_usable_accounts_is_an_error(client, fake, db, accounts, hint):
+    _set_app(client)
+    fake.accounts = accounts
+    r = client.post(
+        "/api/open-banking/connections", json={"aspsp_name": "Revolut", "aspsp_country": "LT"}
+    )
+    cid = r.json()["connection"]["id"]
+    r = client.get(
+        "/api/open-banking/callback",
+        params={"state": fake.state, "code": "good-code"},
+        follow_redirects=False,
+    )
+    query = parse_qs(urlsplit(r.headers["location"]).query)
+    assert hint in query["open_banking_error"][0]
+    assert "open_banking_connected" not in query
+
+    # Neither kind of sync turns it into a success.
+    r = client.post(f"/api/open-banking/connections/{cid}/sync")
+    assert r.status_code == 502 and hint in r.json()["detail"]
+    assert ebsync.sync_connection(db, cid) is None
+    db.commit()
+    conn = client.get("/api/open-banking/connections").json()[0]
+    assert conn["status"] == "error" and hint in conn["status_message"]
+    assert conn["last_success_at"] is None
+
+    # Once the account is linked, connecting again works.
+    fake.accounts = None
+    assert _connect(client, fake) == cid
+    out = client.post(f"/api/open-banking/connections/{cid}/sync").json()
+    assert len(out["accounts"]) == 2
 
 
 def test_ignoring_an_account_and_removing_the_connection(client, fake, db):
