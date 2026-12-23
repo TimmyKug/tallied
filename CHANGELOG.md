@@ -51,6 +51,8 @@ First version.
   balance stays the bank's. Less certain pairs are listed under "Duplicates" (linked from
   Accounts and Transactions when there are any) to merge or keep. By hand: select two
   transactions → Merge, or account → Edit → "Same bank account as". In the app from 0.2.5.
+  This works for any two accounts with the same bookings, also without a bank connection:
+  two CSV exports from different apps are recognised in two accounts or in one.
 - Undoing an import keeps bookings that another import has too.
 - "Start over" (Settings → Profile) deletes all your finance data (accounts, transactions,
   imports, budgets, subscriptions, rules, tags, bank connections; categories back to the

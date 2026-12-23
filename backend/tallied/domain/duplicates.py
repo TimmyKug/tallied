@@ -8,7 +8,8 @@ differently, so matching on the exact day misses it.
 *Certain* pairs are merged without asking (after each import and bank sync); the rest is
 shown as a possible duplicate, for the user to merge or dismiss. Two bookings are only ever
 paired when they come from different sources: a source lists each booking once, so two equal
-ones from the same source are two real payments.
+ones from the same source are two real payments. Files count as different sources when one
+clearly repeats another in its own words (two apps' CSV exports of one account).
 
 Merging keeps one booking and gives it what the other knows. The user's own edits win, then
 the category the source assigned (Finanzguru), then automatic ones. Raw records move along,
@@ -38,6 +39,7 @@ from tallied.db.models import (
     BrokerConnection,
     Holding,
     ImportBatch,
+    ImportProfile,
     OpenBankingConnection,
     PiggyBank,
     RawRecord,
@@ -61,6 +63,8 @@ SAME_ACCOUNT_MATCHES = 5
 SAME_ACCOUNT_AMOUNTS = 3
 #: …and this share of the bookings in the period both cover.
 SAME_ACCOUNT_SHARE = 0.8
+#: Statement files, unlike connections and Finanzguru, don't say which accounts are distinct.
+FILES = {"csv", "camt", "mt940"}
 #: Key in ``Transaction.extra``: groups the user said are not the same booking.
 DISMISSED = "not_duplicate_of"
 #: Key in ``User.settings``: pairs of account IDs the user said are different accounts.
@@ -95,6 +99,9 @@ class Booking:
     dismissed: set[int] = field(default_factory=set)
     # (account, source family) statements that list this booking.
     claims: set[tuple[int, str]] = field(default_factory=set)
+    # The imports that list it, and the source's own reference for it.
+    batches: set[int] = field(default_factory=set)
+    refs: set[str] = field(default_factory=set)
 
     def sources(self, account_id: int) -> set[str]:
         return {f for a, f in self.claims if a == account_id}
@@ -116,6 +123,7 @@ def _bookings(db: Session, user_id: int, account_id: int) -> list[Booking]:
             Transaction.counterparty_name,
             Transaction.counterparty_iban,
             Transaction.end_to_end_id,
+            Transaction.external_id,
             Transaction.extra,
             TransactionGroup.created_by,
             src.name.label("src_name"),
@@ -163,18 +171,22 @@ def _bookings(db: Session, user_id: int, account_id: int) -> list[Booking]:
             b.ibans.add(iban.replace(" ", "").upper())
         if r.end_to_end_id and r.end_to_end_id != "NOTPROVIDED":
             b.e2e.add(r.end_to_end_id)
+        if r.external_id:
+            b.refs.add(r.external_id)
         b.text += f" {r.description}"
         b.dismissed.update((r.extra or {}).get(DISMISSED) or [])
     if not out:
         return []
     raws = db.execute(
-        select(RawRecord.transaction_id, RawRecord.account_id, RawRecord.source)
+        select(RawRecord.transaction_id, RawRecord.account_id, RawRecord.source, RawRecord.batch_id)
         .join(Transaction, Transaction.id == RawRecord.transaction_id)
         .where(RawRecord.user_id == user_id, ledger.touching(account_id))
     ).all()
-    for tx_id, acct, source in raws:
+    for tx_id, acct, source, batch_id in raws:
         if tx_id is not None and acct is not None:
             out[group_of[tx_id]].claims.add((acct, family(source)))
+            if batch_id is not None and acct == account_id:
+                out[group_of[tx_id]].batches.add(batch_id)
     for gid, b in out.items():
         if not b.claims and created_by[gid].startswith("import:"):
             b.claims.add((account_id, family(created_by[gid].removeprefix("import:"))))
@@ -182,6 +194,8 @@ def _bookings(db: Session, user_id: int, account_id: int) -> list[Booking]:
 
 
 Coverage = dict[str, tuple[date, date]]
+#: An import under way and the known bookings (group IDs) it has in the same words.
+Listed = tuple[int, set[int]]
 
 
 def _coverage(db: Session, account_id: int) -> Coverage:
@@ -208,9 +222,10 @@ def _coverage(db: Session, account_id: int) -> Coverage:
 _WORD = re.compile(r"[a-z0-9äöüß]{4,}")
 
 
-def _conflict(a: Booking, b: Booking) -> bool:
-    """Something says these are two bookings, whatever else matches."""
-    if a.group_id == b.group_id or a.claims & b.claims:
+def _conflict(a: Booking, b: Booking, restated: tuple[int, str] | None = None) -> bool:
+    """Something says these are two bookings, whatever else matches. `restated`: a claim
+    that doesn't count, as two files of that kind list the same bookings."""
+    if a.group_id == b.group_id or (a.claims & b.claims) - {restated}:
         return True  # one statement lists both: two real bookings
     if b.group_id in a.dismissed or a.group_id in b.dismissed:
         return True
@@ -241,7 +256,9 @@ class Pair:
         return abs((self.a.day - self.b.day).days)
 
 
-def _candidates(bookings: list[Booking], window: int) -> Iterable[tuple[Booking, Booking]]:
+def _candidates(
+    bookings: list[Booking], window: int, restated: tuple[int, str] | None = None
+) -> Iterable[tuple[Booking, Booking]]:
     by_amount: dict[Decimal, list[Booking]] = defaultdict(list)
     for b in bookings:
         if not b.pending:
@@ -252,12 +269,12 @@ def _candidates(bookings: list[Booking], window: int) -> Iterable[tuple[Booking,
             for b in same[i + 1 :]:
                 if (b.day - a.day).days > window:
                     break
-                if not _conflict(a, b):
+                if not _conflict(a, b, restated):
                     yield a, b
 
 
 def _pairs(account_id: int, bookings: list[Booking], cover: Coverage) -> list[Pair]:
-    """Each booking is in at most one pair: the likeliest one."""
+    """Pairs of bookings from different sources."""
 
     def expected(x: Booking, other: Booking) -> bool:
         """The other's source covers x's day, so it must list x too."""
@@ -265,13 +282,49 @@ def _pairs(account_id: int, bookings: list[Booking], cover: Coverage) -> list[Pa
             f in cover and cover[f][0] <= x.day <= cover[f][1] for f in other.sources(account_id)
         )
 
+    return _choose(
+        account_id,
+        (
+            (
+                a,
+                b,
+                bool(a.sources(account_id) and b.sources(account_id)),
+                expected(a, b) and expected(b, a),
+            )
+            for a, b in _candidates(bookings, WINDOW_DAYS)
+        ),
+    )
+
+
+def _list_pairs(
+    account_id: int, one: list[Booking], two: list[Booking], restated: tuple[int, str] | None = None
+) -> list[Pair]:
+    """Pairs between two lists of the same account's bookings, whatever their sources."""
+    one, two = [x for x in one if not x.pending], [x for x in two if not x.pending]
+    if not one or not two:
+        return []
+    first = {x.group_id for x in one}
+    lo = max(min(x.day for x in one), min(x.day for x in two))
+    hi = min(max(x.day for x in one), max(x.day for x in two))
+    return _choose(
+        account_id,
+        (
+            (a, b, True, lo <= a.day <= hi and lo <= b.day <= hi)
+            for a, b in _candidates([*one, *two], WINDOW_DAYS, restated)
+            if (a.group_id in first) != (b.group_id in first)
+        ),
+    )
+
+
+def _choose(account_id: int, options: Iterable[tuple[Booking, Booking, bool, bool]]) -> list[Pair]:
+    """Each booking is in at most one pair: the likeliest one. Options are (a, b, both are
+    listed by a source, each source covers the other's day)."""
     strong: list[Pair] = []
     weak: list[Pair] = []
-    for a, b in _candidates(bookings, WINDOW_DAYS):
+    for a, b, both, covered in options:
         if a.splits > 1 and b.splits > 1:
             continue  # both split by hand: nothing to decide on
-        both = bool(a.sources(account_id) and b.sources(account_id))
-        covered = both and expected(a, b) and expected(b, a)
+        covered = both and covered
         pair = Pair(a, b, account_id, sure=False)
         if _evidence(a, b):
             pair.sure = both and (pair.days <= NEAR_DAYS or covered)
@@ -302,9 +355,56 @@ def _pairs(account_id: int, bookings: list[Booking], cover: Coverage) -> list[Pa
     return out
 
 
-def find_pairs(db: Session, user_id: int, account_id: int) -> list[Pair]:
+def find_pairs(
+    db: Session, user_id: int, account_id: int, listed: Listed | None = None
+) -> list[Pair]:
     cover = _coverage(db, account_id)
-    return _pairs(account_id, _bookings(db, user_id, account_id), cover)
+    bookings = _bookings(db, user_id, account_id)
+    out = _restated(db, account_id, bookings, listed)
+    used = {g for p in out for g in (p.a.group_id, p.b.group_id)}
+    for p in _pairs(account_id, bookings, cover):
+        if p.a.group_id not in used and p.b.group_id not in used:
+            out.append(p)
+    return out
+
+
+def _restated(
+    db: Session, account_id: int, bookings: list[Booking], listed: Listed | None
+) -> list[Pair]:
+    """A file that repeats an earlier file's bookings in its own words, e.g. the CSV exports
+    of two apps. Rows a file has in the same words are recognised on import: those bookings
+    are in it already, so none of its other rows can be them. During an import `listed` tells
+    which; later that isn't known, so files with recognised rows are left out."""
+    out: list[Pair] = []
+    used: set[int] = set()
+    batches = db.scalars(
+        select(ImportBatch)
+        .where(ImportBatch.id.in_({i for b in bookings for i in b.batches}))
+        .order_by(ImportBatch.id)
+    ).all()
+    for batch in batches:
+        kind = family(batch.importer)
+        here = listed is not None and listed[0] == batch.id
+        if kind not in FILES or (not here and (batch.stats or {}).get("duplicates")):
+            continue
+        in_it = listed[1] if listed is not None and here else set()
+        claim = (account_id, kind)
+        mine = [b for b in bookings if batch.id in b.batches and b.group_id not in used]
+        earlier = [
+            b
+            for b in bookings
+            if claim in b.claims
+            and b.batches
+            and max(b.batches) < batch.id
+            and b.group_id not in used
+            and b.group_id not in in_it
+        ]
+        if not _compare(mine, earlier).sure:
+            continue
+        for p in _list_pairs(account_id, mine, earlier, restated=claim):
+            out.append(p)
+            used.update((p.a.group_id, p.b.group_id))
+    return out
 
 
 # --- merging bookings --------------------------------------------------------------------------
@@ -471,12 +571,17 @@ def merge_groups(
 
 
 def merge_certain(
-    db: Session, user_id: int, account_id: int, *, actor: str = "duplicates"
+    db: Session,
+    user_id: int,
+    account_id: int,
+    *,
+    listed: Listed | None = None,
+    actor: str = "duplicates",
 ) -> set[int]:
     """Merge the account's certain duplicates. Returns the IDs of the dropped groups."""
     dropped: set[int] = set()
     for _ in range(5):  # a booking known from three sources merges in two rounds
-        sure = [p for p in find_pairs(db, user_id, account_id) if p.sure]
+        sure = [p for p in find_pairs(db, user_id, account_id, listed) if p.sure]
         if not sure:
             break
         for p in sure:
@@ -521,11 +626,38 @@ def connected_ids(db: Session, user_id: int) -> set[int]:
     return {v for m in maps for v in m.values() if v is not None}
 
 
-def _compare(a: list[Booking], b: list[Booking]) -> tuple[int, int, int, int]:
-    """(matched, amounts, smaller, larger) over the period both lists cover."""
+@dataclass
+class Overlap:
+    """How well two lists of bookings agree over the period both cover."""
+
+    matched: int = 0
+    amounts: int = 0  # different ones among the matches
+    evident: int = 0  # matches where more than amount and day agrees
+    smaller: int = 0
+    larger: int = 0
+
+    @property
+    def possible(self) -> bool:
+        # A PayPal account's payments are all on the bank account too, but as "PayPal" and
+        # among many others.
+        alike = self.evident * 2 >= self.matched or self.matched * 2 >= self.larger
+        return self.matched >= 2 and self.matched >= self.smaller * SAME_ACCOUNT_SHARE and alike
+
+    @property
+    def sure(self) -> bool:
+        return (
+            self.possible
+            and self.matched >= SAME_ACCOUNT_MATCHES
+            and self.amounts >= SAME_ACCOUNT_AMOUNTS
+            and self.matched * 2 >= self.larger
+            and self.evident * 2 >= self.matched
+        )
+
+
+def _compare(a: list[Booking], b: list[Booking]) -> Overlap:
     a, b = [x for x in a if not x.pending], [x for x in b if not x.pending]
     if not a or not b:
-        return 0, 0, 0, 0
+        return Overlap()
     lo = max(min(x.day for x in a), min(x.day for x in b))
     hi = min(max(x.day for x in a), max(x.day for x in b))
     a, b = [x for x in a if lo <= x.day <= hi], [x for x in b if lo <= x.day <= hi]
@@ -541,17 +673,20 @@ def _compare(a: list[Booking], b: list[Booking]) -> tuple[int, int, int, int]:
             # The same transfer seen from its two ends isn't the same account.
             if x.group_id == y.group_id:
                 continue
-            if days <= NEAR_DAYS or _evidence(x, y):
-                options.append((days, x.group_id, y.group_id, x.amount))
+            evident = _evidence(x, y)
+            if days <= NEAR_DAYS or evident:
+                options.append((not evident, days, x.group_id, y.group_id, x.amount))
     used_a: set[int] = set()
     used_b: set[int] = set()
     amounts: set[Decimal] = set()
-    for _days, ga, gb, amount in sorted(options):
+    evidence = 0
+    for unclear, _days, ga, gb, amount in sorted(options):
         if ga not in used_a and gb not in used_b:
             used_a.add(ga)
             used_b.add(gb)
             amounts.add(amount)
-    return len(used_a), len(amounts), min(len(a), len(b)), max(len(a), len(b))
+            evidence += not unclear
+    return Overlap(len(used_a), len(amounts), evidence, min(len(a), len(b)), max(len(a), len(b)))
 
 
 def _different_accounts(db: Session, user_id: int) -> set[frozenset[int]]:
@@ -560,15 +695,21 @@ def _different_accounts(db: Session, user_id: int) -> set[frozenset[int]]:
     return {frozenset(p) for p in raw or [] if isinstance(p, list)}
 
 
+def _listed_apart(x: Account, y: Account, bx: list[Booking], by: list[Booking]) -> bool:
+    """One source (a connection, Finanzguru) lists these as two accounts, with different
+    bookings. The same references in both mean one account that was imported twice."""
+    shared = {f for b in bx for f in b.sources(x.id)} & {f for b in by for f in b.sources(y.id)}
+    if not shared - FILES:
+        return False
+    return not {r for b in bx for r in b.refs} & {r for b in by for r in b.refs}
+
+
 def find_same_accounts(
     db: Session, user_id: int, account_id: int | None = None
 ) -> list[SameAccount]:
-    """Own accounts that are the same account at the bank: one a bank connection syncs into,
-    one that doesn't have a connection, with the same bookings."""
+    """Own accounts that are the same account at the bank: they have the same bookings,
+    whether they came from files, Finanzguru or bank connections."""
     db.flush()
-    connected = connected_ids(db, user_id)
-    if not connected:
-        return []
     with_holdings = set(
         db.scalars(select(Holding.account_id).where(Holding.user_id == user_id).distinct())
     )
@@ -582,6 +723,8 @@ def find_same_accounts(
         if a.id not in with_holdings
     ]
     different = _different_accounts(db, user_id)
+    # A bank lists each account once: two of one connection are two accounts.
+    siblings = [{v for v in (c.account_map or {}).values() if v} for c in _connections(db, user_id)]
     cache: dict[int, list[Booking]] = {}
 
     def bookings(a: Account) -> list[Booking]:
@@ -590,34 +733,33 @@ def find_same_accounts(
         return cache[a.id]
 
     found: list[SameAccount] = []
-    for x in (a for a in accounts if a.id in connected):
-        for y in (a for a in accounts if a.id not in connected):
-            if account_id is not None and account_id not in (x.id, y.id):
-                continue
+    for i, x in enumerate(accounts):
+        for y in accounts[i + 1 :]:
             if x.currency != y.currency or frozenset((x.id, y.id)) in different:
                 continue
             if x.iban and y.iban and x.iban != y.iban:
                 continue
+            if any(x.id in s and y.id in s for s in siblings):
+                continue
             bx, by = bookings(x), bookings(y)
             if any(b.other_id == y.id for b in bx):
                 continue  # money moves between them: two accounts
-            if {f for b in bx for f in b.sources(x.id)} & {f for b in by for f in b.sources(y.id)}:
-                continue  # one source lists both as separate accounts
-            matched, amounts, small, large = _compare(bx, by)
-            if matched < 2 or matched < small * SAME_ACCOUNT_SHARE:
+            if _listed_apart(x, y, bx, by):
                 continue
-            sure = (
-                matched >= SAME_ACCOUNT_MATCHES
-                and amounts >= SAME_ACCOUNT_AMOUNTS
-                and matched * 2 >= large
-            )
-            keep, drop = (x, y) if x.id < y.id else (y, x)
-            found.append(SameAccount(keep, drop, matched, small, sure))
-    # The same account resembling two others: let the user choose.
-    seen = Counter(i for s in found for i in (s.keep.id, s.drop.id))
+            o = _compare(bx, by)
+            if o.possible:
+                found.append(SameAccount(x, y, o.matched, o.smaller, o.sure))
+    # An account resembling two others that don't resemble each other: let the user choose.
+    like: dict[int, set[int]] = defaultdict(set)
     for s in found:
-        s.sure = s.sure and seen[s.keep.id] == 1 and seen[s.drop.id] == 1
-    return found
+        like[s.keep.id].add(s.drop.id)
+        like[s.drop.id].add(s.keep.id)
+    for s in found:
+        one, two = s.keep.id, s.drop.id
+        s.sure = s.sure and like[one] - {two} == like[two] - {one}
+    if account_id is None:
+        return found
+    return [s for s in found if account_id in (s.keep.id, s.drop.id)]
 
 
 def dismiss_accounts(db: Session, user_id: int, one: int, two: int) -> None:
@@ -723,6 +865,12 @@ def merge_accounts(
     if bank_balance is None and (first[src_id] or date.max) < (first[dst_id] or date.max):
         dst.opening_balance, dst.opening_date = src.opening_balance, src.opening_date
 
+    # Pair the bookings while it is still known which account each came from.
+    known_twice = [
+        (p.a.group_id, p.b.group_id)
+        for p in _list_pairs(dst_id, _bookings(db, user_id, src_id), _bookings(db, user_id, dst_id))
+        if p.sure
+    ]
     for t in db.scalars(select(Transaction).where(ledger.touching(src_id))).all():
         if t.source_id == src_id:
             t.source = dst
@@ -742,6 +890,9 @@ def merge_accounts(
     for c in _connections(db, user_id):
         if src_id in (c.account_map or {}).values():
             c.account_map = {k: dst_id if v == src_id else v for k, v in c.account_map.items()}
+    for prof in db.scalars(select(ImportProfile).where(ImportProfile.user_id == user_id)):
+        if prof.config.get("account_id") == src_id:
+            prof.config = {**prof.config, "account_id": dst_id}
     for rule in db.scalars(select(Rule).where(Rule.user_id == user_id)):
         if any(t.get("field") == "account" and t.get("value") == src_name for t in rule.triggers):
             rule.triggers = [
@@ -763,13 +914,18 @@ def merge_accounts(
     db.flush()
 
     merged = 0
-    gone: set[int] = set()
-    for one, two in twins:
-        a, b = db.get(Transaction, one), db.get(Transaction, two)
-        if a is None or b is None or a.group_id == b.group_id or {a.group_id, b.group_id} & gone:
+    done: set[int] = set()
+    same_record = [
+        (a.group_id, b.group_id)
+        for one, two in twins
+        if (a := db.get(Transaction, one)) and (b := db.get(Transaction, two))
+    ]
+    for one, two in [*same_record, *known_twice]:
+        if one == two or {one, two} & done:
             continue
         try:
-            gone.add(merge_groups(db, user_id, a.group_id, b.group_id, actor=actor)[1])
+            merge_groups(db, user_id, one, two, actor=actor)
+            done.update((one, two))
             merged += 1
         except LedgerError:
             continue  # edited since: left for the user
@@ -793,16 +949,28 @@ def merge_accounts(
     return merged
 
 
+def merge_same_accounts(
+    db: Session, user_id: int, account_id: int | None = None, *, actor: str = "duplicates"
+) -> list[tuple[str, Account, int]]:
+    """Merge accounts that are certainly the same (only the given one, if any). Returns
+    (name of the account that went, the one it went into, duplicate bookings merged)."""
+    out: list[tuple[str, Account, int]] = []
+    while True:  # each merge changes what the others are compared with
+        s = next((s for s in find_same_accounts(db, user_id, account_id) if s.sure), None)
+        if s is None:
+            return out
+        name, keep = s.drop.name, s.keep
+        out.append((name, keep, merge_accounts(db, user_id, s.drop, keep, actor=actor)))
+        if account_id is not None:
+            account_id = keep.id
+
+
 def absorb(db: Session, user_id: int, account: Account) -> Account:
     """If another account is certainly the same one, merge them and tell the user.
     Returns the account that is left."""
     from tallied.notify.events import emit
 
-    for s in find_same_accounts(db, user_id, account.id):
-        if not s.sure:
-            continue
-        name, keep = s.drop.name, s.keep
-        merged = merge_accounts(db, user_id, s.drop, keep)
+    for name, keep, merged in merge_same_accounts(db, user_id, account.id):
         emit(
             db,
             user_id,
@@ -814,5 +982,5 @@ def absorb(db: Session, user_id: int, account: Account) -> Account:
             link=f"/accounts/{keep.id}",
             data={"account_id": keep.id, "duplicates": merged},
         )
-        return keep
+        account = keep
     return account

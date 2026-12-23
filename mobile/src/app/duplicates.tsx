@@ -55,7 +55,7 @@ export default function Duplicates() {
                 “{a.drop}” and “{a.keep}” look like the same account
               </T>
               <T v="small" tone="muted">
-                {count(a.matched)} of {count(a.overlap)} transactions in the period both cover match. Merging moves everything into “{a.keep}”, and the bank connection continues there.
+                {count(a.matched)} of {count(a.overlap)} transactions in the period both cover match. Merging moves everything into “{a.keep}”; a bank connection continues there.
               </T>
               <Button
                 title="Merge accounts"

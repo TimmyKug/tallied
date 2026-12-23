@@ -277,8 +277,9 @@ async def run_import(
     if iban and not acct.iban:
         acct.iban = ledger.normalize_iban(iban)
     batch, stats = import_entries(
-        db, caller.user.id, acct, entries, source=fmt, filename=file.filename
+        db, caller.user.id, acct, entries, source=fmt, filename=file.filename, absorb=True
     )
+    acct = ledger.get_account(db, caller.user.id, stats.account_id or acct.id)
     stats.errors = errors + stats.errors
     batch.stats = stats.as_dict()
     if fmt == "csv" and save_profile and cfg:

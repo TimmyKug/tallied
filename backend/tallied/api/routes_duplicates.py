@@ -140,16 +140,13 @@ def merge_certain(
     caller: Caller = Depends(require("write:transactions")), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     """Merge everything that is certainly a duplicate, as an import or bank sync does."""
-    accounts = merged = 0
     uid = caller.user.id
-    for s in duplicates.find_same_accounts(db, uid):
-        if s.sure:
-            merged += duplicates.merge_accounts(db, uid, s.drop, s.keep, actor=caller.actor)
-            accounts += 1
+    accounts = duplicates.merge_same_accounts(db, uid, actor=caller.actor)
+    merged = sum(n for _name, _keep, n in accounts)
     for account_id in ledger.own_account_ids(db, uid):
         merged += len(duplicates.merge_certain(db, uid, account_id, actor=caller.actor))
     db.commit()
-    return {"accounts": accounts, "transactions": merged}
+    return {"accounts": len(accounts), "transactions": merged}
 
 
 @router.post("/dismiss", status_code=204)

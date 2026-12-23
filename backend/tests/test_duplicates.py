@@ -326,3 +326,89 @@ def test_merging_needs_the_right_scope(token_client):
     c = token_client("read", "write:annotations")
     assert c.get("/api/duplicates").status_code == 200
     assert c.post("/api/duplicates/merge-certain").status_code == 403
+
+
+def reworded(entries: list[Entry]) -> list[Entry]:
+    """Another app's export of the same bookings."""
+    return [
+        entry(e.booking_date, str(e.amount), (e.counterparty_name or "").upper(), purpose=f"#{i}")
+        for i, e in enumerate(entries)
+    ]
+
+
+def plain(n: int = 12, start: int = 0) -> list[Entry]:
+    return [
+        entry(DAY + timedelta(days=3 * i), f"-{10 + i}.50", SHOPS[i % 6], purpose=f"bought {i}")
+        for i in range(start, n)
+    ]
+
+
+def test_two_csv_accounts_without_a_connection(db, user_id):
+    one = account(db, user_id, "One", opening_balance=Decimal("500"))
+    two = account(db, user_id, "Two")
+    load(db, one, plain(), "csv", absorb=True)
+    # Not identical: one booking is missing and the second file goes on longer.
+    other = reworded(plain(16))
+    del other[3]
+    stats = load(db, two, other, "csv", absorb=True)
+    assert stats.account_id == one.id and stats.created == 4
+    assert len(txs(db, one)) == 16 and one.opening_balance == 500
+
+
+def test_two_csv_formats_in_one_account(db, user_id):
+    acct = account(db, user_id, "Everyday")
+    load(db, acct, plain(), "csv")
+    assert load(db, acct, reworded(plain()), "csv").created == 0
+    # Each app's next export repeats known rows and has new ones.
+    load(db, acct, plain(20), "csv")
+    assert load(db, acct, reworded(plain(20)), "csv").created == 0
+    assert len(txs(db, acct)) == 20
+
+
+def test_a_newer_export_in_the_same_format_keeps_repeats(db, user_id):
+    acct = account(db, user_id, "Everyday")
+    days = [
+        entry(DAY + timedelta(days=2 * i), f"-{3 + i % 4}.50", "Corner Cafe") for i in range(30)
+    ]
+    load(db, acct, days[:20], "csv")
+    assert load(db, acct, days[10:], "csv").created == 10
+    assert len(txs(db, acct)) == 30
+
+
+def test_both_accounts_connected(db, user_id):
+    one = account(db, user_id, "FinTS", connected=True)
+    two = account(db, user_id, "Aggregator", connected=True)
+    load(db, one, plain(), "fints-camt", absorb=True)
+    stats = load(db, two, bank(), "enablebanking", absorb=True)
+    assert stats.account_id == one.id and len(txs(db, one)) == 12
+    maps = [c.account_map for c in db.scalars(select(OpenBankingConnection))]
+    assert [list(m.values()) for m in maps] == [[one.id], [one.id]]
+
+
+def test_the_same_account_three_times(client, db, user_id):
+    accts = [account(db, user_id, n) for n in ("A", "B", "C")]
+    load(db, accts[0], guru(), "finanzguru")
+    load(db, accts[1], plain(), "csv")
+    load(db, accts[2], reworded(plain()), "csv")
+    db.commit()
+    r = client.post("/api/duplicates/merge-certain").json()
+    assert r == {"accounts": 2, "transactions": 24}
+    db.expire_all()
+    assert len(txs(db, accts[0])) == 12
+
+
+def test_accounts_of_one_connection_and_paypal_stay(db, user_id):
+    one, two = account(db, user_id, "One", connected=True), account(db, user_id, "Two")
+    conn = db.scalar(select(OpenBankingConnection))
+    conn.account_map = {"a": one.id, "b": two.id}
+    load(db, one, bank(), "enablebanking")
+    load(db, two, plain(), "csv")
+    assert duplicates.find_same_accounts(db, user_id) == []
+    # The bank account shows every PayPal payment, but only as PayPal's.
+    conn.account_map = {}
+    giro, pal = account(db, user_id, "Giro"), account(db, user_id, "PayPal")
+    paid = [entry(DAY + timedelta(days=2 * i), f"-{200 + i}.00", "PayPal") for i in range(10)]
+    load(db, giro, paid, "camt")
+    shops = [entry(e.booking_date, str(e.amount), SHOPS[i % 6]) for i, e in enumerate(paid)]
+    stats = load(db, pal, shops, "csv", absorb=True)
+    assert stats.account_id == pal.id

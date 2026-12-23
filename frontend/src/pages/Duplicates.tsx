@@ -50,7 +50,7 @@ export default function Duplicates() {
                 “{a.drop}” and “{a.keep}” look like the same account
               </div>
               <p className="mt-1 text-sm text-muted">
-                {count(a.matched)} of {count(a.overlap)} transactions in the period both cover match. Merging moves everything into “{a.keep}”, and the bank connection continues there.
+                {count(a.matched)} of {count(a.overlap)} transactions in the period both cover match. Merging moves everything into “{a.keep}”; a bank connection continues there.
               </p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button

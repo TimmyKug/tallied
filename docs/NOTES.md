@@ -52,9 +52,12 @@ UI that is pleasant to use. Records *and* budgeting.
   lists a booking once, so equal ones there are real). Certain: same amount and account,
   no contradicting IBAN, and within 1 day with a matching payee/reference/text, or up to 5
   days if both sources cover both dates; with only amount and day agreeing, just when no
-  other booking fits. Accounts: one connected, one not, at least 5 matches with 3 different
-  amounts, 80% of the period both cover. The older account stays; its balance is aligned to
-  the connected one. Merges can't be undone, but the dropped booking is in the audit log.
+  other booking fits. Accounts, connected or not (changed the same day): at least 5 matches
+  with 3 different amounts, 80% of the shorter and half of the longer list in the period both
+  cover, most with a matching payee or text (else PayPal looks like the bank account it is
+  funded from). Two accounts of one connection or one Finanzguru file are never the same.
+  Two files (CSV, camt, MT940) of one account in different wording follow the same limits.
+  The older account stays; a connected one's balance counts. Merges can't be undone, but the dropped booking is in the audit log.
 - **Raw bank data is kept unchanged** (append-only), separate from the editable data, so
   imports can be replayed and nothing is lost.
 - **Assistant API**: an AI assistant may read everything and write categories, tags,

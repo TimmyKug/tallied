@@ -237,7 +237,7 @@ def import_entries(
     absorb: bool = False,
 ) -> tuple[ImportBatch, ImportStats]:
     """Import one account's entries. Bookings that end up there twice, because two sources
-    describe them differently, are merged. With `absorb` (bank connections), so is another
+    describe them differently, are merged. With `absorb`, so is another
     account that turns out to be the same one: ``stats.account_id`` is the account left."""
     batch = ImportBatch(user_id=user_id, importer=source, account_id=account.id, filename=filename)
     db.add(batch)
@@ -265,10 +265,13 @@ def import_entries(
     by_ref = _by_reference(db, account, entries)
     new_txs: list[Transaction] = []
     taken: set[int] = set()
+    seen: set[int] = set()  # transactions this source lists in words already known
     for e, h in zip(entries, hashes, strict=True):
         if h in existing:
             stats.duplicates += 1
             tid = known.get(h)
+            if tid is not None:
+                seen.add(tid)
             if tid is not None and _annotate(db, user_id, tid, e):
                 stats.annotated += 1
             continue
@@ -300,6 +303,7 @@ def import_entries(
                 if _annotate(db, user_id, dup, e):
                     stats.annotated += 1
             if dup:
+                seen.add(dup)
                 existing.add(h)
                 db.add(
                     RawRecord(
@@ -409,10 +413,12 @@ def import_entries(
         except (ledger.LedgerError, IntegrityError) as err:
             stats.errors.append(f"{e.booking_date} {e.amount}: {err}")
     db.flush()
+    batch.stats = stats.as_dict()  # tells whether the source repeated known texts
     left = duplicates.absorb(db, user_id, account) if absorb else account
     stats.account_id = left.id
     new_groups = {t.id: t.group_id for t in new_txs}
-    stats.merged = len(duplicates.merge_certain(db, user_id, left.id))
+    in_it = set(db.scalars(select(Transaction.group_id).where(Transaction.id.in_(seen))))
+    stats.merged = len(duplicates.merge_certain(db, user_id, left.id, listed=(batch.id, in_it)))
     if left is not account or stats.merged:
         # Only what is still there is new; the rest was merged into a known booking.
         remaining = set(
