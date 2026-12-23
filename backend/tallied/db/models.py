@@ -203,13 +203,17 @@ class TransactionType(enum.StrEnum):
 
 
 class TransactionGroup(Timestamped, Base):
-    """What the user sees as one transaction. Holds one or more splits."""
+    """The real transaction, as the bank booked it. Holds one or more parts (splits).
+
+    The parts always add up to the booked amount and share its date, accounts and currency;
+    they only divide it into categories, tags and notes."""
 
     __tablename__ = "transaction_groups"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    title: Mapped[str | None] = mapped_column(String(300))
+    # Description of the whole transaction once it is split (parts have their own).
+    title: Mapped[str | None] = mapped_column(Text)
     # Who created it: "user", "import:<importer>", "recurring", "assistant".
     created_by: Mapped[str] = mapped_column(String(64), default="user")
     import_batch_id: Mapped[int | None] = mapped_column(
@@ -230,6 +234,8 @@ class Transaction(Timestamped, Base):
         Index("ix_tx_source", "source_id", "date"),
         Index("ix_tx_destination", "destination_id", "date"),
         Index("ix_tx_external", "user_id", "external_id"),
+        Index("ix_tx_group", "group_id"),
+        Index("ix_tx_refund_of", "refund_of_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -254,6 +260,11 @@ class Transaction(Timestamped, Base):
     subscription_id: Mapped[int | None] = mapped_column(
         ForeignKey("subscriptions.id", ondelete="SET NULL")
     )
+    # Money that came back for an expense (a friend paying their share, a returned order):
+    # this deposit then isn't income, it lowers what the expense counts as spent.
+    refund_of_id: Mapped[int | None] = mapped_column(
+        ForeignKey("transactions.id", ondelete="SET NULL")
+    )
     pending: Mapped[bool] = mapped_column(Boolean, default=False)
     reviewed: Mapped[bool] = mapped_column(Boolean, default=False)
     # Bank identifiers, used for deduplication and subscription detection.
@@ -274,6 +285,37 @@ class Transaction(Timestamped, Base):
     destination: Mapped[Account] = relationship(foreign_keys=[destination_id])
     category: Mapped[Category | None] = relationship()
     tags: Mapped[list[Tag]] = relationship(secondary=transaction_tags)
+    refund_of: Mapped[Transaction | None] = relationship(
+        foreign_keys=[refund_of_id], remote_side=[id], back_populates="refunds"
+    )
+    refunds: Mapped[list[Transaction]] = relationship(
+        foreign_keys=[refund_of_id],
+        back_populates="refund_of",
+        passive_deletes=True,
+        order_by="Transaction.date",
+    )
+
+    @property
+    def group_total(self) -> Decimal:
+        """What the whole transaction moved."""
+        return sum((Decimal(s.amount) for s in self.group.splits), Decimal(0))
+
+    @property
+    def group_parts(self) -> int:
+        return len(self.group.splits)
+
+    @property
+    def group_title(self) -> str | None:
+        return self.group.title
+
+    @property
+    def refunded(self) -> Decimal:
+        return sum((Decimal(r.amount) for r in self.refunds), Decimal(0))
+
+    @property
+    def payee(self) -> str:
+        own = self.source.type in OWN_ACCOUNT_TYPES
+        return (self.destination if own else self.source).name
 
 
 # --- budgets, subscriptions, goals ---------------------------------------------------------

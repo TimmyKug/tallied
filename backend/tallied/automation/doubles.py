@@ -45,7 +45,7 @@ def find_double_charges(
             select(Transaction)
             .where(
                 Transaction.user_id == user_id,
-                Transaction.id != t.id,
+                Transaction.group_id != t.group_id,  # equal parts of one split are fine
                 Transaction.type == TransactionType.WITHDRAWAL,
                 Transaction.pending.is_(False),
                 Transaction.source_id == t.source_id,

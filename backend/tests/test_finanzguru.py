@@ -147,7 +147,11 @@ def test_parse_splits_accounts_and_keeps_analysis():
     assert is_finanzguru(FILE)
     fg = parse_finanzguru(FILE)
     assert fg.errors == []
-    assert fg.split_parts_skipped == 2
+    assert fg.split_parts_skipped == 0 and fg.split_bookings == 1
+    assert [(p.amount, p.category_hint) for p in fg.accounts[1].entries[1].parts] == [
+        (Decimal("-70.00"), "Food / Groceries"),
+        (Decimal("-30.00"), "Health / Drugstore"),
+    ]
     card, giro = fg.accounts
     assert (card.key, card.name, card.iban) == (CARD, "Card account", None)
     assert (giro.name, giro.iban) == ("Giro", GIRO)
@@ -172,7 +176,7 @@ def test_day_first_dates_are_recognised():
 def test_import_into_chosen_accounts(client):
     det = client.post("/api/imports/detect", files={"file": ("export.csv", FILE)}).json()
     assert det["format"] == "finanzguru"
-    assert det["count"] == 4 and det["split_parts_skipped"] == 2
+    assert det["count"] == 4 and det["split_bookings"] == 1
     keys = {a["name"]: a["key"] for a in det["accounts"]}
     assert set(keys) == {"Card account", "Giro"}
 

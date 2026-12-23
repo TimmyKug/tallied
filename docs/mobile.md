@@ -2,7 +2,7 @@
 
 `mobile/` is a native app for Android and iOS, built with Expo (React Native) and
 TypeScript. It talks to your own Tallied server over the same API as the web app and does
-everything the web app does: overview, transactions (search, bulk edit, splits, rules from a
+everything the web app does: overview, transactions (search, bulk edit, splits, refunds, rules from a
 transaction), accounts and depots, budgets and savings goals, subscriptions and
 cancellation letters, reports with money flow and forecast, rules, statement import, bank
 sync over FinTS (with TAN and app approval), notifications, and all settings.

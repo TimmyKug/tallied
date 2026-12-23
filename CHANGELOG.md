@@ -10,6 +10,17 @@ First version.
 **Ledger and imports**
 - Double-entry ledger: accounts, split transactions, transfers, categories with
   subcategories, tags, notes; raw bank data kept next to your edits.
+- Split a transaction into parts, each with its own category, tags and notes, in the web app
+  and the mobile app. The real transaction stays on top with the amount the bank booked, in
+  lists too, and its parts always add up to it; the split can be changed or undone.
+  Changed in the API: the parts of a transaction share its date, accounts and currency,
+  transfers can't be split, and a part's amount changes only through
+  `PUT /api/transactions/{id}/split`. The CSV export has two new columns at the end,
+  `transaction` and `refund_of`.
+- Refunds: link money that came back (a friend paying their share, a returned order) to the
+  expense, or the part of one, it was for. Reports and budgets then count only what was left
+  to pay, in the month of the expense, and the refund isn't income; account balances don't
+  change. Search with `is:refund` and `is:refunded`.
 - Bank sync over FinTS (German banks), read-only by construction, with app approval
   (decoupled TAN) and reminders before the 90-day approval runs out.
 - Trade Republic sync through pytr (optional `traderepublic` extra; unofficial API):
@@ -32,8 +43,10 @@ First version.
   camt.052/053 (also zipped) and MT940. Finanzguru exports (Excel or CSV) are imported
   account by account, with Finanzguru's categories, tags and notes (as Tallied tags and
   notes; re-importing a file adds them to bookings already imported, never overwriting a
-  note you wrote) and contracts; split
-  bookings count once; the opening balance comes from Finanzguru's running balance, and
+  note you wrote) and contracts; bookings
+  split in Finanzguru arrive as one transaction with the same parts (re-importing a file
+  also splits bookings imported whole before, unless you chose their category or split
+  yourself), and later bank syncs recognise them by their total; the opening balance comes from Finanzguru's running balance, and
   the result shows whether Tallied's balance matches Finanzguru's. Transfers between the
   file's accounts become transfers (left out of income and spending) even without IBANs.
   Both sides must agree: a row whose counterparty IBAN names another account never pairs

@@ -76,7 +76,7 @@ export function amountInput(v: string | number | null | undefined): string {
   if (v === null || v === undefined || v === "") return "";
   const n = Number(v);
   if (!Number.isFinite(n)) return String(v);
-  return n.toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
+  return n.toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 4, useGrouping: false });
 }
 
 export const count = (n: number) => n.toLocaleString(numberLocale);
