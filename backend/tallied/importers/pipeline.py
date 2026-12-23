@@ -10,6 +10,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
+from tallied.automation import transfers
 from tallied.automation.pipeline import process_new
 from tallied.db.models import (
     Account,
@@ -166,6 +167,8 @@ def _find_cross_source_duplicate(
     for tx in exact_day:
         if tx.id in taken or tx.group_id in linked:
             continue
+        if tx.destination_id == account.id and transfers.made_by_rule(tx):
+            continue  # find_rule_transfer decides on these (a refund isn't the transfer)
         created_by = tx.group.created_by.removeprefix("import:")
         if _family(created_by) == _family(source):
             continue
@@ -290,6 +293,7 @@ def import_entries(
     existing = set(known)
     new_txs: list[Transaction] = []
     taken: set[int] = set()
+    paid = {e.counterparty_name.casefold() for e in entries if e.amount < 0 and e.counterparty_name}
 
     def enrich(tx_id: int, e: Entry) -> None:
         """What the source adds to a booking Tallied already has."""
@@ -389,6 +393,22 @@ def import_entries(
                     taken.add(mirror.id)
                     stats.transfers_matched += 1
                     _annotate(db, user_id, mirror.id, e)
+                    continue
+            if other is None and e.amount > 0 and not e.pending:
+                made = transfers.find_rule_transfer(
+                    db,
+                    account,
+                    Decimal(e.amount),
+                    e.booking_date,
+                    e.counterparty_name,
+                    paid,
+                    taken,
+                )
+                if made is not None:
+                    raw.transaction_id = made.id
+                    taken.add(made.id)
+                    stats.transfers_matched += 1
+                    _annotate(db, user_id, made.id, e)
                     continue
             if not e.pending:
                 twin = _find_cross_source_duplicate(db, account, e, source, taken)

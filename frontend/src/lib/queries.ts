@@ -10,6 +10,7 @@ import type {
   EventItem,
   Group,
   Meta,
+  RuleSuggestion,
   Subscription,
   Tag,
   User,
@@ -29,6 +30,15 @@ export const useTags = () => useQuery({ queryKey: ["tags"], queryFn: () => get<T
 export const useDashboard = () => useQuery({ queryKey: ["dashboard"], queryFn: () => get<Dashboard>("/insights/dashboard") });
 export const useBudgets = () => useQuery({ queryKey: ["budgets"], queryFn: () => get<BudgetStatus[]>("/budgets") });
 export const useSubscriptions = () => useQuery({ queryKey: ["subscriptions"], queryFn: () => get<Subscription[]>("/subscriptions") });
+/** Rules Tallied offers to add, and saying no to one. Under "rules", so both refresh together. */
+export const useRuleSuggestions = () => useQuery({ queryKey: ["rules", "suggestions"], queryFn: () => get<RuleSuggestion[]>("/rules/suggestions") });
+export function useDismissSuggestion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (accountId: number) => post(`/rules/suggestions/${accountId}/dismiss`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["rules"] }),
+  });
+}
 export const useEvents = () =>
   useQuery({ queryKey: ["events"], queryFn: () => get<EventItem[]>("/events", { limit: 30 }), refetchInterval: 60_000 });
 
@@ -36,7 +46,7 @@ export const useEvents = () =>
 export function useLedgerRefresh() {
   const qc = useQueryClient();
   return () => {
-    for (const k of ["transactions", "dashboard", "accounts", "budgets", "insights", "subscriptions", "events", "tags"])
+    for (const k of ["transactions", "dashboard", "accounts", "budgets", "insights", "subscriptions", "events", "tags", "rules"])
       qc.invalidateQueries({ queryKey: [k] });
   };
 }

@@ -196,4 +196,14 @@ UI that is pleasant to use. Records *and* budgeting.
   unlocking returns to the same screen. A cold start still locks before anything is mounted.
 - 2026-12-23: splitting transactions and refunds in the web app and the mobile app, splits
   imported from Finanzguru. App 0.2.7. 212 backend tests.
+- 2026-12-23: PayPal goes through Enable Banking (its own API needs a business account).
+- 2026-12-23: rule action `transfer_to_account` and a suggestion for it
+  (`automation/transfers.py`), instead of PayPal-specific code in the sync: the user sees and
+  controls it, and it fits any own account the bank names only by the service. PayPal reports
+  a purchase funded from the bank without the funding, so the bank's debit becomes the
+  transfer; accounts that do report the incoming side (Revolut) get both merged. Transfers for
+  bookings of an account's first sync come out of its opening balance, which had made up for
+  them. Such rules need `write:transactions`, so an assistant's rules token can't make them.
+  Split bookings and expenses with a linked refund stay as the user arranged them.
+  App 0.2.8 has the action and the suggestion too.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

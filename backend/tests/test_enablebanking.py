@@ -191,6 +191,7 @@ class FakeEnableBanking:
         self.psu_seen: list[dict[str, str]] = []
         self.fail: dict[str, tuple[int, str]] = {}
         self.linked = True  # accounts linked to the restricted application
+        self.readable = True  # accounts come with the uid needed to fetch their data
         self.eur = [
             _tx(entry_reference="e1", booking_date="2026-10-01"),
             _tx(
@@ -268,6 +269,9 @@ class FakeEnableBanking:
                 return httpx.Response(422, json={"error": "WRONG_REQUEST_PARAMETERS"})
             if not self.linked:
                 return httpx.Response(200, json={"session_id": "sess-0", "accounts": []})
+            if not self.readable:
+                account = {"uid": None, "identification_hash": "hash-eur", "currency": "EUR"}
+                return httpx.Response(200, json={"session_id": "sess-0", "accounts": [account]})
             return httpx.Response(
                 200,
                 json={
@@ -581,6 +585,26 @@ def test_accounts_not_linked_at_enable_banking_are_reported(client, fake, db):
     assert "open_banking_connected=1" in r.headers["location"]
     out = client.post(f"/api/open-banking/connections/{cid}/sync", json={}).json()
     assert len(out["accounts"]) == 2
+
+
+def test_accounts_enable_banking_cannot_read_are_reported(client, fake, db):
+    _set_app(client)
+    fake.readable = False
+    r = client.post(
+        "/api/open-banking/connections", json={"aspsp_name": "Revolut", "aspsp_country": "LT"}
+    )
+    cid = r.json()["connection"]["id"]
+    r = client.get(
+        "/api/open-banking/callback",
+        params={"state": fake.state, "code": "good-code"},
+        follow_redirects=False,
+    )
+    assert "can%27t+read" in r.headers["location"]
+    r = client.post(f"/api/open-banking/connections/{cid}/sync")
+    assert r.status_code == 502 and "can't read" in r.json()["detail"]
+    assert ebsync.sync_connection(db, cid) is None
+    conn = client.get("/api/open-banking/connections").json()[0]
+    assert conn["status"] == "error" and conn["last_success_at"] is None
 
 
 def test_an_older_connection_without_accounts_stops_looking_fine(client, fake, db):

@@ -258,7 +258,8 @@ def build(api: Api) -> Any:
 
         triggers: [{"field": "payee"|"description"|"amount"|"counterparty_iban"|"creditor_id"|
         "any_text"|..., "op": "contains"|"equals"|"starts"|"regex"|"gt"|"lt"|..., "value": ...}]
-        actions: [{"type": "set_category"|"add_tag"|"set_description"|"set_budget"|...,
+        actions: [{"type": "set_category"|"add_tag"|"set_description"|"set_budget"|
+        "transfer_to_account" (value: own account id; needs write:transactions)|...,
         "value": ...}]. All triggers must match."""
         rule = api(
             "POST", "/api/rules", json={"name": name, "triggers": triggers, "actions": actions}

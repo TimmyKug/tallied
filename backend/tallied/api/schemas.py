@@ -537,6 +537,16 @@ class RuleApply(BaseModel):
     dry_run: bool = True
 
 
+class RuleSuggestion(BaseModel):
+    account_id: int
+    account_name: str
+    payee: str
+    count: int
+    total: Decimal
+    currency: str
+    rule: RuleIn
+
+
 class RuleChange(BaseModel):
     transaction_id: int
     description: str
