@@ -183,5 +183,13 @@ UI that is pleasant to use. Records *and* budgeting.
   the web app does, the app does: a check of every API call each client makes found this
   the only gap.
 - 2026-12-23: duplicates between Finanzguru and bank connections: automatic merging of
-  accounts and bookings, a Duplicates page, merging by hand (web and app 0.2.5).
+  accounts and bookings, a Duplicates page, merging by hand (web and app 0.2.6).
+- 2026-12-23: "Add a bank" was very slow for Germany (1,000+ banks, every row and full-size
+  logo drawn, all again per keystroke). App 0.2.5 uses a virtualised list, sorts once and
+  asks Enable Banking for 96 px logos; the web page adds rows while scrolling. The web list
+  shows a plain icon: the CSP (`img-src 'self'`) always blocked the logos there.
+- 2026-12-23: an Enable Banking approval that shares no accounts (not linked to the
+  restricted application) is an error now; the callback used to report success and the
+  first sync cleared the warning. Its session is ended, so clients offer Approve. The API
+  can't tell which banks or accounts are linked, nor that some were left out.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

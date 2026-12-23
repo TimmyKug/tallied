@@ -3,16 +3,17 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
+import { Image } from "expo-image";
 import * as WebBrowser from "expo-web-browser";
 import { type LucideIcon, ArrowLeft, Building2, CheckCircle2, ChevronRight, Copy, ExternalLink, FileKey, Landmark, Plus, RefreshCw, ShieldCheck, Smartphone, Trash2, TrendingUp } from "lucide-react-native";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, Linking, Platform, Pressable, View } from "react-native";
+import { type ReactNode, memo, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, FlatList, Linking, Platform, Pressable, View } from "react-native";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardHeader, Divider, Empty, ErrorNote, Field, IconButton, Input, Screen, SearchInput, Segmented, Select, Sheet, SheetBody, T, ripple } from "@/components/ui";
 import { del, get, patch, post, put } from "@/lib/api";
 import { confirm } from "@/lib/confirm";
 import { timeAgo } from "@/lib/format";
-import { BANK_RETURN_URL, type BankReturn, bankReturn, bankReturnFromUrl, firstTime } from "@/lib/openbanking";
+import { BANK_RETURN_URL, type BankReturn, bankReturn, bankReturnFromUrl, firstTime, foldName, smallLogo } from "@/lib/openbanking";
 import { isPhone, normalizePhone } from "@/lib/phone";
 import { useLedgerRefresh, useMe, useMeta } from "@/lib/queries";
 import { useTheme } from "@/lib/theme";
@@ -497,7 +498,7 @@ function ObAppSheet({ open, app, onClose }: { open: boolean; app: ObApp | undefi
 }
 
 type Choice = { kind: "fints"; name: string; blz: string } | { kind: "tr" } | { kind: "ob"; bank: ObBank };
-type Entry = { key: string; name: string; sub: string; icon: LucideIcon; logo?: string | null; beta?: boolean; choice: Choice };
+type Entry = { key: string; name: string; sortName: string; sub: string; icon: LucideIcon; logo?: string | null; beta?: boolean; choice: Choice };
 
 /** The one way to add a connection: choose the bank, then log in the way that bank needs. */
 function AddConnection({
@@ -540,23 +541,42 @@ function AddConnection({
   });
 
   const term = q.trim().toLowerCase();
-  const entries: Entry[] = [];
-  if (methods.tr && "trade republic".includes(term)) entries.push({ key: "tr", name: "Trade Republic", sub: "Broker · phone number and PIN", icon: TrendingUp, choice: { kind: "tr" } });
-  for (const b of banks.data ?? []) {
-    if (b.name.toLowerCase().includes(term)) entries.push({ key: `ob-${b.name}`, name: b.name, sub: "Approve on the bank's own page", icon: Landmark, logo: b.logo, beta: b.beta, choice: { kind: "ob", bank: b } });
-  }
-  entries.sort((a, b) => a.name.localeCompare(b.name));
+  // Germany alone has well over a thousand banks: sort them once, not on every keystroke.
+  const all = useMemo(() => {
+    const list: Entry[] = (banks.data ?? []).map((b) => ({
+      key: `ob-${b.name}`,
+      name: b.name,
+      sortName: foldName(b.name),
+      sub: "Approve on the bank's own page",
+      icon: Landmark,
+      logo: smallLogo(b.logo),
+      beta: b.beta,
+      choice: { kind: "ob", bank: b },
+    }));
+    if (methods.tr) list.push({ key: "tr", name: "Trade Republic", sortName: "trade republic", sub: "Broker · phone number and PIN", icon: TrendingUp, choice: { kind: "tr" } });
+    return list.sort((x, y) => (x.sortName < y.sortName ? -1 : x.sortName > y.sortName ? 1 : 0));
+  }, [banks.data, methods.tr]);
+  const entries = useMemo(() => {
+    const folded = foldName(term);
+    return folded ? all.filter((e) => e.sortName.includes(folded)) : all;
+  }, [all, term]);
   let byCode: Entry | null = null;
   if (methods.fints && country === "DE") {
     const blz = /^\d{8}$/.test(term) ? term : "";
     byCode = {
       key: "fints",
+      sortName: "",
       name: blz ? `Bank code ${blz}` : term && !entries.length ? `Connect “${q.trim()}” by its bank code` : "Not listed? Use the bank code",
       sub: "Bank code and online-banking login (FinTS)",
       icon: Building2,
       choice: { kind: "fints", name: blz || !term ? "" : q.trim(), blz },
     };
   }
+  const listRef = useRef<FlatList<Entry>>(null);
+  const search = (text: string) => {
+    setQ(text);
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  };
   const none = !methods.fints && !methods.ob && !methods.tr;
   const title = !choice ? "Add a bank" : choice.kind === "tr" ? "Trade Republic" : choice.kind === "ob" ? choice.bank.name : choice.name || "German bank";
   const back = () => {
@@ -564,103 +584,121 @@ function AddConnection({
     setVia("ob");
   };
 
-  const pick = (e: Entry, dashed?: boolean) => (
-    <Pressable
-      key={e.key}
-      accessibilityRole="button"
-      onPress={() => setChoice(e.choice)}
-      {...ripple(c.text)}
-      style={({ pressed }) => [
-        { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 12, opacity: pressed ? 0.7 : 1 },
-        dashed && { borderWidth: 1, borderStyle: "dashed", borderColor: c.border, borderRadius: 16, marginTop: 12 },
-      ]}
-    >
-      <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: c.surface2, alignItems: "center", justifyContent: "center" }}>
-        {e.logo ? <Image source={{ uri: e.logo }} style={{ width: 24, height: 24 }} resizeMode="contain" /> : <e.icon size={18} color={c.muted} />}
-      </View>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <T weight="medium" numberOfLines={1}>
-          {e.name}
-        </T>
-        <T v="caption" tone="muted" numberOfLines={1}>
-          {e.sub}
-        </T>
-      </View>
-      {e.beta && <Badge>beta</Badge>}
-      <ChevronRight size={18} color={c.faint} />
-    </Pressable>
-  );
-
   return (
     <Sheet open={open} onClose={onClose} title={title} fill>
-      <SheetBody>
-        {none ? (
-          <T v="small" tone="muted">
-            Your server can't reach any bank yet. {isAdmin ? "Set up a connection method under “Connection methods”." : "Ask an admin to set up bank sync."} Until then, import statements by file.
-          </T>
-        ) : !choice ? (
-          <>
+      {!none && !choice ? (
+        <>
+          <View style={{ paddingHorizontal: 24, paddingBottom: 12 }}>
             {methods.ob && (
               <Field label="Country" hint="Some banks are listed under their home country: Revolut under LT.">
                 <Select value={country} title="Country" onChange={(v) => setCountry(v ?? "DE")} options={OB_COUNTRIES.map((x) => ({ value: x, label: x }))} />
               </Field>
             )}
-            <SearchInput value={q} onChangeText={setQ} placeholder={methods.fints ? "Bank name or bank code" : "Search, e.g. Revolut"} />
-            <View style={{ marginTop: 12 }}>
-              {banks.isLoading && <ActivityIndicator style={{ padding: 16 }} />}
-              <ErrorNote error={banks.error} />
-              {!banks.isLoading && !entries.length && !byCode && (
-                <T v="small" tone="muted" style={{ padding: 8 }}>
-                  No bank by that name in {country}.
-                </T>
-              )}
-              {entries.length > 0 && (
-                <View style={{ borderRadius: 16, borderWidth: 1, borderColor: c.border, overflow: "hidden" }}>
-                  {entries.map((e, i) => (
-                    <View key={e.key}>
-                      {i > 0 && <Divider inset={14} />}
-                      {pick(e)}
-                    </View>
-                  ))}
-                </View>
-              )}
-              {byCode && pick(byCode, true)}
-            </View>
-          </>
-        ) : (
-          <>
-            <Pressable accessibilityRole="button" onPress={back} style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", paddingVertical: 6, marginBottom: 8 }}>
-              <ArrowLeft size={16} color={c.muted} />
-              <T v="small" tone="muted">
-                All banks
-              </T>
-            </Pressable>
-            {choice.kind === "tr" ? (
-              <TrForm onCreated={onBroker} />
-            ) : choice.kind === "fints" ? (
-              <FintsForm name={choice.name} blz={choice.blz} onCreated={onFints} />
-            ) : (
+            <SearchInput value={q} onChangeText={search} placeholder={methods.fints ? "Bank name or bank code" : "Search, e.g. Revolut"} />
+          </View>
+          <FlatList
+            ref={listRef}
+            data={entries}
+            keyExtractor={(e) => e.key}
+            keyboardShouldPersistTaps="handled"
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 16 }}
+            initialNumToRender={12}
+            windowSize={7}
+            renderItem={({ item, index }) => <BankRow entry={item} first={index === 0} last={index === entries.length - 1} onPick={setChoice} />}
+            ListHeaderComponent={
               <>
-                {methods.fints && choice.bank.country === "DE" && (
-                  <Segmented
-                    style={{ marginBottom: 16 }}
-                    value={via}
-                    onChange={setVia}
-                    options={[
-                      { value: "ob", label: "Bank's page" },
-                      { value: "fints", label: "Bank code and PIN" },
-                    ]}
-                  />
+                {banks.isLoading && <ActivityIndicator style={{ padding: 16 }} />}
+                <ErrorNote error={banks.error} />
+                {!banks.isLoading && !entries.length && !byCode && (
+                  <T v="small" tone="muted" style={{ padding: 8 }}>
+                    No bank by that name in {country}.
+                  </T>
                 )}
-                {via === "fints" ? <FintsForm key={choice.bank.name} name={choice.bank.name} blz="" onCreated={onFints} /> : <ObForm bank={choice.bank} onUrl={onBankUrl} />}
               </>
-            )}
-          </>
-        )}
-      </SheetBody>
+            }
+            ListFooterComponent={byCode ? <BankRow entry={byCode} dashed onPick={setChoice} /> : undefined}
+          />
+        </>
+      ) : (
+        <SheetBody>
+          {none || !choice ? (
+            <T v="small" tone="muted">
+              Your server can't reach any bank yet. {isAdmin ? "Set up a connection method under “Connection methods”." : "Ask an admin to set up bank sync."} Until then, import statements by file.
+            </T>
+          ) : (
+            <>
+              <Pressable accessibilityRole="button" onPress={back} style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", paddingVertical: 6, marginBottom: 8 }}>
+                <ArrowLeft size={16} color={c.muted} />
+                <T v="small" tone="muted">
+                  All banks
+                </T>
+              </Pressable>
+              {choice.kind === "tr" ? (
+                <TrForm onCreated={onBroker} />
+              ) : choice.kind === "fints" ? (
+                <FintsForm name={choice.name} blz={choice.blz} onCreated={onFints} />
+              ) : (
+                <>
+                  {methods.fints && choice.bank.country === "DE" && (
+                    <Segmented
+                      style={{ marginBottom: 16 }}
+                      value={via}
+                      onChange={setVia}
+                      options={[
+                        { value: "ob", label: "Bank's page" },
+                        { value: "fints", label: "Bank code and PIN" },
+                      ]}
+                    />
+                  )}
+                  {via === "fints" ? <FintsForm key={choice.bank.name} name={choice.bank.name} blz="" onCreated={onFints} /> : <ObForm bank={choice.bank} onUrl={onBankUrl} />}
+                </>
+              )}
+            </>
+          )}
+        </SheetBody>
+      )}
     </Sheet>
   );
 }
+
+/** One bank to choose. Memoised, so typing in the search only renders rows that change. */
+const BankRow = memo(function BankRow({ entry: e, first, last, dashed, onPick }: { entry: Entry; first?: boolean; last?: boolean; dashed?: boolean; onPick: (c: Choice) => void }) {
+  const { c } = useTheme();
+  const frame = dashed
+    ? ({ borderWidth: 1, borderStyle: "dashed", borderRadius: 16, marginTop: 12 } as const)
+    : {
+        borderLeftWidth: 1,
+        borderRightWidth: 1,
+        ...(first && { borderTopWidth: 1, borderTopLeftRadius: 16, borderTopRightRadius: 16 }),
+        ...(last && { borderBottomWidth: 1, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 }),
+      };
+  return (
+    <View style={[{ borderColor: c.border, overflow: "hidden" }, frame]}>
+      {!dashed && !first && <Divider inset={14} />}
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => onPick(e.choice)}
+        {...ripple(c.text)}
+        style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 12, opacity: pressed ? 0.7 : 1 })}
+      >
+        <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: c.surface2, alignItems: "center", justifyContent: "center" }}>
+          {e.logo ? <Image source={e.logo} recyclingKey={e.key} style={{ width: 24, height: 24 }} contentFit="contain" /> : <e.icon size={18} color={c.muted} />}
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T weight="medium" numberOfLines={1}>
+            {e.name}
+          </T>
+          <T v="caption" tone="muted" numberOfLines={1}>
+            {e.sub}
+          </T>
+        </View>
+        {e.beta && <Badge>beta</Badge>}
+        <ChevronRight size={18} color={c.faint} />
+      </Pressable>
+    </View>
+  );
+});
 
 function ObForm({ bank, onUrl }: { bank: ObBank; onUrl: (url: string) => void }) {
   const [business, setBusiness] = useState(false);
