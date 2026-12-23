@@ -155,14 +155,17 @@ UI that is pleasant to use. Records *and* budgeting.
   keeps the platform's switch, alert, navigation bar, back gesture and row chevrons, and
   drops Material's Roboto-tuned letter spacing. Icons stay Lucide (shared names with the
   web app's category icons).
+- **No approval inbox in Tallied** (2026-12-23): assistants already ask before they use a
+  tool, so a "proposal mode" here would mean approving twice. Tallied limits what an assistant
+  may do (scopes, only `read` ticked at first) and shows what a rule would change before it is
+  saved (`POST /api/rules/preview`, MCP tool `preview_new_rule`), so the assistant's own
+  question can say so.
 
 ## Open
 
 - Details are decided per milestone; see [`PLAN.md`](PLAN.md) §16 for the order.
 - The MCP login still has to be tried with Claude on the web, a phone and Claude Code
   ([`mcp-login.md`](mcp-login.md), step 4).
-- Whether assistant changes should wait for approval inside Tallied (the "proposal mode" of
-  [`PLAN.md`](PLAN.md) §12): undecided.
 
 ## Status
 

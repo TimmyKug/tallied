@@ -302,7 +302,8 @@ def build(api: Api) -> Any:
         actions: list[dict[str, Any]],
         apply_to_existing: bool = False,
     ) -> dict[str, Any]:
-        """Create an automation rule.
+        """Create an automation rule. First call preview_new_rule and show the user what the
+        rule would change.
 
         triggers: [{"field": "payee"|"description"|"amount"|"counterparty_iban"|"creditor_id"|
         "any_text"|..., "op": "contains"|"equals"|"starts"|"regex"|"gt"|"lt"|..., "value": ...}]
@@ -317,6 +318,19 @@ def build(api: Api) -> Any:
             changes = api("POST", f"/api/rules/{rule['id']}/apply", json={"dry_run": False})
             result["changed_transactions"] = len(changes)
         return result
+
+    @tool(annotations=READ)
+    def preview_new_rule(
+        triggers: list[dict[str, Any]], actions: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """What a rule would change in existing transactions, before creating it. Saves nothing.
+
+        Takes the same triggers and actions as create_rule. Returns how many transactions would
+        change and the newest 50 of them, each with its current category and the changes.
+        Fields the user edited by hand are left alone and not counted."""
+        rule = {"name": "Preview", "triggers": triggers, "actions": actions}
+        changes = api("POST", "/api/rules/preview", json={"rule": rule})
+        return {"would_change": len(changes), "newest": changes[:50]}
 
     @tool(annotations=READ)
     def preview_rule(rule_id: int) -> Any:

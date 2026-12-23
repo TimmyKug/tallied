@@ -92,9 +92,15 @@ design and its reasons: [`mcp-login.md`](mcp-login.md).
 Read: `overview`, `list_accounts`, `search_transactions` (same search syntax as the app,
 e.g. `category:Groceries after:2026-01-01 amount>50`), `get_transaction`,
 `list_categories`, `spending_by_category`, `cash_flow`, `top_payees`, `forecast`,
-`budgets`, `savings_goals`, `holdings` (depot securities and value), `subscriptions`, `notifications`, `preview_rule`.
+`budgets`, `savings_goals`, `holdings` (depot securities and value), `subscriptions`, `notifications`, `preview_rule`,
+`preview_new_rule` (what a rule would change, before it is created; both previews need
+`write:rules`).
 
 Write: `categorize`, `tag`, `add_note`, `create_rule`, `set_subscription_status`.
+
+Tallied has no approval inbox of its own: if you want to confirm changes first, let your
+assistant ask before it uses a write tool. For rules it can show you the result of
+`preview_new_rule` with the question.
 
 ## Setup with a token
 
