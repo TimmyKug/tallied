@@ -183,6 +183,11 @@ UI that is pleasant to use. Records *and* budgeting.
   Set up: pick the `.pem` with the document picker, copy the redirect URL), so everything
   the web app does, the app does: a check of every API call each client makes found this
   the only gap.
+- 2026-12-23: "Add a bank" was very slow for Germany (1,000+ banks, every row and full-size
+  logo drawn, all again per keystroke). App 0.2.5 uses a virtualised list, sorts once and
+  asks Enable Banking for 96 px logos; the web page adds rows while scrolling. The web list
+  shows a plain icon: the CSP (`img-src 'self'`) always blocked the logos there.
 - 2026-12-23: splitting transactions and refunds in the web app and the mobile app, splits
-  imported from Finanzguru. Not in an app release yet (0.2.4 is the latest). 210 backend tests.
+  imported from Finanzguru. App 0.2.7 (0.2.6 is claimed by
+  the transfer rules). 210 backend tests.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.
