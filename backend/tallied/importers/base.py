@@ -15,6 +15,17 @@ from typing import Any
 
 
 @dataclass
+class EntryPart:
+    """One part of a booking the source had already split. Amount signed like the entry's."""
+
+    amount: Decimal
+    description: str = ""
+    category_hint: str | None = None
+    tags: list[str] = field(default_factory=list)
+    notes: str = ""
+
+
+@dataclass
 class Entry:
     booking_date: date
     amount: Decimal
@@ -41,6 +52,9 @@ class Entry:
     # re-importing the same file finds the booking and adds them to it.
     tags: list[str] = field(default_factory=list)
     notes: str = ""
+    # How the source divided this booking (they add up to `amount`). Not part of the
+    # fingerprint either: the booking is the same one, split or not.
+    parts: list[EntryPart] = field(default_factory=list)
     extra: dict[str, Any] = field(default_factory=dict)
 
     def to_json(self) -> dict[str, Any]:
@@ -48,6 +62,7 @@ class Entry:
         for k, v in d.items():
             if isinstance(v, Decimal | date):
                 d[k] = str(v) if isinstance(v, Decimal) else v.isoformat()
+        d["parts"] = [{**p, "amount": str(p["amount"])} for p in d["parts"]]
         return d
 
     def fingerprint(self) -> str:

@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from tallied import audit
 from tallied.api.deps import Caller, require
@@ -25,6 +25,7 @@ from tallied.api.schemas import (
     GroupOut,
     HoldingsIn,
     HoldingsOut,
+    PartsIn,
     SplitOut,
     SplitUpdate,
     TagIn,
@@ -40,6 +41,7 @@ from tallied.db.models import (
     Tag,
     Transaction,
     TransactionGroup,
+    TransactionType,
 )
 from tallied.domain import holdings, ledger
 from tallied.domain.ledger import LedgerError, SplitSpec
@@ -468,12 +470,7 @@ def delete_tag(
 
 # --- transactions ----------------------------------------------------------------------------
 
-_SPLIT_LOAD = (
-    selectinload(Transaction.tags),
-    selectinload(Transaction.source),
-    selectinload(Transaction.destination),
-    selectinload(Transaction.category),
-)
+_SPLIT_LOAD = ledger.split_load()
 
 
 @router.get("/transactions", response_model=TransactionPage)
@@ -493,6 +490,7 @@ def list_transactions(
     if account_id is not None:
         base.append(ledger.touching(account_id))
     total = db.scalar(select(func.count()).select_from(Transaction).where(*base)) or 0
+    whole = db.scalar(select(func.count(Transaction.group_id.distinct())).where(*base)) or 0
     own = [account_id] if account_id is not None else ledger.own_account_ids(db, caller.user.id)
     signed = ledger.signed_amount_for(own) if own else None
     sum_in = sum_out = Decimal(0)
@@ -508,13 +506,17 @@ def list_transactions(
         select(Transaction)
         .where(*base)
         .options(*_SPLIT_LOAD)
-        .order_by(Transaction.date.desc(), Transaction.id.desc())
+        # Parts of one transaction stay together, in their own order.
+        .order_by(
+            Transaction.date.desc(), Transaction.group_id.desc(), Transaction.order, Transaction.id
+        )
         .limit(limit)
         .offset(offset)
     ).all()
     return TransactionPage(
         items=items,  # pyright: ignore[reportArgumentType] - validated from ORM objects
         total=total,
+        transactions=whole,
         sum_in=sum_in,
         sum_out=sum_out,
     )
@@ -586,6 +588,7 @@ def similar_uncategorized(
             Transaction.user_id == caller.user.id,
             Transaction.id != tx.id,
             Transaction.category_id.is_(None),
+            ledger.not_a_refund(),
             (Transaction.source_id == cp.id) | (Transaction.destination_id == cp.id),
         )
         .order_by(Transaction.date.desc())
@@ -593,6 +596,53 @@ def similar_uncategorized(
     ).all()
     ids = [r.id for r in rows if not (r.provenance or {}).get("category_id", {}).get("locked")]
     return {"payee": cp.name, "ids": ids}
+
+
+@router.get("/transactions/{split_id}/refund-candidates", response_model=list[SplitOut])
+def refund_candidates(
+    split_id: int,
+    q: str = "",
+    limit: int = Query(20, ge=1, le=100),
+    caller: Caller = Depends(require("read")),
+    db: Session = Depends(get_db),
+):
+    """What this part could be linked to: for an expense, money that came in and fits what is
+    left of it; for money that came in, expenses it fits into. Same amount first, then the
+    nearest date."""
+    tx = db.get(Transaction, split_id)
+    if not tx or tx.user_id != caller.user.id:
+        raise HTTPException(404, "transaction not found")
+    try:
+        conds = [Transaction.user_id == caller.user.id, build_filter(q, caller.user.id)]
+    except (SearchError, ValueError) as e:
+        raise _422(e) from e
+    conds.append(Transaction.currency == tx.currency)
+    if tx.type == TransactionType.WITHDRAWAL:
+        room = Decimal(tx.amount) - tx.refunded
+        conds += [
+            Transaction.type == TransactionType.DEPOSIT,
+            Transaction.refund_of_id.is_(None),
+            Transaction.amount <= room,
+        ]
+    elif tx.type == TransactionType.DEPOSIT:
+        room = Decimal(tx.amount)
+        conds += [
+            Transaction.type == TransactionType.WITHDRAWAL,
+            ledger.net_amount() >= room,
+        ]
+    else:
+        return []
+    return db.scalars(
+        select(Transaction)
+        .where(*conds)
+        .options(*_SPLIT_LOAD)
+        .order_by(
+            (Transaction.amount == room).desc(),
+            func.abs(Transaction.date - tx.date),
+            Transaction.id.desc(),
+        )
+        .limit(limit)
+    ).all()
 
 
 ANNOTATION_FIELDS = {"description", "category_id", "budget_id", "tags", "notes", "reviewed"}
@@ -617,6 +667,82 @@ def _set_field(tx: Transaction, field: str, value: Any, caller: Caller) -> bool:
     prov[field] = {"by": "user" if owner else caller.actor, "locked": owner}
     tx.provenance = prov
     return True
+
+
+def _annotate(db: Session, tx: Transaction, data: dict[str, Any], caller: Caller) -> None:
+    """Set the given description, notes, category, budget and tags (resolves category_name)."""
+    if data.get("category_name"):
+        data["category_id"] = ledger.get_or_create_category(
+            db, caller.user.id, data["category_name"]
+        ).id
+    if data.get("clear_category"):
+        data["category_id"] = None
+    if data.get("category_id") is not None:
+        cat = db.get(Category, data["category_id"])
+        if not cat or cat.user_id != caller.user.id:
+            raise LedgerError("category not found")
+    for f in ("description", "notes", "reviewed"):
+        if data.get(f) is not None:
+            _set_field(tx, f, data[f], caller)
+    for f in ("category_id", "budget_id"):
+        if f in data:
+            _set_field(tx, f, data[f], caller)
+    if data.get("tags") is not None and _set_field(tx, "tags", data["tags"], caller):
+        tx.tags = ledger.get_or_create_tags(db, caller.user.id, data["tags"])
+
+
+@router.put("/transactions/{split_id}/split", response_model=GroupOut)
+def split_transaction(
+    split_id: int,
+    body: PartsIn,
+    caller: Caller = Depends(require("write:transactions")),
+    db: Session = Depends(get_db),
+):
+    """Divide a transaction into parts with their own category, tags and notes.
+
+    The parts replace the current ones and must add up to the transaction's amount, which
+    stays as the bank booked it. Send one part to undo a split."""
+    tx = db.get(Transaction, split_id)
+    if not tx or tx.user_id != caller.user.id:
+        raise HTTPException(404, "transaction not found")
+    db.execute(
+        select(TransactionGroup.id).where(TransactionGroup.id == tx.group_id).with_for_update()
+    )
+    group = ledger.load_group(db, caller.user.id, tx.group_id)
+    if group is None:
+        raise HTTPException(404, "transaction not found")
+    before = GroupOut.model_validate(group).model_dump(mode="json")
+    try:
+        parts = ledger.split_group(db, group, [(p.id, p.amount) for p in body.parts])
+        for part, given in zip(parts, body.parts, strict=True):
+            data = given.model_dump(exclude_unset=True, exclude={"id", "amount"})
+            if data.get("category_id") is None and data.get("category_name"):
+                data.pop("category_id", None)
+            _annotate(db, part, data, caller)
+            # Re-importing a file with its own split must not undo this one.
+            part.provenance = {
+                **(part.provenance or {}),
+                "split": {
+                    "by": "user" if caller.acts_as_owner else caller.actor,
+                    "locked": caller.acts_as_owner,
+                },
+            }
+    except LedgerError as e:
+        raise _422(e) from e
+    db.flush()
+    after = GroupOut.model_validate(ledger.load_group(db, caller.user.id, group.id))
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action="split",
+        object_type="transaction_group",
+        object_id=group.id,
+        before=before,
+        after=after.model_dump(mode="json"),
+    )
+    db.commit()
+    return after
 
 
 @router.patch("/transactions/{split_id}", response_model=GroupOut)
@@ -648,28 +774,24 @@ def update_transaction(
                 prov = dict(tx.provenance)
                 prov[f] = {**prov[f], "locked": False}
                 tx.provenance = prov
-        if data.get("category_name"):
-            data["category_id"] = ledger.get_or_create_category(
-                db, caller.user.id, data["category_name"]
-            ).id
-        if data.get("clear_category"):
-            data["category_id"] = None
-        if data.get("category_id") is not None:
-            cat = db.get(Category, data["category_id"])
-            if not cat or cat.user_id != caller.user.id:
-                raise LedgerError("category not found")
-        for f in ("description", "notes", "reviewed"):
+        _annotate(db, tx, data, caller)
+        # Ledger fields (owner or write:transactions only). They belong to the whole
+        # transaction: its parts share them, and only a new split divides the amount.
+        whole = list(tx.group.splits)
+        if data.get("amount") is not None and data["amount"] != tx.amount:
+            if len(whole) > 1:
+                raise LedgerError("this transaction is split; change the split instead")
+            tx.amount = data["amount"]
+        for f in ("date", "pending"):
             if data.get(f) is not None:
-                _set_field(tx, f, data[f], caller)
-        for f in ("category_id", "budget_id"):
-            if f in data:
-                _set_field(tx, f, data[f], caller)
-        if data.get("tags") is not None and _set_field(tx, "tags", data["tags"], caller):
-            tx.tags = ledger.get_or_create_tags(db, caller.user.id, data["tags"])
-        # Ledger fields (owner or write:transactions only).
-        for f in ("date", "amount", "pending"):
-            if data.get(f) is not None:
-                setattr(tx, f, data[f])
+                for part in whole:
+                    setattr(part, f, data[f])
+        if "refund_of_id" in data:
+            if data["refund_of_id"] is not None:
+                expense = db.get(Transaction, data["refund_of_id"])
+                if not expense or expense.user_id != caller.user.id:
+                    raise LedgerError("expense not found")
+            _set_field(tx, "refund_of_id", data["refund_of_id"], caller)
         if any(
             k in data for k in ("source_id", "destination_id", "source_name", "destination_name")
         ):
@@ -691,8 +813,15 @@ def update_transaction(
                 if data.get("destination_name")
                 else tx.destination
             )
-            tx.type = ledger.infer_type(src, dst)
-            tx.source, tx.destination = src, dst
+            new_type = ledger.infer_type(src, dst)
+            if len(whole) > 1 and new_type != tx.type:
+                raise LedgerError("only income and expenses can be split; undo the split first")
+            for part in whole:
+                part.type = new_type
+                part.source, part.destination = src, dst
+        db.flush()
+        for part in whole:
+            ledger.check_refunds(db, part)
     except LedgerError as e:
         raise _422(e) from e
     audit.record(
@@ -706,7 +835,8 @@ def update_transaction(
         after=audit.jsonable({k: v for k, v in data.items() if k != "unlock"}),
     )
     db.commit()
-    if caller.acts_as_owner and data.get("category_id"):
+    # A part's category says what that part was for, not what the payee usually is.
+    if caller.acts_as_owner and data.get("category_id") and len(whole) == 1:
         from tallied.automation.memory import remember_category
 
         remember_category(db, tx)

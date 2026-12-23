@@ -62,6 +62,11 @@ export function parseAmount(input: string): string {
   return /^-?\d+(\.\d+)?$/.test(s) ? s : input;
 }
 
+/** A decimal string from the API as something to edit in an amount field. */
+export function amountInput(v: string | number): string {
+  return Number(v).toLocaleString(numberLocale, { minimumFractionDigits: 2, maximumFractionDigits: 4, useGrouping: false });
+}
+
 export const count = (n: number) => n.toLocaleString(numberLocale);
 
 export const toNum = (v: string | number | null | undefined) => (v == null ? 0 : Number(v));

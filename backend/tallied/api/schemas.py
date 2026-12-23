@@ -271,7 +271,9 @@ class GroupIn(BaseModel):
 
 
 class SplitUpdate(BaseModel):
-    """Partial update of one split. Amount/date/accounts need write:transactions."""
+    """Partial update of one part. Amount/date/accounts need write:transactions.
+
+    Date, accounts and pending belong to the whole transaction and change on all its parts."""
 
     date: dt.date | None = None
     amount: Decimal | None = Field(None, gt=0)
@@ -289,11 +291,44 @@ class SplitUpdate(BaseModel):
     reviewed: bool | None = None
     pending: bool | None = None
     unlock: list[str] | None = None
+    # The expense this money came back for; null removes the link.
+    refund_of_id: int | None = None
+
+
+class PartIn(BaseModel):
+    """One part of a split. With `id`, an existing part (fields left out stay as they are)."""
+
+    id: int | None = None
+    amount: Decimal = Field(gt=0, max_digits=20, decimal_places=4)
+    description: str | None = None
+    category_id: int | None = None
+    category_name: str | None = None
+    tags: list[str] | None = None
+    notes: str | None = None
+
+
+class PartsIn(BaseModel):
+    parts: list[PartIn] = Field(min_length=1, max_length=50)
+
+
+class RefundRef(Orm):
+    """The other side of a refund link."""
+
+    id: int
+    date: dt.date
+    amount: Decimal
+    currency: str
+    payee: str
+    description: str
 
 
 class SplitOut(Orm):
     id: int
     group_id: int
+    # The whole transaction this is a part of (the same as this one when it isn't split).
+    group_total: Decimal
+    group_parts: int
+    group_title: str | None
     order: int
     type: TransactionType
     date: dt.date
@@ -311,6 +346,9 @@ class SplitOut(Orm):
     budget_id: int | None
     subscription_id: int | None
     tags: list[TagOut]
+    refund_of: RefundRef | None
+    refunds: list[RefundRef]
+    refunded: Decimal
     pending: bool
     reviewed: bool
     counterparty_name: str | None
@@ -333,7 +371,8 @@ class GroupOut(Orm):
 
 class TransactionPage(BaseModel):
     items: list[SplitOut]
-    total: int
+    total: int  # rows, i.e. parts
+    transactions: int  # whole transactions
     sum_in: Decimal
     sum_out: Decimal
 

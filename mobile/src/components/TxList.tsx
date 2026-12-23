@@ -134,6 +134,7 @@ export function TxList({
               {index > 0 && <View style={{ height: card.borderWidth, backgroundColor: c.border, marginLeft: 66 }} />}
               <TxRow
                 s={item}
+                previous={section.data[index - 1]}
                 showAccount={showAccount}
                 selecting={selecting}
                 selected={selected.has(item.id)}

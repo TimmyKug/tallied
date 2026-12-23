@@ -10,6 +10,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from tallied.db.models import Budget, PiggyBank, Transaction, TransactionType
+from tallied.domain.ledger import net_amount
 
 INTERVAL_DAYS = {
     "week": 7,
@@ -62,7 +63,7 @@ def _spent(db: Session, budget: Budget, start: date, end: date) -> Decimal:
     if budget.category_ids:
         conds.append(Transaction.category_id.in_(budget.category_ids))
     total = db.scalar(
-        select(func.coalesce(func.sum(Transaction.amount), 0)).where(
+        select(func.coalesce(func.sum(net_amount()), 0)).where(
             Transaction.user_id == budget.user_id,
             Transaction.type == TransactionType.WITHDRAWAL,
             Transaction.date >= start,
