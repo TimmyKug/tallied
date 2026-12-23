@@ -137,6 +137,8 @@ First version.
 - App 0.2.4: admins set up the Enable Banking application in the app too (Connection
   methods → Set up): choose the `.pem` key file, the application ID fills in from its name,
   and the redirect URL is one tap to copy. Nothing needs the web app any more.
+- App 0.2.5: rules can make payments transfers with one of your accounts ("Transfer with"),
+  and the overview and the rules screen offer that rule when Tallied notices such payments.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it

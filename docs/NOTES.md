@@ -180,4 +180,5 @@ UI that is pleasant to use. Records *and* budgeting.
   transfer; accounts that do report the incoming side (Revolut) get both merged. Transfers for
   bookings of an account's first sync come out of its opening balance, which had made up for
   them. Such rules need `write:transactions`, so an assistant's rules token can't make them.
+  App 0.2.5 has the action and the suggestion too.
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.
