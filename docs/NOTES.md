@@ -64,6 +64,11 @@ UI that is pleasant to use. Records *and* budgeting.
 - **Assistant API**: an AI assistant may read everything and write categories, tags,
   notes, payee names, rules and contracts. It may not delete transactions or change
   amounts/dates. The user's own edits always win over automatic ones.
+- **AI only through MCP** (2026-12-23, Timmy): no built-in AI features with the user's own
+  model key ("bring your own key") for now. With MCP the user picks the assistant and
+  model, and Tallied itself never sends financial data to a model provider and needs no
+  chat UI, prompts or provider support. Considered and left out: a model as the last
+  categorisation step, and plain-language search.
 - **Full history**: FinTS gives what the bank still holds (often up to 2 years); older
   data comes from statement PDFs/CSV exports, including exports from other apps
   (categories carried over).
