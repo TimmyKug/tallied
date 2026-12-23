@@ -24,7 +24,7 @@ First version.
   See `docs/openbanking.md`.
 - Bank connections page: all connections in one list, and one plus button to add any
   bank: choose it from a search list, then log in the way it needs (bank's own page, bank
-  code and PIN, or phone and PIN). Server setup sits under "Connection methods" for admins.
+  code and PIN, or phone and PIN). The list stays quick with Germany's 1,000+ banks. Server setup sits under "Connection methods" for admins.
 - Pending bookings whose source keeps the same reference when booking them now turn into
   booked ones instead of staying pending.
 - File imports: CSV and Excel with a mapping wizard (exports of Sparkasse, Volksbanks, DKB,
@@ -130,6 +130,8 @@ First version.
 - App 0.2.4: admins set up the Enable Banking application in the app too (Connection
   methods → Set up): choose the `.pem` key file, the application ID fills in from its name,
   and the redirect URL is one tap to copy. Nothing needs the web app any more.
+- App 0.2.5: "Add a bank" no longer lags: the list only draws the banks on screen and loads
+  small logos. Its search ignores accents ("koln" finds "Köln").
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it

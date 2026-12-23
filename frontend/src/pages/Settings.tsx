@@ -23,7 +23,7 @@ import {
   User as UserIcon,
   Users,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useParams, useSearchParams } from "react-router";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardHeader, Dialog, Empty, ErrorNote, Field, Input, PageHeader, Select, Spinner, Toggle } from "@/components/ui";
@@ -597,7 +597,9 @@ function Methods({ app, trInstalled }: { app: ObApp | undefined; trInstalled: bo
 
 type Methods = { fints: boolean; ob: boolean; tr: boolean };
 type Choice = { kind: "fints"; name: string; blz: string } | { kind: "tr" } | { kind: "ob"; bank: ObBank };
-type Entry = { key: string; name: string; sub: string; icon: LucideIcon; logo?: string | null; beta?: boolean; choice: Choice };
+type Entry = { key: string; name: string; sub: string; icon: LucideIcon; beta?: boolean; choice: Choice };
+/** Rows the bank list shows at first and adds when scrolled near its end. */
+const BANK_PAGE = 60;
 
 /** The one way to add a connection: choose the bank, then log in the way that bank needs. */
 function AddConnection({
@@ -631,16 +633,22 @@ function AddConnection({
   });
 
   const term = q.trim().toLowerCase();
-  const entries: Entry[] = [];
-  if (methods.tr && "trade republic".includes(term)) {
-    entries.push({ key: "tr", name: "Trade Republic", sub: "Broker · phone number and PIN", icon: TrendingUp, choice: { kind: "tr" } });
-  }
-  for (const b of banks.data ?? []) {
-    if (b.name.toLowerCase().includes(term)) {
-      entries.push({ key: `ob-${b.name}`, name: b.name, sub: "Approve on the bank's own page", icon: Landmark, logo: b.logo, beta: b.beta, choice: { kind: "ob", bank: b } });
-    }
-  }
-  entries.sort((a, b) => a.name.localeCompare(b.name));
+  // Germany alone has well over a thousand banks: sort them once, not on every keystroke, and
+  // only put the rows near the scroll position in the page. (No logos: the server's
+  // Content-Security-Policy only allows its own images.)
+  const all = useMemo(() => {
+    const list: Entry[] = (banks.data ?? []).map((b) => ({ key: `ob-${b.name}`, name: b.name, sub: "Approve on the bank's own page", icon: Landmark, beta: b.beta, choice: { kind: "ob", bank: b } }));
+    if (methods.tr) list.push({ key: "tr", name: "Trade Republic", sub: "Broker · phone number and PIN", icon: TrendingUp, choice: { kind: "tr" } });
+    const { compare } = new Intl.Collator();
+    return list.sort((x, y) => compare(x.name, y.name));
+  }, [banks.data, methods.tr]);
+  const entries = useMemo(() => all.filter((e) => e.name.toLowerCase().includes(term)), [all, term]);
+  const [limit, setLimit] = useState(BANK_PAGE);
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    setLimit(BANK_PAGE);
+    listRef.current?.scrollTo(0, 0);
+  }, [term, country, open]);
   let byCode: Entry | null = null;
   if (methods.fints && country === "DE") {
     const blz = /^\d{8}$/.test(term) ? term : "";
@@ -655,7 +663,7 @@ function AddConnection({
   const pickButton = (e: Entry) => (
     <button type="button" className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-surface-2" onClick={() => setChoice(e.choice)}>
       <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-2">
-        {e.logo ? <img src={e.logo} alt="" className="size-6 rounded object-contain" /> : <e.icon className="size-[18px] text-muted" />}
+        <e.icon className="size-[18px] text-muted" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{e.name}</span>
@@ -698,7 +706,14 @@ function AddConnection({
             </div>
           </div>
           {(banks.isLoading || !!banks.error || entries.length > 0 || !byCode) && (
-          <ul className="max-h-80 divide-y divide-line/60 overflow-y-auto rounded-2xl border border-line">
+          <ul
+            ref={listRef}
+            className="max-h-80 divide-y divide-line/60 overflow-y-auto rounded-2xl border border-line"
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              if (limit < entries.length && el.scrollHeight - el.scrollTop - el.clientHeight < 600) setLimit(limit + BANK_PAGE);
+            }}
+          >
             {banks.isLoading && (
               <li className="flex justify-center py-6"><Spinner className="size-6" /></li>
             )}
@@ -706,7 +721,7 @@ function AddConnection({
             {!banks.isLoading && !entries.length && !byCode && (
               <li className="p-4 text-sm text-muted">No bank by that name in {country}. Some banks (like Revolut) are listed under their home country.</li>
             )}
-            {entries.map((e) => (
+            {entries.slice(0, limit).map((e) => (
               <li key={e.key}>{pickButton(e)}</li>
             ))}
           </ul>
