@@ -90,7 +90,9 @@ FinTS returns only what the bank still has online. Import older years from state
 (**Import**: CSV, Excel, camt.052/053, MT940; exports from other finance apps keep their
 categories when you map the category column). The file may overlap the synced months:
 re-imports are deduplicated, and a booking that is in both a file and the FinTS sync is
-recognised as the same one (same account, amount, date and payee IBAN).
+recognised as the same one (same account and amount, about the same date, no other payee
+IBAN). An account that a Finanzguru export created without an IBAN is recognised by its
+bookings and merged; unsure cases are listed under **Duplicates**.
 
 ## Troubleshooting
 

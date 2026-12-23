@@ -13,7 +13,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import select
 
-from tallied.db.models import Account, Transaction, TransactionType
+from tallied.db.models import Account, OpenBankingConnection, Transaction, TransactionType
 from tallied.importers.base import Entry
 from tallied.importers.csv_import import parse_csv, sniff
 from tallied.importers.firefly import is_firefly, parse_firefly
@@ -218,6 +218,60 @@ def test_only_what_is_older_than_the_bank_sync_is_imported(client, checking, db)
         if b["importer"] == "firefly":
             client.delete(f"/api/imports/{b['id']}")
     assert balances(client)["Checking"] == before
+
+
+def test_new_account_that_the_bank_already_syncs_is_merged_into_it(client, checking, db):
+    acct = db.get(Account, checking["id"])
+    days = [date(2026, 2, d) for d in range(1, 13)]
+    live = [
+        Entry(
+            booking_date=d,
+            amount=Decimal(f"-{10 + d.day}.50"),
+            counterparty_name="CORNER MARKET",
+            purpose=f"CARD {d.day}",
+        )
+        for d in days
+    ]
+    acct.opening_balance, acct.opening_date = Decimal("900.00"), date(2026, 1, 31)
+    db.add(
+        OpenBankingConnection(
+            user_id=acct.user_id,
+            name="Bank",
+            aspsp_name="Bank",
+            aspsp_country="LT",
+            account_map={"hash": acct.id},
+        )
+    )
+    import_entries(db, acct.user_id, acct, live, source="enablebanking", notify=False)
+    db.commit()
+    before = balances(client)
+    data = export(
+        row(1, "Opening balance", "500.00", "2025-12-31",
+            ("Initial", "Initial balance account"), GIRO),
+        row(2, "Withdrawal", "42.10", "2026-01-05", GIRO, SHOP, "Weekly shop"),
+        *(
+            row(10 + d.day, "Withdrawal", f"{10 + d.day}.50", d.isoformat(), GIRO, SHOP, "Shop",
+                category="Groceries")
+            for d in days
+        ),
+    )  # fmt: skip
+    r = post(client, data, {"Giro": "new"})
+    assert r["batches"][0]["account_id"] == checking["id"], r
+    assert balances(client) == before  # one account, still with the bank's balance
+    db.expire_all()
+    rows = list(db.scalars(select(Transaction).where(Transaction.source_id == checking["id"])))
+    assert len(rows) == 13
+    assert sum(t.category is not None and t.category.name == "Groceries" for t in rows) == 12
+    # Next time it goes into the same account.
+    assert detect(client, data)["accounts"][0]["account_id"] == checking["id"]
+    assert post(client, data, {"Giro": "new"})["created"] == 0
+    for b in client.get("/api/imports").json():
+        if b["importer"] == "firefly":
+            assert client.delete(f"/api/imports/{b['id']}").status_code == 200
+    assert balances(client) == before
+    db.expire_all()
+    rows = list(db.scalars(select(Transaction).where(Transaction.source_id == checking["id"])))
+    assert len(rows) == 12
 
 
 def test_skipped_account_is_left_alone(client, savings):

@@ -24,6 +24,7 @@ EVENT_TYPES = {
     "transaction.new": "New transaction",
     "transaction.salary": "Salary received",
     "transaction.double": "Possibly charged twice",
+    "account.merged": "Duplicate account merged",
     "budget.warning": "Budget almost used up",
     "budget.exceeded": "Budget exceeded",
     "subscription.detected": "New subscription detected",

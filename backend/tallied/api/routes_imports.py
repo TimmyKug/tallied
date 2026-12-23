@@ -28,7 +28,7 @@ from tallied.db.models import (
     Transaction,
     TransactionGroup,
 )
-from tallied.domain import ledger
+from tallied.domain import duplicates, ledger
 from tallied.importers.base import Entry, ImportErrorMessage
 from tallied.importers.camt import parse_camt
 from tallied.importers.csv_import import (
@@ -399,8 +399,9 @@ async def run_import(
     if iban and not acct.iban:
         acct.iban = ledger.normalize_iban(iban)
     batch, stats = import_entries(
-        db, caller.user.id, acct, entries, source=fmt, filename=file.filename
+        db, caller.user.id, acct, entries, source=fmt, filename=file.filename, absorb=True
     )
+    acct = ledger.get_account(db, caller.user.id, stats.account_id or acct.id)
     stats.errors = errors + stats.errors
     batch.stats = stats.as_dict()
     if fmt == "csv" and save_profile and cfg:
@@ -580,7 +581,15 @@ def _import_finanzguru(
         db, caller, [(acct, a.entries) for a, acct in pairs], "finanzguru", filename
     )
     totals.errors = fg.errors + totals.errors
-    # After all accounts: a transfer touches two of them.
+    # After all accounts (a transfer touches two of them): an account that a bank connection
+    # already syncs under another name is the same one.
+    left: list[tuple[Any, Account]] = []
+    for (a, acct), b in zip(pairs, batches, strict=True):
+        kept = duplicates.absorb(db, caller.user.id, acct)
+        if kept is not acct:
+            b.update(account_id=kept.id, account=kept.name)
+        left.append((a, kept))
+    pairs = left
     checks = [_reconcile(db, caller.user.id, acct, a) for a, acct in pairs]
     db.commit()
     return {
@@ -626,6 +635,7 @@ def _import_accounts(
             "pending_replaced",
             "split",
             "annotated",
+            "merged",
         ):
             setattr(totals, k, getattr(totals, k) + getattr(stats, k))
         totals.errors += [f"{acct.name}: {err}" for err in stats.errors]
@@ -671,6 +681,39 @@ def _set_opening(acct: Account, opening: Decimal, day: date, how: str) -> dict[s
     }
 
 
+def _openings(db: Session, user_id: int) -> dict[int, tuple[Decimal, date | None]]:
+    """Opening balance and date of every own account."""
+    return {
+        i: (Decimal(balance or 0), day)
+        for i, balance, day in db.execute(
+            select(Account.id, Account.opening_balance, Account.opening_date).where(
+                Account.user_id == user_id, Account.type.in_(OWN_ACCOUNT_TYPES)
+            )
+        )
+    }
+
+
+def _absorbed_opening(
+    kept: Account,
+    before: dict[int, tuple[Decimal, date | None]],
+    merged: set[int],
+    connected: set[int],
+) -> dict[str, Any] | None:
+    """What undoing the import needs, after accounts were merged into `kept`: the opening
+    balance the bank's account had before, or else the one `kept` had."""
+    bank = next((i for i in sorted(merged & connected) if before[i][1]), None)
+    was, day = before[bank if bank is not None else kept.id]
+    now = Decimal(kept.opening_balance or 0)
+    if now == was:
+        return None
+    return {
+        "from": str(was),
+        "to": str(now),
+        "from_date": day.isoformat() if day else None,
+        "how": "keep" if bank is not None else "file",
+    }
+
+
 def _import_firefly(
     db: Session, caller: Caller, data: bytes, mapping: dict[str, Any], filename: str | None
 ) -> dict[str, Any]:
@@ -711,6 +754,7 @@ def _import_firefly(
 
     todo = [(acct, [e for e in a.entries if not covered(acct, e)]) for a, acct in pairs]
     left_out = sum(len(a.entries) for a, _ in pairs) - sum(len(es) for _, es in todo)
+    openings = _openings(db, uid)
     before = ledger.balances(db, uid, [acct.id for _, acct in pairs])
     totals, batches = _import_accounts(db, caller, todo, "firefly", filename)
     totals.errors = ff.errors + totals.errors
@@ -724,8 +768,9 @@ def _import_firefly(
         if sides and all(e.transfer_blocked or e.transfer_account_id is None for e in sides):
             unpaired += 1
 
+    absorbed: set[int] = set()
     for (a, acct), info in zip(pairs, batches, strict=True):
-        opening = None
+        opening, acct_id = None, acct.id
         if acct.id in synced:
             # The bank's balance is right already; older bookings mustn't move it.
             if after[acct.id] != before[acct.id]:
@@ -745,6 +790,16 @@ def _import_firefly(
             )
             if not older:
                 opening = _set_opening(acct, a.opening, a.opening_date, "file")
+        # An account that a bank connection already syncs under another name is the same one.
+        connected = duplicates.connected_ids(db, uid)
+        kept_acct = duplicates.absorb(db, uid, acct)
+        gone = openings.keys() - _openings(db, uid).keys()
+        if gone - absorbed:
+            opening = _absorbed_opening(
+                kept_acct, openings, {kept_acct.id, acct_id, *(gone - absorbed)}, connected
+            )
+            absorbed |= gone
+            info.update(account_id=kept_acct.id, account=kept_acct.name)
         batch = db.get(ImportBatch, info["batch_id"])
         assert batch is not None
         # source_account: where this Firefly account goes next time.
@@ -792,15 +847,31 @@ def undo_batch(
     caller: Caller = Depends(require("write:transactions")),
     db: Session = Depends(get_db),
 ):
-    """Undo an import: delete the transactions it created and forget its raw records."""
+    """Undo an import: delete the transactions it created and forget its raw records. A
+    booking another import has too stays and belongs to that import from now on."""
     batch = db.get(ImportBatch, batch_id)
     if not batch or batch.user_id != caller.user.id:
         raise HTTPException(404, "import not found")
     groups = db.scalars(
         select(TransactionGroup).where(TransactionGroup.import_batch_id == batch.id)
     ).all()
+    deleted = 0
     for g in groups:
+        other = db.scalar(
+            select(RawRecord)
+            .where(
+                RawRecord.transaction_id.in_([t.id for t in g.splits]),
+                RawRecord.batch_id.is_not(None),
+                RawRecord.batch_id != batch.id,
+            )
+            .order_by(RawRecord.id)
+            .limit(1)
+        )
+        if other is not None:
+            g.import_batch_id, g.created_by = other.batch_id, f"import:{other.source}"
+            continue
         db.delete(g)
+        deleted += 1
     db.execute(delete(RawRecord).where(RawRecord.batch_id == batch.id))
     opening = (batch.stats or {}).get("opening")
     acct = db.get(Account, batch.account_id) if batch.account_id else None
@@ -821,10 +892,10 @@ def undo_batch(
         object_type="import_batch",
         object_id=batch.id,
         before=None,
-        after={"deleted_groups": len(groups)},
+        after={"deleted_groups": deleted, "kept_groups": len(groups) - deleted},
     )
     db.commit()
-    return {"deleted": len(groups)}
+    return {"deleted": deleted, "kept": len(groups) - deleted}
 
 
 # --- CSV profiles -----------------------------------------------------------------------------

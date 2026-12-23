@@ -33,6 +33,9 @@ from tallied.domain import ledger
 ACTION = "transfer_to_account"
 #: Provenance key for a booking's accounts: set by a rule, locked when the user chose them.
 FIELD = "accounts"
+#: Key in ``Transaction.extra``: the side ("source" or "destination") whose account's opening
+#: balance the transfer came out of, so that merging a duplicate can put it back.
+FROM_OPENING = "from_opening_balance"
 #: Days between the two sides of one transfer.
 MIRROR_DAYS = 4
 #: Days a bank may take to collect the money for a purchase.
@@ -89,12 +92,29 @@ def make_transfer(db: Session, tx: Transaction, account: Account) -> None:
     elif _in_opening_balance(db, tx, account):
         delta = tx.amount if outgoing else -tx.amount
         account.opening_balance = Decimal(account.opening_balance or 0) - delta
+        side = "destination" if outgoing else "source"
+        tx.extra = {**(tx.extra or {}), FROM_OPENING: side}
     if outgoing:
         tx.destination = account
     else:
         tx.source = account
     tx.type = ledger.infer_type(tx.source, tx.destination)
     db.flush()
+
+
+def merge_transfers(keep: Transaction, drop: Transaction) -> None:
+    """Before two copies of one transfer become one: if both supplied the same money, only
+    one of them may have come out of the opening balance."""
+    sides = [(t.extra or {}).get(FROM_OPENING) for t in (keep, drop)]
+    side = sides[0] or sides[1]
+    if side is None:
+        return
+    account = keep.source if side == "source" else keep.destination
+    back = keep.amount if side == "destination" else -keep.amount
+    account.opening_balance = Decimal(account.opening_balance or 0) + back
+    if not all(sides):
+        for t in (keep, drop):
+            t.extra = {k: v for k, v in (t.extra or {}).items() if k != FROM_OPENING}
 
 
 def _in_opening_balance(db: Session, tx: Transaction, account: Account) -> bool:

@@ -365,7 +365,9 @@ def _sync(
             entries,
             source=SOURCE,
             filename=f"{conn.name} {since or 'all'}–{today}",
+            absorb=True,
         )
+        cash = ledger.get_account(db, conn.user_id, stats.account_id or cash.id)
         result.stats = {k: v for k, v in stats.as_dict().items() if k != "errors"}
         if cash_balance is not None and cash_created:
             _align_opening_balance(db, cash, cash_balance)

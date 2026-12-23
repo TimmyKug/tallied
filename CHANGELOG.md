@@ -67,6 +67,17 @@ First version.
 - The import page says what a file was recognised as (Finanzguru, Firefly III, Sparkasse,
   Volksbank, DKB, ING, comdirect, N26, a saved mapping) and is ready to import; "Map columns
   yourself" overrides it. Files it doesn't recognise start with the column mapping.
+- Duplicates between a Finanzguru export (or another file) and a bank connection are merged
+  by themselves, after each import and sync: if the connection created a second account
+  because Finanzguru gave no IBAN, both accounts become one (you get a notification), and
+  bookings the two sources date up to 5 days apart are recognised. Your own edits stay,
+  Finanzguru's categories replace automatic ones, tags and notes are combined, and the
+  balance stays the bank's. Less certain pairs are listed under "Duplicates" (linked from
+  Accounts and Transactions when there are any) to merge or keep. By hand: select two
+  transactions → Merge, or account → Edit → "Same bank account as". In the app from 0.2.9.
+  This works for any two accounts with the same bookings, also without a bank connection:
+  two CSV exports from different apps are recognised in two accounts or in one.
+- Undoing an import keeps bookings that another import has too.
 - "Start over" (Settings → Profile) deletes all your finance data (accounts, transactions,
   imports, budgets, subscriptions, rules, tags, bank connections; categories back to the
   defaults) after you type your username; login, tokens and notification settings stay.
