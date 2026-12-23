@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from tallied import audit
@@ -24,6 +24,7 @@ from tallied.db import get_db
 from tallied.db.models import ApiToken, User
 from tallied.db.models import Session as UserSession
 from tallied.domain.defaults import seed_user
+from tallied.oauth.grants import end_all
 from tallied.security import SCOPES, hash_password, hash_token, new_token, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -245,6 +246,7 @@ def delete_me(
 @router.post("/password", status_code=204)
 def change_password(
     body: PasswordChange,
+    request: Request,
     caller: Caller = Depends(require_session_or_admin),
     db: Session = Depends(get_db),
 ):
@@ -252,6 +254,16 @@ def change_password(
     if not verify_password(body.current_password, user.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "current password is wrong")
     user.password_hash = hash_password(body.new_password)
+    # Whoever knew the old password is out: other browsers and connected assistants. API
+    # tokens stay (the mobile app and scripts use them); revoke those in the settings.
+    cookie = request.cookies.get(SESSION_COOKIE)
+    db.execute(
+        delete(UserSession).where(
+            UserSession.user_id == user.id,
+            UserSession.token_hash != (hash_token(cookie) if cookie else ""),
+        )
+    )
+    end_all(db, user.id)
     db.commit()
 
 

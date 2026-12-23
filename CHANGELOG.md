@@ -158,6 +158,10 @@ First version.
   (payee name, dates around the booking), searchable. Only in your own session; API tokens
   can't reach Paperless through Tallied.
 - REST API with scoped tokens and an MCP server for AI assistants (never moves money).
+- Connect AI assistants by address, cloud-hosted ones included: sign in to Tallied, tick what
+  the assistant may do, disconnect it any time (Settings → API & assistants, web and app).
+  Off unless the operator sets `TALLIED_MCP_PUBLIC_URL`. See `docs/mcp.md`.
+- Changing your password signs out your other browsers and disconnects assistants.
 - CSV and JSON export; German or English number format.
 - PWA, light and dark theme, command palette.
 - Packaging: Nix package and NixOS module (with a VM test; the services retry instead of

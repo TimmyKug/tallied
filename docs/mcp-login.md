@@ -1,6 +1,8 @@
-# Plan: login for the MCP server
+# Login for the MCP server: design
 
-Status: **proposed** (2026-12-23), nothing built yet. Today's set-up is in [`mcp.md`](mcp.md).
+Status: **built** (2026-12-23), not yet tried with a real assistant (last step below). How to
+set it up: [`mcp.md`](mcp.md). Code: `backend/tallied/oauth/`, `api/routes_oauth.py`,
+`mcp/remote.py`, `frontend/src/pages/Authorize.tsx`.
 
 ## Goal
 
@@ -94,7 +96,7 @@ list support for metadata documents. Other assistants still have to be checked.
 a Disconnect button, in the web app and the mobile app. Connecting and disconnecting are in
 the audit log; edits carry the assistant's name.
 
-## Things in today's code that need care
+## What needed care in the existing code (done)
 
 - `api/app.py`: the page fallback answers unknown paths, `/.well-known/…` included, with
   `index.html` and status 200. The new routes go before it, and unknown well-known paths
@@ -102,7 +104,8 @@ the audit log; edits carry the assistant's name.
 - `api/app.py`: the CSRF guard refuses writes without our header; the token endpoint uses no
   cookies and needs a narrow exception.
 - `api/routes_auth.py`: changing the password ends no sessions and no tokens. It should end
-  other sessions and disconnect assistants.
+  other sessions and disconnect assistants. (API tokens stay: the mobile app signs in with
+  one, and scripts would break silently.)
 - `mcp/server.py` supports SDK 1.x and 2.x, as the Nix build uses nixpkgs' version. Check
   that both can be mounted. The SDK (2.3.0) can check tokens, but doesn't advertise metadata
   documents on the server side, so the login endpoints are our own small routes.
@@ -117,6 +120,8 @@ the audit log; edits carry the assistant's name.
   ranges. These are shared by all its customers, so they never replace the login.
 
 ## Order of work
+
+Steps 1 to 3 are done.
 
 1. **Login:** tables, well-known documents, approval API and page, token endpoint, login
    redirect, password change fix. Tests for each refusal: wrong PKCE, reused code, reused

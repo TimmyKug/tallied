@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Lock } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { LogoMark } from "@/components/Logo";
 import { Button, ErrorNote, Field, Input } from "@/components/ui";
 import { get, post } from "@/lib/api";
+import { safeNext } from "@/lib/next";
 
 export default function Login() {
   const status = useQuery({
@@ -18,6 +19,7 @@ export default function Login() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+  const next = safeNext(useSearchParams()[0].get("next"));
   const qc = useQueryClient();
 
   const submit = async (e: FormEvent) => {
@@ -27,7 +29,7 @@ export default function Login() {
     try {
       await post(signup ? "/auth/signup" : "/auth/login", signup ? { username, password, name } : { username, password });
       await qc.invalidateQueries();
-      navigate(signup ? "/import" : "/", { replace: true });
+      navigate(next ?? (signup ? "/import" : "/"), { replace: true });
     } catch (err) {
       setError(err);
     } finally {

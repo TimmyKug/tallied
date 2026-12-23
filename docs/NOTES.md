@@ -69,6 +69,12 @@ UI that is pleasant to use. Records *and* budgeting.
   model, and Tallied itself never sends financial data to a model provider and needs no
   chat UI, prompts or provider support. Considered and left out: a model as the last
   categorisation step, and plain-language search.
+- **Login for the MCP server** (2026-12-23, Timmy): OAuth, so cloud-hosted assistants can be
+  added by address and each user approves their own. Served by the web app, off unless
+  `TALLIED_MCP_PUBLIC_URL` is set; that address may differ from the app's, which can then stay
+  private. Only client ID metadata documents, no dynamic registration (deprecated, and an
+  open write endpoint). Small own routes, as the MCP SDK has no server side for these
+  documents. Design: [`mcp-login.md`](mcp-login.md).
 - **Full history**: FinTS gives what the bank still holds (often up to 2 years); older
   data comes from statement PDFs/CSV exports, including exports from other apps
   (categories carried over).
@@ -139,8 +145,10 @@ UI that is pleasant to use. Records *and* budgeting.
 ## Open
 
 - Details are decided per milestone; see [`PLAN.md`](PLAN.md) §16 for the order.
-- Login (OAuth) for the MCP server, so cloud-hosted assistants can connect: proposed in
-  [`mcp-login.md`](mcp-login.md), not built.
+- The MCP login still has to be tried with Claude on the web, a phone and Claude Code
+  ([`mcp-login.md`](mcp-login.md), step 4).
+- Whether assistant changes should wait for approval inside Tallied (the "proposal mode" of
+  [`PLAN.md`](PLAN.md) §12): undecided.
 
 ## Status
 
@@ -203,4 +211,7 @@ UI that is pleasant to use. Records *and* budgeting.
   unlocking returns to the same screen. A cold start still locks before anything is mounted.
 - 2026-12-23: splitting transactions and refunds in the web app and the mobile app, splits
   imported from Finanzguru. App 0.2.7. 212 backend tests.
+- 2026-12-23: login for the MCP server (OAuth), connected assistants in the web app and the
+  mobile app (0.2.8); a new password now signs out other browsers and disconnects
+  assistants. Tested with the MCP SDK's own client (2.x) and the tools on SDK 1.26 (nixpkgs).
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

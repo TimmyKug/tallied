@@ -53,6 +53,14 @@ def get_caller(
     request: Request,
     db: Session = Depends(get_db),
 ) -> Caller:
+    # A tool call of our own MCP server, already authenticated (tallied/mcp/remote.py).
+    assistant = request.scope.get("tallied.assistant")
+    if assistant is not None:
+        user = db.get(User, assistant.user_id)
+        if user is None:
+            raise _unauthorized()
+        return Caller(user=user, actor=assistant.actor, scopes=set(assistant.scopes))
+
     now = datetime.now(UTC)
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
