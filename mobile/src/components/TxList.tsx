@@ -1,11 +1,12 @@
 import { keepPreviousData, useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { CheckCheck, Search, Tag as TagIcon, Tags, X } from "lucide-react-native";
+import { CheckCheck, Merge, Search, Tag as TagIcon, Tags, X } from "lucide-react-native";
 import { type ReactElement, useMemo, useState } from "react";
 import { ActivityIndicator, RefreshControl, SectionList, View } from "react-native";
 import { get, post } from "@/lib/api";
 import { date, signedAmount } from "@/lib/format";
-import { useLedgerRefresh } from "@/lib/queries";
+import { confirm } from "@/lib/confirm";
+import { useLedgerRefresh, useResolveDuplicates } from "@/lib/queries";
 import { alpha, useTheme } from "@/lib/theme";
 import type { Split, TxPage } from "@/lib/types";
 import { CategoryPicker } from "./CategoryPicker";
@@ -181,6 +182,20 @@ function BulkBar({ ids, onDone }: { ids: number[]; onDone: () => void }) {
     },
     onError: (e) => toast((e as Error).message, { tone: "neg" }),
   });
+  const merge = useResolveDuplicates();
+  const mergeBoth = async () => {
+    if (!(await confirm("Merge these two?", "They become one transaction: the one with more details stays and gets the other's category, tags and notes. This can't be undone.", "Merge"))) return;
+    merge.mutate(
+      { path: "/duplicates/merge", body: { transactions: [ids] } },
+      {
+        onSuccess: () => {
+          toast("Merged");
+          onDone();
+        },
+        onError: (e) => toast((e as Error).message, { tone: "neg" }),
+      },
+    );
+  };
   return (
     <View style={{ position: "absolute", left: 12, right: 12, bottom: 14 }}>
       <View style={[cardStyle(c, dark), { padding: 10, gap: 8, elevation: 8, shadowOpacity: 0.2, shadowRadius: 20 }]}>
@@ -188,6 +203,7 @@ function BulkBar({ ids, onDone }: { ids: number[]; onDone: () => void }) {
           <T weight="semibold" style={{ flex: 1, paddingLeft: 6 }}>
             {ids.length} selected
           </T>
+          {ids.length === 2 && <Button title="Merge" size="sm" variant="ghost" icon={Merge} loading={merge.isPending} onPress={mergeBoth} />}
           <Button title="Clear" size="sm" variant="ghost" icon={X} onPress={onDone} />
         </View>
         <View style={{ flexDirection: "row", gap: 8 }}>

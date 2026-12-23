@@ -14,6 +14,7 @@ const PAGES = [
   ["Accounts", "/accounts"],
   ["Budgets", "/budgets"],
   ["Subscriptions", "/subscriptions"],
+  ["Duplicates", "/duplicates"],
   ["Reports", "/reports"],
   ["Rules", "/rules"],
   ["Import", "/import"],

@@ -28,7 +28,7 @@ from tallied.db.models import (
     Transaction,
     TransactionGroup,
 )
-from tallied.domain import ledger
+from tallied.domain import duplicates, ledger
 from tallied.importers.base import Entry, ImportErrorMessage
 from tallied.importers.camt import parse_camt
 from tallied.importers.csv_import import is_xlsx, parse_csv, sniff, statement_iban, xlsx_to_csv
@@ -480,10 +480,19 @@ def _import_finanzguru(
             "transfers_matched",
             "pending_replaced",
             "annotated",
+            "merged",
         ):
             setattr(totals, k, getattr(totals, k) + getattr(stats, k))
         totals.errors += [f"{acct.name}: {err}" for err in stats.errors]
-    # After all accounts: a transfer touches two of them.
+    # After all accounts (a transfer touches two of them): an account that a bank connection
+    # already syncs under another name is the same one.
+    left: list[tuple[Any, Account]] = []
+    for (a, acct), b in zip(pairs, batches, strict=True):
+        kept = duplicates.absorb(db, caller.user.id, acct)
+        if kept is not acct:
+            b.update(account_id=kept.id, account=kept.name)
+        left.append((a, kept))
+    pairs = left
     checks = [_reconcile(db, caller.user.id, acct, a) for a, acct in pairs]
     db.commit()
     return {
@@ -527,15 +536,31 @@ def undo_batch(
     caller: Caller = Depends(require("write:transactions")),
     db: Session = Depends(get_db),
 ):
-    """Undo an import: delete the transactions it created and forget its raw records."""
+    """Undo an import: delete the transactions it created and forget its raw records. A
+    booking another import has too stays and belongs to that import from now on."""
     batch = db.get(ImportBatch, batch_id)
     if not batch or batch.user_id != caller.user.id:
         raise HTTPException(404, "import not found")
     groups = db.scalars(
         select(TransactionGroup).where(TransactionGroup.import_batch_id == batch.id)
     ).all()
+    deleted = 0
     for g in groups:
+        other = db.scalar(
+            select(RawRecord)
+            .where(
+                RawRecord.transaction_id.in_([t.id for t in g.splits]),
+                RawRecord.batch_id.is_not(None),
+                RawRecord.batch_id != batch.id,
+            )
+            .order_by(RawRecord.id)
+            .limit(1)
+        )
+        if other is not None:
+            g.import_batch_id, g.created_by = other.batch_id, f"import:{other.source}"
+            continue
         db.delete(g)
+        deleted += 1
     db.execute(delete(RawRecord).where(RawRecord.batch_id == batch.id))
     batch.status = "undone"
     audit.record(
@@ -546,10 +571,10 @@ def undo_batch(
         object_type="import_batch",
         object_id=batch.id,
         before=None,
-        after={"deleted_groups": len(groups)},
+        after={"deleted_groups": deleted, "kept_groups": len(groups) - deleted},
     )
     db.commit()
-    return {"deleted": len(groups)}
+    return {"deleted": deleted, "kept": len(groups) - deleted}
 
 
 # --- CSV profiles -----------------------------------------------------------------------------

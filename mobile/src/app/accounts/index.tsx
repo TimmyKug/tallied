@@ -2,6 +2,7 @@ import { router, Stack } from "expo-router";
 import { CreditCard, Landmark, PiggyBank, Plus, Wallet } from "lucide-react-native";
 import { useState } from "react";
 import { View } from "react-native";
+import { DuplicatesBanner } from "@/components/DuplicatesBanner";
 import { NewAccount } from "@/components/NewAccount";
 import { Button, Card, Empty, ErrorState, IconButton, LoadingList, Money, Screen, T } from "@/components/ui";
 import { ACCOUNT_GROUPS, maskIban, ROLE_LABELS } from "@/lib/accounts";
@@ -31,6 +32,7 @@ export default function Accounts() {
         subtitle={own.length ? <T v="small" tone="muted">Together <Money value={total} v="small" weight="semibold" /></T> : undefined}
         onRefresh={() => q.refetch()}
       >
+        <DuplicatesBanner />
         {q.error && !q.data ? (
           <ErrorState error={q.error} onRetry={() => q.refetch()} />
         ) : q.isPending ? (

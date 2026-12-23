@@ -41,7 +41,7 @@ from tallied.db.models import (
     Transaction,
     TransactionGroup,
 )
-from tallied.domain import holdings, ledger
+from tallied.domain import duplicates, holdings, ledger
 from tallied.domain.ledger import LedgerError, SplitSpec
 from tallied.domain.search import SearchError, build_filter
 
@@ -253,10 +253,21 @@ def merge_account(
     caller: Caller = Depends(require("write:transactions")),
     db: Session = Depends(get_db),
 ):
-    """Merge a counterparty into another (e.g. "REWE 1234" into "REWE")."""
+    """Merge a counterparty into another (e.g. "REWE 1234" into "REWE"), or one of your own
+    accounts into another that is the same account at the bank: its transactions move over
+    and those both had are merged."""
     src, dst = _get_account(db, caller, account_id), _get_account(db, caller, target_id)
-    if src.type != dst.type or src.type in OWN_ACCOUNT_TYPES:
-        raise HTTPException(422, "only expense/revenue accounts of the same type can be merged")
+    if src.type in OWN_ACCOUNT_TYPES and dst.type in OWN_ACCOUNT_TYPES:
+        try:
+            duplicates.merge_accounts(db, caller.user.id, src, dst, actor=caller.actor)
+        except LedgerError as e:
+            raise _422(e) from e
+        db.commit()
+        return _account_out(dst, holdings.values(db, caller.user.id, [dst.id]).get(dst.id))
+    if src.type != dst.type or src.type in OWN_ACCOUNT_TYPES or src.id == dst.id:
+        raise HTTPException(
+            422, "only accounts of the same kind can be merged: two payees or two of your own"
+        )
     db.query(Transaction).filter(Transaction.source_id == src.id).update(
         {Transaction.source_id: dst.id}
     )

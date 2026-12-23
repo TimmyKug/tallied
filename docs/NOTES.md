@@ -46,6 +46,15 @@ UI that is pleasant to use. Records *and* budgeting.
   none), so the 4-a-day unattended limit doesn't apply; the worker syncs every 12 h.
   Accounts are keyed by Enable Banking's identification hash, so a renewed consent keeps
   them; currency accounts sharing one IBAN (Revolut) get separate Tallied accounts.
+- **Duplicates across sources** (2026-12-23, Timmy; `domain/duplicates.py`): a booking or a
+  whole account known from Finanzguru and from a bank connection is merged automatically
+  when certain, otherwise suggested. Bookings pair only across different sources (one source
+  lists a booking once, so equal ones there are real). Certain: same amount and account,
+  no contradicting IBAN, and within 1 day with a matching payee/reference/text, or up to 5
+  days if both sources cover both dates; with only amount and day agreeing, just when no
+  other booking fits. Accounts: one connected, one not, at least 5 matches with 3 different
+  amounts, 80% of the period both cover. The older account stays; its balance is aligned to
+  the connected one. Merges can't be undone, but the dropped booking is in the audit log.
 - **Raw bank data is kept unchanged** (append-only), separate from the editable data, so
   imports can be replayed and nothing is lost.
 - **Assistant API**: an AI assistant may read everything and write categories, tags,
@@ -170,4 +179,6 @@ UI that is pleasant to use. Records *and* budgeting.
   Set up: pick the `.pem` with the document picker, copy the redirect URL), so everything
   the web app does, the app does: a check of every API call each client makes found this
   the only gap.
+- 2026-12-23: duplicates between Finanzguru and bank connections: automatic merging of
+  accounts and bookings, a Duplicates page, merging by hand (web and app 0.2.5).
 - Next: OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

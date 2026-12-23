@@ -63,6 +63,12 @@ it, so transfers from your other banks match it). An existing account with the s
 and currency is used instead of a new one. The opening balance is set so Tallied's balance
 matches the bank's.
 
+If you already have the account from a file without an IBAN (Finanzguru often exports its own
+ID instead), Tallied recognises it by its bookings during the sync and continues that
+account: categories, tags and notes stay, and nothing is there twice. With too few bookings
+to be sure, it asks under **Duplicates** (linked from Accounts); you can also merge two
+accounts yourself (account → Edit → "Same bank account as").
+
 Pending card payments appear as pending and turn into booked ones when the bank books them.
 
 ## Day to day

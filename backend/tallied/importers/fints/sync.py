@@ -462,9 +462,23 @@ def _run(
         )
         entries, source = _statement_entries(runner, client, sepa, start, today, iban)
         _batch, stats = import_entries(
-            db, conn.user_id, acct, entries, source=source, filename=f"{conn.name} {start}–{today}"
+            db,
+            conn.user_id,
+            acct,
+            entries,
+            source=source,
+            filename=f"{conn.name} {start}–{today}",
+            absorb=True,
         )
-        for k in ("total", "created", "duplicates", "transfers_matched", "pending_replaced"):
+        acct = ledger.get_account(db, conn.user_id, stats.account_id or acct.id)
+        for k in (
+            "total",
+            "created",
+            "duplicates",
+            "transfers_matched",
+            "pending_replaced",
+            "merged",
+        ):
             setattr(totals, k, getattr(totals, k) + getattr(stats, k))
         totals.errors.extend(stats.errors)
 

@@ -57,6 +57,7 @@ function Navigator() {
           <Stack.Screen name="tx/new" options={{ title: "New transaction", presentation: "modal", animation: "slide_from_bottom" }} />
           <Stack.Screen name="search" options={{ title: "Search", animation: "fade" }} />
           <Stack.Screen name="notifications" options={{ title: "Notifications" }} />
+          <Stack.Screen name="duplicates" options={{ title: "" }} />
           <Stack.Screen name="accounts/index" options={{ title: "" }} />
           <Stack.Screen name="accounts/[id]" options={{ title: "" }} />
           <Stack.Screen name="subscriptions/index" options={{ title: "" }} />

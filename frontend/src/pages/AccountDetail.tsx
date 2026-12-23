@@ -1,16 +1,16 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Archive, Eraser, Pencil } from "lucide-react";
+import { ArrowLeft, Archive, Eraser, Merge, Pencil } from "lucide-react";
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { BalanceArea } from "@/components/charts";
 import { Holdings } from "@/components/Holdings";
 import { useToast } from "@/components/toast";
 import { TxRow } from "@/components/TxRow";
 import { TxSheet } from "@/components/TxSheet";
-import { Button, Card, CardHeader, Dialog, ErrorNote, Field, Input, Money, Skeleton } from "@/components/ui";
+import { Button, Card, CardHeader, Dialog, ErrorNote, Field, Input, Money, Select, Skeleton } from "@/components/ui";
 import { get, patch, post } from "@/lib/api";
 import { cx, date, isOwn, parseAmount, toNum } from "@/lib/format";
-import { useLedgerRefresh } from "@/lib/queries";
+import { useAccounts, useLedgerRefresh } from "@/lib/queries";
 import type { Account, TxPage } from "@/lib/types";
 import { maskIban } from "./Accounts";
 
@@ -113,6 +113,14 @@ function EditAccount({ account, open, onClose }: { account: Account; open: boole
     mutationFn: () => post<{ deleted: number }>(`/accounts/${account.id}/reset`),
     onSuccess: (r) => (refresh(), toast.ok(`Account reset: ${r.deleted} transactions deleted`), onClose()),
   });
+  const navigate = useNavigate();
+  const { data: accounts } = useAccounts();
+  const targets = (accounts ?? []).filter((x) => isOwn(x.type) && x.id !== account.id && x.currency === account.currency);
+  const [target, setTarget] = useState("");
+  const merge = useMutation({
+    mutationFn: () => post<Account>(`/accounts/${account.id}/merge-into/${target}`),
+    onSuccess: (a) => (refresh(), toast.ok(`Merged into ${a.name}`), onClose(), navigate(`/accounts/${a.id}`, { replace: true })),
+  });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
   return (
     <Dialog open={open} onClose={onClose} title="Edit account">
@@ -129,13 +137,38 @@ function EditAccount({ account, open, onClose }: { account: Account; open: boole
           <Field label="Opening balance"><Input inputMode="decimal" value={f.opening_balance} onChange={set("opening_balance")} /></Field>
           <Field label="As of"><Input type="date" value={f.opening_date} onChange={set("opening_date")} /></Field>
         </div>
-        <ErrorNote error={save.error ?? reset.error} />
+        <ErrorNote error={save.error ?? reset.error ?? merge.error} />
         <div className="flex gap-2">
           <Button type="button" variant="danger" icon={Archive} onClick={() => save.mutate({ active: !account.active })}>
             {account.active ? "Close account" : "Reopen"}
           </Button>
           <Button variant="primary" className="flex-1" type="submit" loading={save.isPending}>Save</Button>
         </div>
+        {isOwn(account.type) && targets.length > 0 && (
+          <div className="border-t border-line/60 pt-4">
+            <Field label="Same bank account as" hint="For an account that is here twice, e.g. from Finanzguru and from the bank connection. Transactions both have are merged; categories, tags and notes stay.">
+              <div className="flex gap-2">
+                <Select value={target} onChange={(e) => setTarget(e.target.value)}>
+                  <option value="">Choose…</option>
+                  {targets.map((x) => (
+                    <option key={x.id} value={x.id}>{x.name}</option>
+                  ))}
+                </Select>
+                <Button
+                  type="button"
+                  icon={Merge}
+                  disabled={!target}
+                  loading={merge.isPending}
+                  onClick={() =>
+                    confirm(`Merge "${account.name}" into "${targets.find((x) => x.id === Number(target))?.name}"? All its transactions move there and "${account.name}" is removed. This can't be undone.`) && merge.mutate()
+                  }
+                >
+                  Merge
+                </Button>
+              </div>
+            </Field>
+          </div>
+        )}
         {isOwn(account.type) && (
           <div className="border-t border-line/60 pt-4">
             <Button

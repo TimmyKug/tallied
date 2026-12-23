@@ -19,7 +19,8 @@ from tallied.db.models import (
     TransactionGroup,
     TransactionType,
 )
-from tallied.domain import ledger
+from tallied.domain import duplicates, ledger
+from tallied.domain.duplicates import family as _family
 from tallied.domain.ledger import SplitSpec
 from tallied.importers.base import Entry, content_hashes
 
@@ -32,6 +33,10 @@ class ImportStats:
     transfers_matched: int = 0
     pending_replaced: int = 0
     annotated: int = 0  # known bookings that got tags or a note from this import
+    # Bookings known twice (from before, or dated differently) that this import merged.
+    merged: int = 0
+    # The account the entries are in now: another one if that was the same bank account.
+    account_id: int | None = None
     errors: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -42,6 +47,7 @@ class ImportStats:
             "transfers_matched": self.transfers_matched,
             "pending_replaced": self.pending_replaced,
             "annotated": self.annotated,
+            "merged": self.merged,
             "errors": self.errors[:50],
         }
 
@@ -102,11 +108,6 @@ def _find_transfer_mirror(
     return free[0] if free else None
 
 
-def _family(source: str) -> str:
-    """ "fints-camt" and "fints-mt940" are one source; "csv", "camt", "mt940" are others."""
-    return source.split("-", 1)[0]
-
-
 def _find_cross_source_duplicate(
     db: Session, account: Account, e: Entry, source: str, taken: set[int]
 ) -> Transaction | None:
@@ -148,8 +149,13 @@ def _find_cross_source_duplicate(
         if _family(src) == _family(source)
     }
     iban = (e.counterparty_iban or "").replace(" ", "").upper()
-    exact_day = sorted(candidates, key=lambda t: t.date != e.booking_date)
-    for tx in exact_day:
+
+    def other_payee(tx: Transaction) -> bool:
+        names = (e.counterparty_name, tx.counterparty_name)
+        return all(names) and not ledger.names_compatible(names[0] or "", names[1] or "")
+
+    likeliest = sorted(candidates, key=lambda t: (other_payee(t), t.date != e.booking_date))
+    for tx in likeliest:
         if tx.id in taken or tx.id in linked:
             continue
         created_by = tx.group.created_by.removeprefix("import:")
@@ -162,11 +168,15 @@ def _find_cross_source_duplicate(
     return None
 
 
-def _annotate(db: Session, user_id: int, tx_id: int, e: Entry) -> bool:
+def _annotate(
+    db: Session, user_id: int, tx_id: int, e: Entry, *, category_from: str | None = None
+) -> bool:
     """Give a booking Tallied already has the tags and note from the source: missing tags
-    are added (unless the user set the tags by hand), the note only if it has none. Returns
-    whether anything changed."""
-    if not e.tags and not e.notes:
+    are added (unless the user set the tags by hand), the note only if it has none. With
+    `category_from` (the source, when it lists the booking for the first time) the source's
+    category replaces an automatic one, but never one from the user or another source.
+    Returns whether anything changed."""
+    if not e.tags and not e.notes and not (category_from and e.category_hint):
         return False
     tx = db.get(Transaction, tx_id)
     if tx is None or tx.user_id != user_id:
@@ -183,7 +193,36 @@ def _annotate(db: Session, user_id: int, tx_id: int, e: Entry) -> bool:
     if e.notes and not (tx.notes or "").strip():
         tx.notes = e.notes
         changed = True
+    if category_from and e.category_hint and tx.type != TransactionType.TRANSFER:
+        prov = (tx.provenance or {}).get("category_id") or {}
+        if not prov.get("locked") and not str(prov.get("by", "")).startswith("import:"):
+            tx.category_id = ledger.get_or_create_category(db, user_id, e.category_hint).id
+            tx.provenance = {
+                **(tx.provenance or {}),
+                "category_id": {"by": f"import:{category_from}", "locked": False},
+            }
+            changed = True
     return changed
+
+
+def _by_reference(db: Session, account: Account, entries: list[Entry]) -> dict[str, int]:
+    """Bank reference → transaction, from this account's raw records. A booking known from
+    two sources carries only one reference itself."""
+    refs = {e.bank_reference for e in entries if e.bank_reference and not e.pending}
+    if not refs:
+        return {}
+    ref = RawRecord.payload["bank_reference"].as_string()
+    return {
+        r: tid
+        for r, tid in db.execute(
+            select(ref, RawRecord.transaction_id).where(
+                RawRecord.account_id == account.id,
+                RawRecord.transaction_id.is_not(None),
+                ref.in_(refs),
+            )
+        )
+        if tid is not None
+    }
 
 
 def import_entries(
@@ -195,7 +234,11 @@ def import_entries(
     source: str,
     filename: str | None = None,
     notify: bool = True,
+    absorb: bool = False,
 ) -> tuple[ImportBatch, ImportStats]:
+    """Import one account's entries. Bookings that end up there twice, because two sources
+    describe them differently, are merged. With `absorb` (bank connections), so is another
+    account that turns out to be the same one: ``stats.account_id`` is the account left."""
     batch = ImportBatch(user_id=user_id, importer=source, account_id=account.id, filename=filename)
     db.add(batch)
     db.flush()
@@ -219,6 +262,7 @@ def import_entries(
         )
     }
     existing = set(known)
+    by_ref = _by_reference(db, account, entries)
     new_txs: list[Transaction] = []
     taken: set[int] = set()
     for e, h in zip(entries, hashes, strict=True):
@@ -239,6 +283,8 @@ def import_entries(
                     ),
                 )
             )
+            if found is None and e.bank_reference in by_ref:
+                found = db.get(Transaction, by_ref[e.bank_reference])
             dup = found.id if found is not None else None
             if found is not None and found.pending:
                 # The same booking, seen pending before (sources that keep their reference
@@ -317,7 +363,7 @@ def import_entries(
                     raw.transaction_id = twin.id
                     taken.add(twin.id)
                     stats.duplicates += 1
-                    if _annotate(db, user_id, twin.id, e):
+                    if _annotate(db, user_id, twin.id, e, category_from=source):
                         stats.annotated += 1
                     continue
             out = Decimal(e.amount) < 0
@@ -362,6 +408,20 @@ def import_entries(
             stats.created += 1
         except (ledger.LedgerError, IntegrityError) as err:
             stats.errors.append(f"{e.booking_date} {e.amount}: {err}")
+    db.flush()
+    left = duplicates.absorb(db, user_id, account) if absorb else account
+    stats.account_id = left.id
+    new_groups = {t.id: t.group_id for t in new_txs}
+    stats.merged = len(duplicates.merge_certain(db, user_id, left.id))
+    if left is not account or stats.merged:
+        # Only what is still there is new; the rest was merged into a known booking.
+        remaining = set(
+            db.scalars(select(Transaction.id).where(Transaction.id.in_(list(new_groups))))
+        )
+        gone = {g for t, g in new_groups.items() if t not in remaining}
+        stats.created -= len(gone)
+        stats.duplicates += len(gone)
+        new_txs = [t for i, t in zip(new_groups, new_txs, strict=True) if i in remaining]
     process_new(db, user_id, new_txs, notify=notify)
     batch.status = "done" if not stats.errors else "partial"
     batch.stats = stats.as_dict()
