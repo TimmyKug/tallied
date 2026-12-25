@@ -252,7 +252,7 @@ export function Toggle({
 
 export function Money({
   value,
-  currency = "EUR",
+  currency,
   signed,
   colored,
   className,

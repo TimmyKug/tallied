@@ -173,6 +173,10 @@ export interface TxPage {
   transactions: number;
   sum_in: Money;
   sum_out: Money;
+  /** What the sums are in: the main currency, or the one all matches are in. */
+  currency?: string;
+  /** Currencies left out of the sums, for lack of an exchange rate. */
+  unconverted?: string[];
 }
 
 export interface Budget {
@@ -250,11 +254,20 @@ export interface EventItem {
   read_at: string | null;
 }
 
+/** Exchange rates into the main currency, and what is wrong or missing. */
+export interface Currencies {
+  main: string;
+  rates: Record<string, string>;
+  as_of: string | null;
+  unconverted: string[];
+  mismatched_accounts: { id: number; name: string; currency: string; bookings: string[] }[];
+}
+
 export interface Dashboard {
   net_worth: Money;
   accounts: { id: number; name: string; type: AccountType; role: string | null; balance: Money; color: string | null; currency: string }[];
   month: { income: Money; expense: Money; prev_income: Money; prev_expense: Money; prev_income_full: Money; prev_expense_full: Money; uncategorised: number };
-  budgets: { id: number; name: string; color: string | null; available: Money; spent: Money; remaining: Money; percent: number; per_day_left: Money | null; period_end: string }[];
+  budgets: { id: number; name: string; currency?: string; color: string | null; available: Money; spent: Money; remaining: Money; percent: number; per_day_left: Money | null; period_end: string }[];
   upcoming: Upcoming[];
   forecast: { lowest: { date: string; balance: Money }; end: ForecastPoint; points: ForecastPoint[] };
   top_categories: CategorySlice[];
@@ -263,6 +276,7 @@ export interface Dashboard {
 
 export interface Upcoming {
   date: string;
+  currency?: string;
   name: string;
   amount: Money;
   subscription_id: number;

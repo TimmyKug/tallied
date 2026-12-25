@@ -81,7 +81,7 @@ export default function AccountDetail() {
           />
           <div className="px-3 pb-4">
             {history.data ? (
-              <BalanceArea id={`acct-${id}`} color={a?.color ?? undefined} data={history.data.map((p) => ({ date: p.date, value: toNum(p.balance) }))} />
+              <BalanceArea id={`acct-${id}`} currency={a?.currency} color={a?.color ?? undefined} data={history.data.map((p) => ({ date: p.date, value: toNum(p.balance) }))} />
             ) : (
               <Skeleton className="mx-2 h-[220px]" />
           )}
@@ -102,7 +102,7 @@ export default function AccountDetail() {
 }
 
 function EditAccount({ account, open, onClose }: { account: Account; open: boolean; onClose: () => void }) {
-  const [f, setF] = useState({ name: account.name, iban: account.iban ?? "", opening_balance: account.opening_balance, opening_date: account.opening_date ?? "" });
+  const [f, setF] = useState({ name: account.name, iban: account.iban ?? "", currency: account.currency, opening_balance: account.opening_balance, opening_date: account.opening_date ?? "" });
   const refresh = useLedgerRefresh();
   const toast = useToast();
   const save = useMutation({
@@ -128,11 +128,14 @@ function EditAccount({ account, open, onClose }: { account: Account; open: boole
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          save.mutate({ name: f.name, iban: f.iban || null, opening_balance: parseAmount(String(f.opening_balance)), opening_date: f.opening_date || null });
+          save.mutate({ name: f.name, iban: f.iban || null, currency: f.currency, opening_balance: parseAmount(String(f.opening_balance)), opening_date: f.opening_date || null });
         }}
       >
         <Field label="Name"><Input required value={f.name} onChange={set("name")} /></Field>
         <Field label="IBAN"><Input value={f.iban} onChange={set("iban")} className="font-mono" /></Field>
+        <Field label="Currency" hint={f.currency !== account.currency ? `Its amounts stay as they are and count as ${f.currency || "…"} from now on.` : undefined}>
+          <Input required minLength={3} maxLength={3} value={f.currency} onChange={(e) => setF((x) => ({ ...x, currency: e.target.value.toUpperCase() }))} />
+        </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Opening balance"><Input inputMode="decimal" value={f.opening_balance} onChange={set("opening_balance")} /></Field>
           <Field label="As of"><Input type="date" value={f.opening_date} onChange={set("opening_date")} /></Field>

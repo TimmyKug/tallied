@@ -1,9 +1,10 @@
 """Periodic work, checked once a minute by the worker: enqueue what's due."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 
+from tallied import rates
 from tallied.config import get_settings
 from tallied.db import get_sessionmaker
 from tallied.db.models import BankConnection, BrokerConnection, OpenBankingConnection, User
@@ -61,6 +62,9 @@ def tick() -> None:
                         {"connection_id": ob.id},
                         unique_key=f"open_banking_sync:{ob.id}",
                     )
+        if rates.due(db, date.today()):
+            # A failed job is retried by the queue; at most one new one per hour.
+            enqueue(db, "exchange_rates", unique_key=f"exchange_rates:{now:%Y-%m-%dT%H}", once=True)
         day = now.strftime("%Y-%m-%d")
         for user_id in db.scalars(select(User.id)):
             enqueue(

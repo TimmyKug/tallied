@@ -10,7 +10,7 @@ import { useAccounts, useLedgerRefresh } from "@/lib/queries";
 import { canSettle, type PlanStep, planText, sortPlan, startsSkipped } from "@/lib/shared";
 import { AccountDialog } from "./Accounts";
 
-type Preview = { date: string; amount: string; currency: string; counterparty: string | null; description: string; pending: boolean };
+type Preview = { date: string; amount: string; currency: string | null; counterparty: string | null; description: string; pending: boolean };
 type CsvConfig = { delimiter: string; encoding: string; skip_rows: number; decimal: string; date_format: string; columns: Record<string, number>; description_columns: number[]; invert_amount: boolean };
 type FgAccount = { key: string; name: string; iban_last4: string | null; count: number; first_date: string; last_date: string; account_id: number | null; balance?: string | null; currency?: string; settled?: boolean };
 type Detect = {
@@ -445,7 +445,7 @@ export default function Import() {
                         <td className="truncate py-2 pr-3 font-medium">{p.counterparty ?? "–"}</td>
                         <td className="truncate py-2 pr-3 text-muted">{p.description}</td>
                         <td className="py-2 pr-5 text-right whitespace-nowrap">
-                          <Money value={p.amount} currency={p.currency} signed className={cx(Number(p.amount) > 0 ? "text-pos" : Number(p.amount) < 0 && "text-neg")} />
+                          <Money value={p.amount} currency={p.currency ?? undefined} signed className={cx(Number(p.amount) > 0 ? "text-pos" : Number(p.amount) < 0 && "text-neg")} />
                           {p.pending && <span className="ml-1 text-xs text-warn">pending</span>}
                         </td>
                       </tr>

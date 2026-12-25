@@ -71,6 +71,8 @@ def _month_recap(db: Session, user: User, today: date) -> None:
             "Most on "
             + ", ".join(f"{c['name']} {fmt_money(Decimal(c['total']), cur, loc)}" for c in top)
         )
+    if flow[0]["unconverted"]:
+        parts.append(f"Without {', '.join(flow[0]['unconverted'])}: no exchange rate")
     emit(
         db,
         user.id,

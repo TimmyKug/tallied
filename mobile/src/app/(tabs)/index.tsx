@@ -4,6 +4,7 @@ import { ArrowRight, Inbox, Plus, Sparkles, TrendingDown, TrendingUp, Upload } f
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { BalanceArea, CashFlowBars, CategoryDonut, Delta } from "@/components/charts";
+import { CurrencyNote } from "@/components/CurrencyNote";
 import { RuleSuggestions } from "@/components/RuleSuggestions";
 import { TopBar } from "@/components/TopBar";
 import { TxRow } from "@/components/TxRow";
@@ -100,13 +101,14 @@ export default function Overview() {
           <HStack gap={6} style={{ marginTop: 6 }}>
             {nwChange >= 0 ? <TrendingUp size={16} color={c.pos} /> : <TrendingDown size={16} color={c.neg} />}
             <T v="small" weight="medium" num tone={nwChange >= 0 ? "pos" : "neg"}>
-              {money(nwChange, "EUR", { sign: true })}
+              {money(nwChange, null, { sign: true })}
             </T>
             <T v="small" tone="muted">
               since last month
             </T>
           </HStack>
         )}
+        <CurrencyNote style={{ marginTop: 6 }} />
         <View style={{ marginHorizontal: -4, marginTop: 8 }}>
           {nw.length > 1 ? <BalanceArea id="nw" height={120} showAxis={false} label="Net worth" data={nw.map((p) => ({ date: p.date, value: toNum(p.net_worth) }))} /> : <View style={{ height: 24 }} />}
         </View>
@@ -151,7 +153,7 @@ export default function Overview() {
             </HStack>
             <Money value={d.month.income} v="heading" style={{ marginTop: 6 }} />
             <T v="caption" tone="faint" num style={{ marginTop: 4 }}>
-              Last month {money(d.month.prev_income_full, "EUR", { compact: true })}
+              Last month {money(d.month.prev_income_full, null, { compact: true })}
             </T>
           </Card>
         </View>
@@ -164,7 +166,7 @@ export default function Overview() {
           </HStack>
           <Money value={lowest} v="display" tone={lowest < 0 ? "neg" : "text"} style={{ marginTop: 6 }} />
           <T v="caption" tone="faint" style={{ marginTop: 2 }}>
-            around {date(d.forecast.lowest.date)} · ends near {money(d.forecast.end.balance, "EUR", { compact: true })}
+            around {date(d.forecast.lowest.date)} · ends near {money(d.forecast.end.balance, null, { compact: true })}
           </T>
           <T v="caption" tone="faint" style={{ marginTop: 2 }}>
             By this day last month you'd spent {money(d.month.prev_expense)} (all of it: {money(d.month.prev_expense_full)}).
@@ -241,13 +243,13 @@ export default function Overview() {
                     {b.name}
                   </T>
                   <T v="caption" tone={toNum(b.remaining) < 0 ? "neg" : "muted"} num>
-                    {money(b.remaining)} left
+                    {money(b.remaining, b.currency)} left
                   </T>
                 </HStack>
                 <Progress value={b.percent} color={b.color} />
                 {b.per_day_left && toNum(b.remaining) > 0 && (
                   <T v="caption" tone="faint" style={{ marginTop: 4 }}>
-                    {money(b.per_day_left)} a day until {date(b.period_end)}
+                    {money(b.per_day_left, b.currency)} a day until {date(b.period_end)}
                   </T>
                 )}
               </View>
@@ -283,7 +285,7 @@ export default function Overview() {
                     {u.status === "detected" ? " · unconfirmed" : ""}
                   </T>
                 </View>
-                <Money value={-toNum(u.amount)} v="small" />
+                <Money value={-toNum(u.amount)} currency={u.currency} v="small" />
               </Pressable>
             ))}
           </View>

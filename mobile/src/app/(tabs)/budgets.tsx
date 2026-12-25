@@ -4,6 +4,7 @@ import { PiggyBank, Plus, Target, Trash2 } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { CurrencyNote } from "@/components/CurrencyNote";
 import { useToast } from "@/components/toast";
 import {
   Badge,
@@ -32,6 +33,7 @@ import {
 import { del, patch, post, put } from "@/lib/api";
 import { ACCOUNT_COLORS } from "@/lib/accounts";
 import { confirm } from "@/lib/confirm";
+import { useTotal } from "@/lib/currencies";
 import { amountInput, date, money, parseAmount, relDays, toNum } from "@/lib/format";
 import { categoryIndex, useBudgets, useCategories, useGoals, useLedgerRefresh } from "@/lib/queries";
 import { useTheme } from "@/lib/theme";
@@ -52,8 +54,8 @@ export default function Budgets() {
   const [pulling, setPulling] = useState(false);
   const [editing, setEditing] = useState<Budget | "new" | null>(null);
   const [editingGoal, setEditingGoal] = useState<Goal | "new" | null>(null);
-  const total = (budgets.data ?? []).reduce((a, b) => a + toNum(b.available), 0);
-  const spent = (budgets.data ?? []).reduce((a, b) => a + toNum(b.spent), 0);
+  const available = useTotal((budgets.data ?? []).map((b) => [b.available, b.budget.currency]));
+  const spent = useTotal((budgets.data ?? []).map((b) => [b.spent, b.budget.currency]));
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: insets.top }}>
@@ -78,7 +80,7 @@ export default function Budgets() {
             tab === "budgets" ? (
               budgets.data?.length ? (
                 <T v="small" tone="muted" style={{ marginTop: 4 }}>
-                  <Money value={spent} v="small" weight="semibold" /> of <Money value={total} v="small" weight="semibold" /> spent this period
+                  <Money value={spent.sum} v="small" weight="semibold" /> of <Money value={available.sum} v="small" weight="semibold" /> spent this period
                 </T>
               ) : (
                 "Give every euro a job."
@@ -111,6 +113,7 @@ export default function Budgets() {
             </Card>
           ) : (
             <View style={{ gap: 12 }}>
+              <CurrencyNote missing={available.missing} />
               {budgets.data.map((b) => (
                 <BudgetCard key={b.budget.id} b={b} onEdit={() => setEditing(b.budget)} />
               ))}
@@ -162,12 +165,12 @@ function BudgetCard({ b, onEdit }: { b: BudgetStatus; onEdit: () => void }) {
             {b.budget.auto_budget === "rollover" ? " · rolls over" : ""}
           </T>
         </View>
-        {over ? <Badge tone="neg">over by {money(-remaining)}</Badge> : ahead ? <Badge tone="warn">spending fast</Badge> : <Badge tone="accent">on track</Badge>}
+        {over ? <Badge tone="neg">over by {money(-remaining, b.budget.currency)}</Badge> : ahead ? <Badge tone="warn">spending fast</Badge> : <Badge tone="accent">on track</Badge>}
       </View>
       <View style={{ flexDirection: "row", alignItems: "baseline", marginTop: 14 }}>
-        <Money value={b.spent} v="display" style={{ flex: 1 }} />
+        <Money value={b.spent} currency={b.budget.currency} v="display" style={{ flex: 1 }} />
         <T v="small" tone="muted">
-          of <Money value={b.available} v="small" tone="muted" />
+          of <Money value={b.available} currency={b.budget.currency} v="small" tone="muted" />
         </T>
       </View>
       <View style={{ marginTop: 10 }}>
@@ -175,7 +178,7 @@ function BudgetCard({ b, onEdit }: { b: BudgetStatus; onEdit: () => void }) {
         <View accessibilityLabel="Today" style={{ position: "absolute", top: -3, left: `${elapsed}%`, width: 2, height: 16, borderRadius: 1, backgroundColor: c.text, opacity: 0.4 }} />
       </View>
       <T v="caption" tone={over ? "neg" : "muted"} style={{ marginTop: 8 }}>
-        {over ? "Over budget." : `${money(remaining)} left${b.per_day_left ? ` · ${money(b.per_day_left)} a day` : ""}`}
+        {over ? "Over budget." : `${money(remaining, b.budget.currency)} left${b.per_day_left ? ` · ${money(b.per_day_left, b.budget.currency)} a day` : ""}`}
       </T>
       {names.length > 0 && (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 12 }}>

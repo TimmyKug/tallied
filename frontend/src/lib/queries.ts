@@ -2,6 +2,7 @@
 
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { del, get, patch, post, put } from "./api";
+import { setMainCurrency } from "./format";
 import type {
   Account,
   BudgetStatus,
@@ -24,7 +25,12 @@ export const queryClient = new QueryClient({
 });
 
 export const useMeta = () => useQuery({ queryKey: ["meta"], queryFn: () => get<Meta>("/meta"), staleTime: Infinity });
-export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => get<User>("/auth/me"), retry: false });
+async function loadMe() {
+  const me = await get<User>("/auth/me");
+  setMainCurrency(me.currency);
+  return me;
+}
+export const useMe = () => useQuery({ queryKey: ["me"], queryFn: loadMe, retry: false });
 export const useAccounts = () => useQuery({ queryKey: ["accounts"], queryFn: () => get<Account[]>("/accounts") });
 export const useCategories = () => useQuery({ queryKey: ["categories"], queryFn: () => get<Category[]>("/categories"), staleTime: 300_000 });
 export const useTags = () => useQuery({ queryKey: ["tags"], queryFn: () => get<Tag[]>("/tags") });

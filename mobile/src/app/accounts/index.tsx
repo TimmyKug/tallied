@@ -2,13 +2,16 @@ import { router, Stack } from "expo-router";
 import { CreditCard, Landmark, PiggyBank, Plus, Wallet } from "lucide-react-native";
 import { useState } from "react";
 import { View } from "react-native";
+import { CurrencyNote } from "@/components/CurrencyNote";
 import { DuplicatesBanner } from "@/components/DuplicatesBanner";
 import { NewAccount } from "@/components/NewAccount";
 import { Button, Card, Empty, ErrorState, IconButton, LoadingList, Money, Screen, T } from "@/components/ui";
 import { ACCOUNT_GROUPS, maskIban, ROLE_LABELS } from "@/lib/accounts";
-import { date, isOwn, toNum } from "@/lib/format";
+import { useCurrencies, useTotal } from "@/lib/currencies";
+import { date, isOwn, mainCurrency, toNum } from "@/lib/format";
 import { useAccounts } from "@/lib/queries";
 import { useTheme } from "@/lib/theme";
+import { totalInMain } from "@/lib/totals";
 import type { Account } from "@/lib/types";
 
 const ICONS = [Landmark, PiggyBank, CreditCard, Wallet];
@@ -22,16 +25,19 @@ export default function Accounts() {
   const q = useAccounts();
   const [adding, setAdding] = useState(false);
   const own = (q.data ?? []).filter((a) => isOwn(a.type));
-  const total = own.filter((a) => a.include_in_net_worth).reduce((s, a) => s + toNum(a.balance), 0);
+  const counted = own.filter((a) => a.include_in_net_worth);
+  const total = useTotal(counted.map((a) => [a.balance, a.currency]));
+  const fx = useCurrencies().data;
 
   return (
     <>
       <Stack.Screen options={{ title: "", headerRight: () => <IconButton icon={Plus} label="Add account" tone="accent" onPress={() => setAdding(true)} /> }} />
       <Screen
         title="Accounts"
-        subtitle={own.length ? <T v="small" tone="muted">Together <Money value={total} v="small" weight="semibold" /></T> : undefined}
+        subtitle={own.length ? <T v="small" tone="muted">Together <Money value={total.sum} v="small" weight="semibold" /></T> : undefined}
         onRefresh={() => q.refetch()}
       >
+        <CurrencyNote missing={total.missing} style={{ marginBottom: 14 }} />
         <DuplicatesBanner />
         {q.error && !q.data ? (
           <ErrorState error={q.error} onRetry={() => q.refetch()} />
@@ -48,7 +54,7 @@ export default function Accounts() {
             const list = own.filter(g.match);
             if (!list.length) return null;
             const Icon = ICONS[gi];
-            const sum = list.filter((a) => a.include_in_net_worth).reduce((s, a) => s + toNum(a.balance), 0);
+            const { sum } = totalInMain(counted.filter(g.match).map((a) => [a.balance, a.currency]), fx, mainCurrency());
             return (
               <View key={g.title} style={{ marginBottom: 22 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10, paddingHorizontal: 4 }}>

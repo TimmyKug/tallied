@@ -3,6 +3,7 @@
 import { focusManager, QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppState, Platform } from "react-native";
 import { del, get, patch, post, put } from "./api";
+import { setMainCurrency } from "./format";
 import type { Account, BudgetStatus, Category, Dashboard, Duplicates, EventItem, Goal, Group, Meta, Subscription, Tag, User, RuleSuggestion } from "./types";
 
 export const queryClient = new QueryClient({
@@ -20,7 +21,12 @@ if (Platform.OS !== "web") {
 }
 
 export const useMeta = () => useQuery({ queryKey: ["meta"], queryFn: () => get<Meta>("/meta"), staleTime: Infinity });
-export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => get<User>("/auth/me") });
+async function loadMe() {
+  const me = await get<User>("/auth/me");
+  setMainCurrency(me.currency);
+  return me;
+}
+export const useMe = () => useQuery({ queryKey: ["me"], queryFn: loadMe });
 export const useAccounts = () => useQuery({ queryKey: ["accounts"], queryFn: () => get<Account[]>("/accounts") });
 export const useCategories = () =>
   useQuery({ queryKey: ["categories"], queryFn: () => get<Category[]>("/categories"), staleTime: 300_000 });

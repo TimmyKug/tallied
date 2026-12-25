@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BalanceArea, CashFlowBars, type FlowData, MoneyFlow } from "@/components/charts";
+import { CurrencyNote } from "@/components/CurrencyNote";
 import { Card, CardHeader, CategoryDot, Chip, Divider, Money, PageTitle, Screen, Segmented, Skeleton, T } from "@/components/ui";
 import { get } from "@/lib/api";
 import { money, toNum, todayIso } from "@/lib/format";
@@ -87,8 +88,9 @@ export default function Reports() {
           </Card>
         </View>
         <T v="caption" tone="faint" style={{ marginTop: 6, paddingHorizontal: 4 }}>
-          {money(income - expense, "EUR", { sign: true })} kept in this period
+          {money(income - expense, null, { sign: true })} kept in this period
         </T>
+        <CurrencyNote style={{ marginTop: 6, paddingHorizontal: 4 }} />
 
         <Card style={{ marginTop: 14 }}>
           <CardHeader title="Money flow" subtitle="From income to where it went" />

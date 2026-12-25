@@ -139,6 +139,7 @@ All settings are environment variables. Secrets also accept a `*_FILE` variant h
 | `TALLIED_SECRET_KEY` / `_FILE` | | 32-byte base64 key, `tallied gen-key` |
 | `TALLIED_FINTS_SYNC_INTERVAL_MINUTES` | `360` | unattended sync interval |
 | `TALLIED_OPEN_BANKING_SYNC_INTERVAL_MINUTES` | `720` | unattended Enable Banking sync interval ([open banking](openbanking.md)) |
+| `TALLIED_EXCHANGE_RATES_URL` | `https://api.frankfurter.dev/v2` | [Frankfurter](https://frankfurter.dev) server for exchange rates (it can be self-hosted); empty: off. Asked once a day by the worker, and only if somebody has more than one currency; always for all currencies, so it learns nothing about your accounts |
 | `TALLIED_PAPERLESS_URL`, `TALLIED_PAPERLESS_TOKEN` / `_FILE` | | Paperless-ngx API address and token: transactions show matching documents |
 | `TALLIED_PAPERLESS_PUBLIC_URL` | `TALLIED_PAPERLESS_URL` | Paperless address for links in the browser |
 

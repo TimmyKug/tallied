@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import httpx
@@ -218,6 +218,37 @@ def test_who_paid_is_unclear(client, db, checking):
     """Two people paid: my part of the payment isn't in the file."""
     r = run(client, HEAD + "2026-05-02,Hotel,Hotel,300.00,EUR,50.00,50.00,-100.00\n")
     assert r["created"] == 0 and len(r["not_found"]) == 1
+
+
+def test_a_group_in_another_currency(client, db, checking):
+    """Booked in its own currency, found in a statement that names none, and converted in totals:
+    only the user's share counts there too."""
+    from tallied.db.models import Account, ExchangeRate
+
+    day = date.today() - timedelta(days=9)
+    db.add(ExchangeRate(day=day, rates={"VND": "25000"}))
+    db.commit()
+    acct = {"name": "Dong", "currency": "VND", "opening_balance": "5000000"}
+    dong = client.post("/api/accounts", json=acct).json()
+    entry = Entry(
+        day + timedelta(days=1), Decimal(-900000), currency="", counterparty_name="Trattoria Roma"
+    )
+    own = db.get(Account, dong["id"])
+    import_entries(db, own.user_id, own, [entry], source="csv", notify=False)
+    db.commit()
+    text = (
+        "Date,Description,Category,Cost,Currency,Alex Example,Ben\n\n"
+        f"{day},Dinner Trattoria,Dining out,900000,VND,600000,-600000\n"
+        f"{day},Taxi,Taxi,100000,VND,-50000,50000\n"
+    )
+    r = run(client, text)
+    assert (r["linked"], r["not_found"]) == (1, [])
+    group = next(a for a in client.get("/api/accounts").json() if a["name"] == "rome trip")
+    assert (group["currency"], Decimal(group["balance"])) == ("VND", 550000)
+    flow = client.get("/api/insights/cash-flow?months=3").json()
+    assert sum(Decimal(m["expense"]) for m in flow) == 14  # 300,000 + 50,000 dong
+    assert sum(Decimal(m["income"]) for m in flow) == 0
+    assert all(m["unconverted"] == [] for m in flow)
 
 
 # --- Tricount ------------------------------------------------------------------------------------

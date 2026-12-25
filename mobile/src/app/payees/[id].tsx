@@ -64,7 +64,7 @@ export default function PayeeScreen() {
           {a.type === "revenue" ? "Pays you" : "You pay them"}
           {totals ? ` · ${totals.total} transactions` : ""}
         </T>
-        {totals && <Money value={a.type === "revenue" ? totals.sum_in : totals.sum_out} v="display" style={{ marginTop: 6 }} />}
+        {totals && <Money value={a.type === "revenue" ? totals.sum_in : totals.sum_out} currency={totals.currency} v="display" style={{ marginTop: 6 }} />}
       </View>
       <Card style={{ marginTop: 12 }}>
         <Row

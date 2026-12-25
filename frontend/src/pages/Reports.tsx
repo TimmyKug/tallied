@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { Layer, Rectangle, ResponsiveContainer, Sankey, Tooltip } from "recharts";
 import { BalanceArea, CashFlowBars, ChartTooltip } from "@/components/charts";
+import { CurrencyNote } from "@/components/CurrencyNote";
 import { Card, CardHeader, CategoryDot, Money, PageHeader, Skeleton } from "@/components/ui";
 import { get } from "@/lib/api";
 import { cx, money, toNum } from "@/lib/format";
@@ -50,6 +51,7 @@ export default function Reports() {
           </button>
         ))}
       </div>
+      <CurrencyNote />
 
       <section className="grid gap-4 sm:grid-cols-3">
         <Card className="p-5"><div className="text-[13px] text-muted">Income</div><Money value={income} className="font-display mt-1 block text-4xl text-pos" /></Card>
@@ -57,7 +59,7 @@ export default function Reports() {
         <Card className="p-5">
           <div className="text-[13px] text-muted">Savings rate</div>
           <div className={cx("font-display num mt-1 text-4xl", rate < 0 && "text-neg")}>{rate.toFixed(0)}%</div>
-          <div className="text-xs text-faint">{money(income - expense, "EUR", { sign: true })} kept</div>
+          <div className="text-xs text-faint">{money(income - expense, null, { sign: true })} kept</div>
         </Card>
       </section>
 
@@ -157,7 +159,7 @@ function MoneyFlow({ data }: { data: SankeyData }) {
               <Rectangle x={x} y={y} width={width} height={height} fill={payload.color ?? "var(--accent)"} radius={3} />
               {height > 3 && (
                 <text x={x + width + 8} y={y + height / 2} dominantBaseline="middle" fontSize={12} className="fill-ink">
-                  {payload.name} <tspan className="fill-muted">{money(payload.value, "EUR", { compact: true })}</tspan>
+                  {payload.name} <tspan className="fill-muted">{money(payload.value, null, { compact: true })}</tspan>
                 </text>
               )}
             </Layer>

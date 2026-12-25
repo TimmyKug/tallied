@@ -41,6 +41,7 @@ class Candidate:
     key: str
     name: str
     interval: str
+    currency: str
     amounts: list[Decimal]
     dates: list[date]
     counterparty_id: int | None
@@ -102,6 +103,7 @@ def find_candidates(db: Session, user_id: int, today: date | None = None) -> lis
             key = f"sepa:{tx.creditor_id}:{tx.mandate_id}"
         else:
             key = f"cp:{tx.destination_id}"
+        key += f":{tx.currency}"  # amounts are compared
         groups[key].append(tx)
 
     out: list[Candidate] = []
@@ -140,6 +142,7 @@ def find_candidates(db: Session, user_id: int, today: date | None = None) -> lis
                 key=key,
                 name=last.destination.name,
                 interval=interval,
+                currency=last.currency,
                 amounts=amounts,
                 dates=dates,
                 counterparty_id=last.destination_id,
@@ -158,7 +161,12 @@ def _match_existing(db: Session, user_id: int, c: Candidate) -> Subscription | N
         if c.mandate_id and s.mandate_id == c.mandate_id and s.creditor_id == c.creditor_id:
             return s
     for s in subs:
-        if not s.mandate_id and s.counterparty_id == c.counterparty_id and s.interval == c.interval:
+        if (
+            not s.mandate_id
+            and s.counterparty_id == c.counterparty_id
+            and s.interval == c.interval
+            and s.currency == c.currency
+        ):
             return s
     return None
 
@@ -185,6 +193,7 @@ def detect_and_store(db: Session, user_id: int, today: date | None = None) -> li
                 creditor_id=c.creditor_id,
                 mandate_id=c.mandate_id,
                 interval=c.interval,
+                currency=c.currency,
                 amount_min=c.amount_min,
                 amount_max=c.amount_max,
                 last_date=c.dates[-1],
@@ -200,7 +209,8 @@ def detect_and_store(db: Session, user_id: int, today: date | None = None) -> li
                 user_id,
                 "subscription.detected",
                 f"New subscription? {c.name}",
-                f"{fmt_money(c.amounts[-1])} every {c.interval}, {len(c.dates)} payments so far",
+                f"{fmt_money(c.amounts[-1], c.currency)} every {c.interval}, "
+                f"{len(c.dates)} payments so far",
                 link=f"/subscriptions/{sub.id}",
                 data={"subscription_id": sub.id},
             )
@@ -218,11 +228,13 @@ def detect_and_store(db: Session, user_id: int, today: date | None = None) -> li
                     user_id,
                     "subscription.price_change",
                     f"{sub.name}: price changed",
-                    f"{fmt_money(Decimal(sub.amount_max))} → {fmt_money(last_amount)}",
+                    f"{fmt_money(Decimal(sub.amount_max), sub.currency)} → "
+                    f"{fmt_money(last_amount, c.currency)}",
                     link=f"/subscriptions/{sub.id}",
                     data={"subscription_id": sub.id, "new_amount": str(last_amount)},
                 )
                 sub.amount_min = sub.amount_max = last_amount
+                sub.currency = c.currency
             sub.last_date = c.dates[-1]
             sub.next_date = c.next_date
             sub.evidence = evidence

@@ -102,6 +102,7 @@ function EditAccount({ account, onClose }: { account: Account; onClose: () => vo
     name: account.name,
     role: account.role ?? "other",
     iban: account.iban ?? "",
+    currency: account.currency,
     opening_balance: amountInput(account.opening_balance),
     opening_date: account.opening_date,
     color: account.color ?? ACCOUNT_COLORS[0],
@@ -167,6 +168,9 @@ function EditAccount({ account, onClose }: { account: Account; onClose: () => vo
         <Field label="IBAN">
           <Input value={f.iban} onChangeText={(iban) => setF({ ...f, iban: iban.toUpperCase() })} autoCapitalize="characters" autoCorrect={false} />
         </Field>
+        <Field label="Currency" hint={f.currency !== account.currency ? `Its amounts stay as they are and count as ${f.currency || "…"} from now on.` : undefined}>
+          <Input value={f.currency} onChangeText={(currency) => setF({ ...f, currency: currency.toUpperCase() })} maxLength={3} autoCapitalize="characters" autoCorrect={false} />
+        </Field>
         <View style={{ flexDirection: "row", gap: 12 }}>
           <Field label="Opening balance" style={{ flex: 1 }}>
             <Input value={f.opening_balance} onChangeText={(opening_balance) => setF({ ...f, opening_balance })} keyboardType="numbers-and-punctuation" />
@@ -195,6 +199,7 @@ function EditAccount({ account, onClose }: { account: Account; onClose: () => vo
               name: f.name.trim(),
               role: isOwn(account.type) ? f.role : undefined,
               iban: f.iban.replace(/\s/g, "") || null,
+              currency: f.currency,
               opening_balance: parseAmount(f.opening_balance || "0"),
               opening_date: f.opening_date,
               color: f.color,

@@ -43,6 +43,17 @@ First version.
   expense, or the part of one, it was for. Reports and budgets then count only what was left
   to pay, in the month of the expense, and the refund isn't income; account balances don't
   change. Search with `is:refund` and `is:refunded`.
+- Several currencies: net worth and its history, reports, budgets, the forecast, subscriptions
+  and the sums of a search are in your main currency, converted with the exchange rate of the
+  time, instead of adding up dong and euros as if they were the same. An amount without an
+  exchange rate is left out, and the page says so. Accounts can be created in any currency, and
+  the currency of an existing one can be corrected (its bookings follow); an account with bookings
+  in a currency other than its own is pointed out. Files without a currency column are
+  in the account's currency, and a detected subscription has the currency of its payments.
+  Rates come from frankfurter.dev, fetched for all currencies at once, so nothing about your
+  accounts is sent, and only if you have more than one currency; `TALLIED_EXCHANGE_RATES_URL`
+  names another server or turns it off. New in the API: `GET /api/insights/currencies`,
+  `unconverted` and `currency` next to totals.
 - Pending payments that are never booked (a released hotel deposit, or a payment booked at
   another amount) are removed once the bank has stopped listing them for three days, unless
   you wrote a note on them or linked them yourself.
@@ -220,7 +231,7 @@ First version.
 - App 0.2.11: transfers show their direction inside an account, and spending is
   red, as on the web.
 - App 0.2.12: marks, details and filters for where a transaction came from, as on the web.
-- App 0.2.14: import shared expenses from Splitwise, Finanzguru Split and Tricount, as on the web.
+- App 0.2.16: import shared expenses from Splitwise, Finanzguru Split and Tricount, as on the web.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it
