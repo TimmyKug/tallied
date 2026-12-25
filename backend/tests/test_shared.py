@@ -290,6 +290,21 @@ def test_tricount():
     assert f.groups[0].entries[0].category == "Food and drink"
 
 
+def test_tricount_paid_in_another_currency():
+    """As the service really answers: the payer is listed with a share of zero, and an amount
+    paid in another currency comes converted to the group's."""
+    e = entry(1, "BALANCE", ALEX, "-11.71", [(BEN, "-11.71"), (ALEX, "0.00")])
+    e["RegistryEntry"] |= {
+        "amount_local": {"currency": "USD", "value": "-15.00"},
+        "exchange_rate": "0.780666666666667",
+        "category": "UNCATEGORIZED",
+    }
+    f = parse_registry({**REGISTRY, "all_registry_entry": [e]})
+    [got] = f.groups[0].entries
+    assert f.errors == [] and got.kind == "settlement" and got.category == ""
+    assert {p: str(v) for p, v in got.net.items()} == {"Alex": "11.71", "Ben": "-11.71"}
+
+
 def test_tricount_import(client, db, checking, monkeypatch):
     from tallied.api import routes_imports
 

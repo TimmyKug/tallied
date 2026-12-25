@@ -137,6 +137,10 @@ def _member(wrapped: dict[str, Any]) -> tuple[str, str]:
     return m["uuid"], m["alias"]["display_name"].strip()
 
 
+def _category(name: str | None) -> str:
+    return "" if name in (None, "UNCATEGORIZED") else name.replace("_", " ").capitalize()
+
+
 def parse_registry(reg: dict[str, Any]) -> SharedFile:
     """The amounts are in the group's currency; what was paid in another is converted there."""
     try:
@@ -177,7 +181,7 @@ def parse_registry(reg: dict[str, Any]) -> SharedFile:
                     net={p: v for p, v in net.items() if v},
                     paid={payer: cost},
                     kind=kind,
-                    category=(r.get("category") or "").replace("_", " ").capitalize(),
+                    category=_category(r.get("category")),
                 )
             )
         except (KeyError, TypeError, ValueError, InvalidOperation, StopIteration) as e:
