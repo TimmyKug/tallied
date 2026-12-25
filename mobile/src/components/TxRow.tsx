@@ -89,7 +89,7 @@ export const TxRow = memo(function TxRow({
         </T>
       </View>
       <View style={{ alignItems: "flex-end", maxWidth: "42%" }}>
-        <Money value={amount} currency={s.currency} signed={!transfer || side !== 0} weight="semibold" tone={transfer ? (side > 0 ? "posDim" : side < 0 ? "negDim" : "muted") : amount > 0 ? "pos" : "text"} />
+        <Money value={amount} currency={s.currency} signed={!transfer || side !== 0} weight="semibold" tone={transfer ? (side > 0 ? "posDim" : side < 0 ? "negDim" : "muted") : amount > 0 ? "pos" : amount < 0 ? "neg" : "text"} />
         {toNum(s.refunded) > 0 && (
           <T v="caption" tone="pos">
             {money(s.refunded, s.currency)} refunded
@@ -137,7 +137,7 @@ export const TxRow = memo(function TxRow({
           </View>
         </View>
         <View style={{ alignItems: "flex-end", maxWidth: "42%" }}>
-          <Money value={total} currency={s.currency} signed weight="semibold" tone={total > 0 ? "pos" : "text"} />
+          <Money value={total} currency={s.currency} signed weight="semibold" tone={total > 0 ? "pos" : total < 0 ? "neg" : "text"} />
           {showAccount && (
             <T v="caption" tone="faint" numberOfLines={1}>
               {own}

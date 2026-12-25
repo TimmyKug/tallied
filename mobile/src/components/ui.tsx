@@ -1056,7 +1056,7 @@ export function Money({
   style?: StyleProp<TextStyle>;
 }) {
   const n = value == null ? 0 : Number(value);
-  const t: Tone = tone ?? (colored && n > 0 ? "pos" : "text");
+  const t: Tone = tone ?? (colored && n > 0 ? "pos" : colored && n < 0 ? "neg" : "text");
   return (
     <T v={v} tone={t} weight={weight} num numberOfLines={1} style={style}>
       {money(value, currency, { sign: signed, compact })}

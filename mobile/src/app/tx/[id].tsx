@@ -150,7 +150,7 @@ export default function TransactionScreen() {
       <Stack.Screen options={{ title: date(s.date, "day"), headerRight: () => <IconButton icon={Pencil} label="Edit details" onPress={() => setEditing(true)} /> }} />
       <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
         <View style={{ alignItems: "center", paddingVertical: 12 }}>
-          <T v="hero" num tone={side > 0 ? "posDim" : side < 0 ? "negDim" : amount > 0 && !transfer ? "pos" : "text"} adjustsFontSizeToFit numberOfLines={1}>
+          <T v="hero" num tone={side > 0 ? "posDim" : side < 0 ? "negDim" : transfer || !amount ? "text" : amount > 0 ? "pos" : "neg"} adjustsFontSizeToFit numberOfLines={1}>
             {money(amount, s.currency, { sign: !transfer || side !== 0 })}
           </T>
           <T v="title" center style={{ marginTop: 8 }}>
@@ -177,7 +177,7 @@ export default function TransactionScreen() {
               <T v="title" style={{ flex: 1 }} numberOfLines={1}>
                 {partText(s) || s.category?.name || "This part"}
               </T>
-              <T v="title" num>
+              <T v="title" num tone={signedAmount(s) < 0 ? "neg" : "pos"}>
                 {money(signedAmount(s), s.currency, { sign: true })}
               </T>
             </View>

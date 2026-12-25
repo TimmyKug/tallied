@@ -156,7 +156,7 @@ export default function Transactions() {
               In <Money value={first.sum_in} className="font-medium text-pos" />
             </span>
             <span>
-              Out <Money value={first.sum_out} className="font-medium text-ink" />
+              Out <Money value={first.sum_out} className="font-medium text-neg" />
             </span>
           </div>
         )}

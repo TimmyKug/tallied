@@ -23,6 +23,7 @@ First version.
 - Transfers between your accounts show which way the money went: inside one account, a dimmer
   green with a plus or red with a minus, counted in the day's total there; in lists of all
   accounts they stay neutral, with "from → to".
+- Spending is red, as income is green: in lists, transaction details and import previews.
 - Refunds: link money that came back (a friend paying their share, a returned order) to the
   expense, or the part of one, it was for. Reports and budgets then count only what was left
   to pay, in the month of the expense, and the refund isn't income; account balances don't
@@ -184,7 +185,8 @@ First version.
   whole transaction above its parts.
 - App 0.2.8: rules can make payments transfers with one of your accounts ("Transfer with"),
   and the overview and the rules screen offer that rule when Tallied notices such payments.
-- App 0.2.11: transfers show their direction inside an account, as on the web.
+- App 0.2.11: transfers show their direction inside an account, and spending is
+  red, as on the web.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it
