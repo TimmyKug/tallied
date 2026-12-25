@@ -313,5 +313,9 @@ UI that is pleasant to use. Records *and* budgeting.
   (MT942) too, through our own `fints/client.py`, since python-fints leaves it out or mixes it
   with the booked ones. A bank may list such payments among the booked ones, so whatever is
   dated after today is pending; ones imported as booked before this rule become pending at
-  the next sync, and booked again once their day has come.
+  the next sync, and booked again once their day has come. In camt, only the status BOOK (or
+  none) is booked. A bank may also date a waiting payment "today" every day: an entry with the
+  same text and amount as a booking up to 5 days away that is gone from a complete fetch is
+  that booking, moved. The log has a line per recent entry (list, status, dates, codes; no
+  names or amounts) to see how a bank marks them.
 - Next: YNAB import, OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -319,18 +320,18 @@ def _apply_parts(db: Session, user_id: int, tx_id: int, e: Entry, source: str) -
     return True
 
 
-def _imported_early(
+def _known_as_booked(
     db: Session, account: Account, entries: list[Entry], hashes: list[str]
 ) -> dict[str, int]:
-    """Pending entries dated after today that are already here as booked: their hash → the
-    transaction."""
-    today = date.today()
+    """Pending entries that are already here as booked, because an earlier version or the bank
+    took them for that: their hash → the transaction. Not if the bank lists an equal booked
+    one next to it."""
     booked = content_hashes(f"acct:{account.id}", [replace(e, pending=False) for e in entries])
     listed = set(hashes)
     twins = {
         b: h
         for e, h, b in zip(entries, hashes, booked, strict=True)
-        if e.pending and e.booking_date > today and b not in listed
+        if e.pending and b not in listed
     }
     if not twins:
         return {}
@@ -345,6 +346,112 @@ def _imported_early(
         )
         if tid is not None
     }
+
+
+def _same_text(p: dict[str, Any]) -> tuple:
+    """What stays the same when the bank only moves a booking to another day."""
+    return (
+        Decimal(p["amount"]),
+        (p.get("counterparty_iban") or "").replace(" ", "").upper(),
+        (p.get("counterparty_name") or "").casefold(),
+        " ".join((p.get("purpose") or "").casefold().split()),
+        p.get("end_to_end_id") or "",
+    )
+
+
+class _Moved:
+    """Bookings the bank listed on another day before. Some banks date a pending payment
+    "today" for as long as it waits, so every day would bring another copy of it.
+
+    Only bookings that are gone from a complete fetch covering their day qualify: a real one
+    would still be listed there. (Equal payments on two days are both listed.)"""
+
+    def __init__(
+        self, db: Session, account: Account, batch: ImportBatch, since: date, listed: set[int]
+    ):
+        self.db, self.user_id, self.batch_id = db, account.user_id, batch.id
+        self.gone: dict[tuple, dict[int, date]] = {}
+        self.found: list[tuple[int, tuple]] = []
+        records: dict[int, list[RawRecord]] = {}
+        for raw in db.scalars(
+            select(RawRecord)
+            .where(
+                RawRecord.user_id == account.user_id,
+                RawRecord.transaction_id.in_(
+                    select(RawRecord.transaction_id).where(
+                        RawRecord.account_id == account.id,
+                        RawRecord.payload["booking_date"].as_string() > since.isoformat(),
+                    )
+                ),
+            )
+            .order_by(RawRecord.id)
+        ):
+            assert raw.transaction_id is not None
+            records.setdefault(raw.transaction_id, []).append(raw)
+        for tx_id, raws in records.items():
+            if tx_id in listed or any(
+                r.account_id != account.id or _family(r.source) != _family(batch.importer)
+                for r in raws
+            ):
+                continue
+            last = raws[-1].payload
+            day = date.fromisoformat(last["booking_date"])
+            if day > since:
+                self.gone.setdefault(_same_text(last), {})[tx_id] = day
+
+    def _claimed(self, tx_id: int) -> bool:
+        """Whether another entry of this import turned out to be that transaction."""
+        self.db.flush()
+        return bool(
+            self.db.scalar(
+                select(RawRecord.id)
+                .where(RawRecord.transaction_id == tx_id, RawRecord.batch_id == self.batch_id)
+                .limit(1)
+            )
+        )
+
+    def take(self, e: Entry) -> Transaction | None:
+        """The transaction that ``e`` is, now on another day."""
+        key = _same_text(e.to_json())
+        days = self.gone.get(key, {})
+        near = {t: abs((d - e.booking_date).days) for t, d in days.items()}
+        for tx_id in sorted((t for t in near if near[t] <= 5), key=lambda t: (near[t], t)):
+            was = days.pop(tx_id)
+            tx = self.db.get(Transaction, tx_id)
+            if tx is None or self._claimed(tx_id) or (e.pending and len(tx.group.splits) > 1):
+                continue
+            for part in tx.group.splits:
+                if part.date == was:  # unless the user chose another day
+                    part.date = e.booking_date
+                part.value_date = e.value_date
+                part.pending = e.pending
+                part.external_id = e.bank_reference or part.external_id
+            self.found.append((tx_id, key))
+            return tx
+        return None
+
+    def merge_copies(self) -> None:
+        """Copies that earlier syncs made of a booking found again."""
+        for tx_id, key in self.found:
+            for copy in list(self.gone.get(key, {})):
+                one, two = self.db.get(Transaction, tx_id), self.db.get(Transaction, copy)
+                del self.gone[key][copy]
+                if one is None or two is None or self._claimed(copy):
+                    continue
+                pending, day = one.pending, one.date
+                try:
+                    with self.db.begin_nested():
+                        kept, _ = duplicates.merge_groups(
+                            self.db, self.user_id, one.group_id, two.group_id
+                        )
+                except ledger.LedgerError:
+                    continue
+                left = self.db.get(TransactionGroup, kept)
+                assert left is not None
+                for part in left.splits:
+                    part.pending, part.date = pending, day
+                tx_id = left.splits[0].id
+        self.db.flush()
 
 
 def import_entries(
@@ -441,8 +548,15 @@ def import_entries(
             tx.pending = False
             stats.pending_replaced += 1
 
-    early = _imported_early(db, account, entries, hashes)
-    for e, h in zip(entries, hashes, strict=True):
+    early = _known_as_booked(db, account, entries, hashes)
+    moved = (
+        _Moved(db, account, batch, complete_since, {t for t in known.values() if t is not None})
+        if complete_since is not None
+        else None
+    )
+    # Booked ones first: they take the pending bookings they replace before a pending entry
+    # with the same text could.
+    for e, h in sorted(zip(entries, hashes, strict=True), key=lambda x: x[0].pending):
         if h in existing:
             stats.duplicates += 1
             tid = known.get(h)
@@ -453,7 +567,7 @@ def import_entries(
                 enrich(tid, e)
             continue
         if h in early:
-            # Imported as booked before its day came: it is pending until then.
+            # Imported as booked, though it is still pending.
             tx = db.get(Transaction, early[h])
             if tx is not None and len(tx.group.splits) == 1:
                 tx.pending = True
@@ -538,6 +652,12 @@ def import_entries(
                     raw.transaction_id = pending.id
                     stats.pending_replaced += 1
                     continue
+            same = moved.take(e) if moved is not None else None
+            if same is not None:
+                raw.transaction_id = same.id
+                seen.add(same.id)
+                stats.duplicates += 1
+                continue
             cp_iban = e.counterparty_iban
             other = None
             if e.transfer_account_id is not None:
@@ -651,7 +771,8 @@ def import_entries(
         except (ledger.LedgerError, IntegrityError) as err:
             stats.errors.append(f"{e.booking_date} {e.amount}: {err}")
     db.flush()
-    if complete_since is not None:
+    if moved is not None and complete_since is not None:
+        moved.merge_copies()
         stats.pending_removed = unlisted.clear(db, account, source, hashes, complete_since)
     batch.stats = stats.as_dict()  # tells whether the source repeated known texts
     left = duplicates.absorb(db, user_id, account) if absorb else account

@@ -59,7 +59,8 @@ First version.
   you wrote a note on them or linked them yourself.
 - Pending payments over FinTS: ones the bank dates after today (card payments on a weekend)
   and ones from banks that only send MT940 are imported too, and stay pending until that day
-  even if the bank lists them among the booked ones.
+  even if the bank lists them among the booked ones. Any status but "booked" counts as pending,
+  and a waiting payment that the bank dates anew every day stays one transaction.
 - Bank sync over FinTS (German banks), read-only by construction, with app approval
   (decoupled TAN) and reminders before the 90-day approval runs out.
 - Trade Republic sync through pytr (optional `traderepublic` extra; unofficial API):

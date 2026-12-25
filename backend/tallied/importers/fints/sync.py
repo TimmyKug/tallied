@@ -457,6 +457,20 @@ def _counted(entries: list[Entry], source: str) -> tuple[list[Entry], str]:
     today = date.today()
     for e in entries:
         e.pending = e.pending or e.booking_date > today
+    for e in entries:
+        if e.pending or e.booking_date > today - timedelta(days=4):
+            # What the bank says about recent payments, to see why one is (not) pending. No
+            # names, texts or amounts.
+            log.info(
+                "%s: %s entry, status %s, dated %s, value %s, code %s, %s reference",
+                source,
+                "pending" if e.pending else "booked",
+                e.extra.get("bank_status") or "-",
+                e.booking_date,
+                e.value_date,
+                e.extra.get("bank_code") or e.extra.get("transaction_code"),
+                "with" if e.bank_reference else "no",
+            )
     waiting = sum(e.pending for e in entries)
     log.info("%s: %s booked, %s pending", source, len(entries) - waiting, waiting)
     return entries, source
