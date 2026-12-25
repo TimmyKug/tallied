@@ -20,6 +20,8 @@ const CHIPS = [
   { label: "Spending", q: "type:withdrawal" },
   { label: "Income", q: "type:deposit" },
   { label: "Transfers", q: "type:transfer" },
+  { label: "From a file", q: "origin:file" },
+  { label: "From a connection", q: "origin:connection" },
   { label: "Pending", q: "is:pending" },
   { label: "Not reviewed", q: "-is:reviewed" },
 ];
@@ -393,6 +395,8 @@ const HELP: [string, string][] = [
   ["type:withdrawal|deposit|transfer", "Kind of transaction"],
   ["is:uncategorized  is:pending  is:reviewed  is:split  is:refund  is:refunded", "Flags"],
   ["has:notes  has:tags", "Has notes or tags"],
+  ["origin:connection  origin:file  origin:manual", "Synced, imported from a file, or neither"],
+  ["origin:finanzguru", "From this kind of source, or a file or connection with this name"],
   ["-payee:paypal", "Prefix any filter with - to exclude"],
 ];
 

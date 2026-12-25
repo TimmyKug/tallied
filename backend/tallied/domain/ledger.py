@@ -10,13 +10,14 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import ColumnElement, case, func, or_, select, update
-from sqlalchemy.orm import Session, aliased, selectinload
+from sqlalchemy.orm import Session, aliased, joinedload, load_only, selectinload
 
 from tallied.db.models import (
     OWN_ACCOUNT_TYPES,
     Account,
     AccountType,
     Category,
+    ImportBatch,
     RawRecord,
     Tag,
     Transaction,
@@ -544,7 +545,13 @@ def split_load() -> tuple[Any, ...]:
         selectinload(Transaction.tags),
         *both,
         selectinload(Transaction.category),
-        selectinload(Transaction.group).selectinload(TransactionGroup.splits),
+        selectinload(Transaction.group)
+        .selectinload(TransactionGroup.splits)
+        .selectinload(Transaction.raw_records)
+        .options(
+            load_only(RawRecord.source, RawRecord.received_at),  # not the bank's data
+            joinedload(RawRecord.batch).load_only(ImportBatch.filename),
+        ),
         selectinload(Transaction.refund_of).options(*both),
         selectinload(Transaction.refunds).options(*both),
     )

@@ -270,4 +270,8 @@ UI that is pleasant to use. Records *and* budgeting.
 - 2026-12-25: transfers get a sign and a dimmed green or red only from one account's side (its
   page, the search `account:<id>`, and the details opened from there); across accounts they
   stay neutral, "from → to", since nothing was gained or lost. App 0.2.11.
+- 2026-12-25: `origins` on transactions (`domain/origins.py`) come from the raw records, not from
+  `created_by`, which only knows who brought a booking first. A new connector must be added to
+  `CONNECTIONS` there and in both `lib/origins.ts`; any other import source counts as a file.
+  The files' own category is "set by the imported file", no longer "by the bank". App 0.2.12.
 - Next: YNAB import, OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

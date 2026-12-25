@@ -6,7 +6,7 @@ import datetime as dt
 import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -322,6 +322,15 @@ class RefundRef(Orm):
     description: str
 
 
+class OriginOut(Orm):
+    """A connection or an imported file that lists the transaction."""
+
+    kind: Literal["connection", "file"]
+    source: str
+    name: str | None
+    at: datetime | None
+
+
 class SplitOut(Orm):
     id: int
     group_id: int
@@ -351,6 +360,8 @@ class SplitOut(Orm):
     refunded: Decimal
     pending: bool
     reviewed: bool
+    # Where the whole transaction came from; empty if entered by hand (or by an assistant).
+    origins: list[OriginOut]
     counterparty_name: str | None
     counterparty_iban: str | None
     end_to_end_id: str | None

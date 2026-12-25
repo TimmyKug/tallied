@@ -12,14 +12,16 @@ const tx = (id: number, date: string, amount: string, other: string, more: objec
     id, group_id: id, group_total: amount, group_parts: 1, date, amount, currency: "EUR", type: "withdrawal",
     source: everyday, destination: { id: 10 + id, name: other, type: "expense" }, description: "Kartenzahlung", notes: "",
     category_id: null, budget_id: null, subscription_id: null, refund_of: null, refunds: [], refunded: "0", tags: [],
-    pending: false, reviewed: false, counterparty_name: null, ...more,
+    pending: false, reviewed: false, counterparty_name: null, origins: [], ...more,
   }) as unknown as Split;
+const bank = { kind: "connection", source: "fints", name: "Example Bank", at: null };
+const file = { kind: "file", source: "csv", name: "export.csv", at: null };
 const all = [
   tx(5, "2026-03-02", "0.1000", "Pho 99", { category_id: 2, tags: [{ id: 1, name: "Holiday" }] }),
   tx(4, "2026-03-01", "400.0000", "", { type: "transfer", destination: savings, description: "Sparrate" }),
   tx(3, "2026-02-28", "38.5000", "Everyday", { type: "deposit", source: { id: 9, name: "Urban Outfit", type: "revenue" }, destination: everyday }),
-  tx(2, "2026-02-10", "0.2000", "City Supermarket", { category_id: 3, subscription_id: 7 }),
-  tx(1, "2025-12-31", "50.0000", "Urban Outfit"),
+  tx(2, "2026-02-10", "0.2000", "City Supermarket", { category_id: 3, subscription_id: 7, origins: [file, bank] }),
+  tx(1, "2025-12-31", "50.0000", "Urban Outfit", { origins: [file] }),
 ];
 const lookup = { categories, subscriptions: [], budgets: [] };
 const find = (q: string, opts = {}) => page(all, q, lookup, { limit: 50, offset: 0, ...opts });
@@ -44,6 +46,15 @@ test("filters", () => {
   assert.deepEqual(ids("subscription:7"), [2]);
   assert.deepEqual(ids("account:2"), [4]);
   for (const bad of ["amount>x", "date:2026-13", "type:gift", "is:odd", "tag>a"]) assert.throws(() => ids(bad), SearchError);
+});
+
+test("where a transaction came from", () => {
+  assert.deepEqual(ids("origin:file"), [2, 1]);
+  assert.deepEqual(ids("origin:connection"), [2]);
+  assert.deepEqual(ids("origin:file -origin:connection"), [1]);
+  assert.deepEqual(ids("origin:manual"), [5, 4, 3]);
+  assert.deepEqual([ids("origin:csv"), ids('origin:"example bank"')], [[2, 1], [2]]);
+  assert.throws(() => ids("origin:"), SearchError);
 });
 
 test("totals are exact and seen from the account asked for", () => {

@@ -4,6 +4,7 @@ import { counterparty, cx, money, signedAmount, toNum, transferSide } from "@/li
 import { categoryIndex, useCategories } from "@/lib/queries";
 import { partText, startsGroup } from "@/lib/splits";
 import type { Split } from "@/lib/types";
+import { OriginMarks } from "./Origins";
 import { CategoryDot, Initials, Money } from "./ui";
 
 /** One transaction in a list, or one part of a split below the transaction it belongs to
@@ -61,6 +62,7 @@ export function TxRow({
           <span className={cx("text-sm font-medium", transfer ? "line-clamp-2" : "truncate")}>{name}</span>
           {s.pending && <Clock className="size-3.5 shrink-0 text-warn" aria-label="Pending" />}
           {s.provenance?.category_id?.locked && <Lock className="size-3 shrink-0 text-faint" aria-label="Edited by you" />}
+          {!isPart && <OriginMarks origins={s.origins} />}
         </div>
         <div className="flex items-center gap-1.5 truncate text-xs text-muted">
           {s.refund_of ? (
@@ -113,7 +115,10 @@ export function TxRow({
         {checkbox && <span className="hidden size-4 shrink-0 sm:block" />}
         <Initials name={counterparty(s)} />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{counterparty(s)}</div>
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-sm font-medium">{counterparty(s)}</span>
+            <OriginMarks origins={s.origins} />
+          </div>
           <div className="flex items-center gap-1 truncate text-xs text-muted">
             <SplitIcon className="size-3 shrink-0" /> Split into {s.group_parts}
             {s.group_title && <span className="truncate"> · {s.group_title}</span>}

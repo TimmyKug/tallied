@@ -90,6 +90,15 @@ export interface RefundRef {
   description: string;
 }
 
+/** A connection or an imported file that lists a transaction. */
+export interface Origin {
+  kind: "connection" | "file";
+  /** fints, enablebanking, traderepublic, csv, camt, mt940, finanzguru, firefly, … */
+  source: string;
+  name: string | null;
+  at: string | null;
+}
+
 /** One part of a transaction; most transactions have just one. */
 export interface Split {
   id: number;
@@ -121,6 +130,8 @@ export interface Split {
   tags: Tag[];
   pending: boolean;
   reviewed: boolean;
+  /** Where the whole transaction came from; empty if entered by hand. Missing from older servers. */
+  origins?: Origin[];
   counterparty_name: string | null;
   counterparty_iban: string | null;
   end_to_end_id: string | null;
