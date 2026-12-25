@@ -1,4 +1,4 @@
-"""exchange rates, and subscriptions in the currency of their payments
+"""exchange rates, a currency per savings goal, subscriptions in that of their payments
 
 Revision ID: 0012
 Revises: 0011
@@ -24,6 +24,9 @@ def upgrade() -> None:
         sa.Column("rates", JSONB(), nullable=False),
         sa.PrimaryKeyConstraint("day", name=op.f("pk_exchange_rates")),
     )
+    op.add_column("piggy_banks", sa.Column("currency", sa.String(length=3), nullable=True))
+    op.execute("UPDATE piggy_banks p SET currency = u.currency FROM users u WHERE u.id = p.user_id")
+    op.alter_column("piggy_banks", "currency", nullable=False)
     # Detected ones were always said to be in euros.
     op.execute(
         """
@@ -38,4 +41,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_column("piggy_banks", "currency")
     op.drop_table("exchange_rates")

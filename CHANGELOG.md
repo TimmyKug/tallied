@@ -50,6 +50,7 @@ First version.
   the currency of an existing one can be corrected (its bookings follow); an account with bookings
   in a currency other than its own is pointed out. Files without a currency column are
   in the account's currency, and a detected subscription has the currency of its payments.
+  Each savings goal has its own currency, so changing the main one leaves goals as they are.
   Rates come from frankfurter.dev, fetched for all currencies at once, so nothing about your
   accounts is sent, and only if you have more than one currency; `TALLIED_EXCHANGE_RATES_URL`
   names another server or turns it off. New in the API: `GET /api/insights/currencies`,

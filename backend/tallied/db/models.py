@@ -479,6 +479,7 @@ class PiggyBank(Timestamped, Base):
     account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"))
     target_amount: Mapped[Decimal] = mapped_column(MONEY)
     saved_amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
+    currency: Mapped[str] = mapped_column(String(3), default="EUR")
     target_date: Mapped[date | None] = mapped_column(Date)
     color: Mapped[str | None] = mapped_column(String(16))
     icon: Mapped[str | None] = mapped_column(String(64))

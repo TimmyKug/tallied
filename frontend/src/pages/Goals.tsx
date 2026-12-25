@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardHeader, Dialog, Empty, ErrorNote, Field, Input, Money } from "@/components/ui";
 import { del, get, patch, post } from "@/lib/api";
-import { cx, date, money, parseAmount, relDays, toNum } from "@/lib/format";
+import { cx, date, mainCurrency, money, parseAmount, relDays, toNum } from "@/lib/format";
 import type { Goal } from "@/lib/types";
 import { COLORS } from "./Accounts";
 
@@ -57,8 +57,8 @@ function GoalCard({ g, onEdit, onChanged }: { g: Goal; onEdit: () => void; onCha
           ) : null}
         </div>
         <div className="mt-3 flex items-baseline justify-between">
-          <Money value={saved} className="font-display text-3xl" />
-          <span className="text-sm text-muted">of <Money value={target} /></span>
+          <Money value={saved} currency={g.currency} className="font-display text-3xl" />
+          <span className="text-sm text-muted">of <Money value={target} currency={g.currency} /></span>
         </div>
         <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-surface-3">
           <div className="h-full rounded-full transition-[width] duration-700 ease-out" style={{ width: `${pct}%`, background: g.color ?? "var(--accent)" }} />
@@ -67,8 +67,8 @@ function GoalCard({ g, onEdit, onChanged }: { g: Goal; onEdit: () => void; onCha
           {done
             ? "Done. Well saved."
             : g.monthly_needed && g.target_date
-              ? <>{money(g.monthly_needed)} a month to reach it by {date(g.target_date)}</>
-              : <>{money(target - saved)} to go</>}
+              ? <>{money(g.monthly_needed, g.currency)} a month to reach it by {date(g.target_date)}</>
+              : <>{money(target - saved, g.currency)} to go</>}
         </p>
       </button>
       {!done && (
@@ -90,14 +90,14 @@ function GoalCard({ g, onEdit, onChanged }: { g: Goal; onEdit: () => void; onCha
 
 function GoalDialog({ goal, onClose, onSaved }: { goal: Goal | "new" | null; onClose: () => void; onSaved: () => void }) {
   const g = goal && goal !== "new" ? goal : null;
-  const empty = { name: "", target_amount: "", saved_amount: "", target_date: "", color: COLORS[1] };
+  const empty = { name: "", target_amount: "", saved_amount: "", currency: mainCurrency(), target_date: "", color: COLORS[1] };
   const [f, setF] = useState(empty);
   const [key, setKey] = useState<unknown>(null);
   if (goal !== key) {
     setKey(goal);
     setF(
       g
-        ? { name: g.name, target_amount: String(toNum(g.target_amount)), saved_amount: String(toNum(g.saved_amount)), target_date: g.target_date ?? "", color: g.color ?? COLORS[1] }
+        ? { name: g.name, target_amount: String(toNum(g.target_amount)), saved_amount: String(toNum(g.saved_amount)), currency: g.currency, target_date: g.target_date ?? "", color: g.color ?? COLORS[1] }
         : empty,
     );
   }
@@ -108,6 +108,7 @@ function GoalDialog({ goal, onClose, onSaved }: { goal: Goal | "new" | null; onC
         name: f.name,
         target_amount: parseAmount(f.target_amount),
         saved_amount: parseAmount(f.saved_amount || "0"),
+        currency: f.currency,
         target_date: f.target_date || null,
         color: f.color,
       };
@@ -125,7 +126,12 @@ function GoalDialog({ goal, onClose, onSaved }: { goal: Goal | "new" | null; onC
           <Field label="Target"><Input required inputMode="decimal" value={f.target_amount} onChange={set("target_amount")} placeholder="1500" /></Field>
           <Field label="Saved so far"><Input inputMode="decimal" value={f.saved_amount} onChange={set("saved_amount")} placeholder="0" /></Field>
         </div>
-        <Field label="By when" hint="Optional. Tallied works out the monthly amount."><Input type="date" value={f.target_date} onChange={set("target_date")} /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Currency">
+            <Input required minLength={3} maxLength={3} value={f.currency} onChange={(e) => setF((x) => ({ ...x, currency: e.target.value.toUpperCase() }))} />
+          </Field>
+          <Field label="By when" hint="Optional. Tallied works out the monthly amount."><Input type="date" value={f.target_date} onChange={set("target_date")} /></Field>
+        </div>
         <div className="flex gap-2">
           {COLORS.map((c) => (
             <button type="button" key={c} aria-label={c} onClick={() => setF((x) => ({ ...x, color: c }))} className={cx("size-7 rounded-full", f.color === c && "ring-2 ring-ink ring-offset-2 ring-offset-surface")} style={{ background: c }} />

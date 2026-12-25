@@ -231,6 +231,7 @@ def create_piggy_bank(
     db: Session = Depends(get_db),
 ):
     p = PiggyBank(user_id=caller.user.id, **body.model_dump())
+    p.currency = body.currency or caller.user.currency
     db.add(p)
     db.commit()
     return _piggy_out(p)
@@ -245,6 +246,8 @@ def update_piggy_bank(
 ):
     p = _owned(db, PiggyBank, piggy_id, caller)
     for k, v in body.model_dump(exclude_unset=True).items():
+        if k == "currency" and v is None:
+            continue
         setattr(p, k, v)
     db.commit()
     return _piggy_out(p)

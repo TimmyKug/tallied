@@ -322,6 +322,7 @@ export type Goal = {
   name: string;
   target_amount: string;
   saved_amount: string;
+  currency: string;
   target_date: string | null;
   account_id: number | null;
   color: string | null;
