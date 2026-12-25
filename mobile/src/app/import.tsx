@@ -47,7 +47,7 @@ export default function Import() {
   const [newAccount, setNewAccount] = useState(false);
   const { data: accounts } = useAccounts();
   const own = (accounts ?? []).filter((a) => isOwn(a.type) && a.active);
-  const shared = detect?.format === "splitwise" || detect?.format === "tricount";
+  const shared = detect?.format === "splitwise" || detect?.format === "finanzgurusplit" || detect?.format === "tricount";
   const multi = shared || detect?.format === "finanzguru" || detect?.format === "firefly";
   // Servers before Firefly III support don't send `source`.
   const source = detect ? (detect.source ?? (detect.format === "csv" ? null : FORMAT_LABEL[detect.format])) : null;
@@ -127,7 +127,7 @@ export default function Import() {
   return (
     <>
       <Stack.Screen options={{ title: "" }} />
-      <Screen title="Import" subtitle="Statements from any bank or app: CSV, Excel, Finanzguru and Firefly III exports, camt.052/053 or MT940, and shared expenses from Splitwise or Tricount. Re-importing overlapping files is safe.">
+      <Screen title="Import" subtitle="Statements from any bank or app: CSV, Excel, Finanzguru and Firefly III exports, camt.052/053 or MT940, and shared expenses from Splitwise, Finanzguru Split or Tricount. Re-importing overlapping files is safe.">
         {result ? (
           <Card style={{ padding: 24, alignItems: "center" }}>
             <CheckCircle2 size={44} color={c.accent} />
@@ -238,7 +238,7 @@ export default function Import() {
               {detectM.isPending ? "Reading…" : "Choose a statement"}
             </T>
             <T v="small" tone="muted" style={{ marginTop: 4 }}>
-              CSV, XLSX, XML, ZIP or MT940 · up to 25 MB
+              CSV, XLSX, XML, ZIP, MT940 or JSON · up to 25 MB
             </T>
             {file ? <ErrorNote error={detectM.error} /> : null}
           </Pressable>
@@ -299,9 +299,9 @@ export default function Import() {
                 <>
                   {shared && (
                     <>
-                      <Field label="You are" hint="Only your share counts as spending.">
+                      {(detect.people?.length ?? 0) > 1 && <Field label="You are" hint="Only your share counts as spending.">
                         <Select value={detect.me ?? null} options={(detect.people ?? []).map((p) => ({ value: p, label: p }))} onChange={(me) => me && detectM.mutate({ file, me })} placeholder="Choose…" title="You are" />
-                      </Field>
+                      </Field>}
                       <Field label="Payments your bank doesn't show" hint="Payments you made for the group are matched with your bank bookings, so nothing counts twice.">
                         <Select
                           value={paidFrom}
@@ -314,7 +314,7 @@ export default function Import() {
                   )}
                   <T v="small" tone="muted" style={{ marginBottom: 12 }}>
                     {shared
-                      ? "The group gets an account of its own. Its balance is what the others owe you, or what you owe them."
+                      ? "Each group gets an account of its own. Its balance is what the others owe you, or what you owe them."
                       : `This file has ${detect.accounts?.length} account${detect.accounts?.length === 1 ? "" : "s"}. Choose where each one goes; categories, tags and notes from ${source} come along.`}
                   </T>
                   {detect.accounts?.map((a) => (

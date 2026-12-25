@@ -34,7 +34,7 @@ code path in Tallied can move money.
   comdirect and N26 are recognised as they are; a column-mapping wizard handles the rest,
   remembers each format and carries over categories from other apps), Finanzguru and
   Firefly III exports (all accounts in one file, with categories, tags and notes), shared
-  expenses from Splitwise and Tricount, camt.052/053 and MT940. Re-imports never create duplicates, nor does importing a period the bank sync
+  expenses from Splitwise, Finanzguru Split and Tricount, camt.052/053 and MT940. Re-imports never create duplicates, nor does importing a period the bank sync
   already fetched, and every import can be undone.
 - **A real ledger**: double-entry accounts (checking, savings, cards, cash, loans), split
   transactions, transfers between your own accounts, categories with subcategories, tags,

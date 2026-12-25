@@ -283,3 +283,63 @@ def test_tricount_links_and_answers():
         parse_registry({"title": "x"})
     with httpx.Client() as c, pytest.raises(RuntimeError):
         _request(c, "PUT", "/v1/user/5/registry")
+
+
+# --- Finanzguru Split ----------------------------------------------------------------------------
+
+
+def fg_tx(i, group, payer, amount, shares, day="2026-05-02", **kw):
+    money = {"amount": amount, "currency": "EUR"}
+    return {
+        "id": f"t{i}",
+        "groupId": group,
+        "doneByMemberId": payer,
+        "splits": [{"memberId": m, "amount": v} for m, v in shares],
+        "amountInGroupCurrency": money,
+        "amountOriginalInput": money,
+        "date": day,
+        **kw,
+    }
+
+
+FG_SPLIT = {
+    "text": "",
+    "devices": [],
+    "memberships": [{"id": "m1", "groupId": "g1", "name": "Alex"}, {"id": "n1", "groupId": "g2"}],
+    "groups": [{"id": "g1", "name": "Rome"}, {"id": "g2", "name": "Flat"}],
+    "transactions": [
+        # Three thirds of 90.01, each rounded: the others owe 60.00.
+        fg_tx(1, "g1", "m1", -90.01, [("m1", 30.0), ("m2", 30.0), ("m3", 30.0)], description="A"),
+        fg_tx(2, "g1", "m2", 25, [("m1", 25)], "2026-05-10", settlementId="t2"),
+        fg_tx(3, "g1", "m1", 9, [("m1", -3), ("m2", -6)], description="Returned"),
+        fg_tx(4, "g1", "m2", -5, [("m3", 5)], description="Not me"),
+        fg_tx(5, "g2", "n2", -8.4, [("n1", 4.2), ("n2", 4.2)], description="Milk"),
+        fg_tx(6, "g2", "n2", -8, [("n1", 1), ("n2", 1)], description="Broken"),
+    ],
+}
+
+
+def test_finanzguru_split(client, db, checking):
+    bank(
+        db,
+        checking["id"],
+        ("2026-05-02", "-90.01", "Trattoria Roma"),
+        ("2026-05-12", "25.00", "Ben Beispiel"),
+    )
+    file = {"file": ("daten.json", json.dumps(FG_SPLIT))}
+    d = client.post("/api/imports/detect", files=file).json()
+    assert (d["source"], d["people"], d["me"]) == ("Finanzguru Split", ["me"], "me")
+    assert {a["name"]: a["balance"] for a in d["accounts"]} == {"Rome": "29.00", "Flat": "-4.20"}
+    assert len(d["errors"]) == 1 and "Broken" in d["errors"][0]
+    assert {p["counterparty"] for p in d["preview"]} == {"Rome", "Flat"}
+    data = {
+        "format": d["format"],
+        "me": d["me"],
+        "accounts": json.dumps({a["key"]: "new" for a in d["accounts"]}),
+    }
+    r = client.post("/api/imports", files=file, data=data).json()
+    assert r["not_found"] == [] and (r["linked"], r["transfers_matched"]) == (1, 1)
+    assert accounts(client) == {"Checking": 934.99, "Rome": 29.0, "Flat": -4.2}
+    assert spending(db) == (40.21, 0.0)  # 30.01 of the meal, 6 passed on, 4.20 for milk
+    again = client.post("/api/imports", files=file, data=data).json()
+    assert (again["created"], again["duplicates"], again["removed"]) == (0, 4, 0)

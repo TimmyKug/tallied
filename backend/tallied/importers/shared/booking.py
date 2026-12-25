@@ -320,7 +320,7 @@ def import_group(
     can_pay = paid_from is not None and paid_from.currency == account.currency
     for i, (h, e) in enumerate(new):
         net = e.net[me]
-        others = ", ".join(p for p in e.net if p != me) or group.name
+        others = group.name if group.anonymous else ", ".join(p for p in e.net if p != me)
         tx = bank.get(i)
         if e.kind == SETTLEMENT:
             if tx is not None:
@@ -334,7 +334,7 @@ def import_group(
             else:
                 stats.not_found.append(_missing(e, -net))
         elif e.kind == INCOME or net < 0:
-            other = others if e.kind == INCOME else e.payer
+            other = others if e.kind == INCOME or group.anonymous else e.payer
             tx = book(e, net, account, other)
             fresh.append(tx)
             record(h, e, tx, account)

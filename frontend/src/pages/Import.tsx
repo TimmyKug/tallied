@@ -13,7 +13,7 @@ type Preview = { date: string; amount: string; currency: string; counterparty: s
 type CsvConfig = { delimiter: string; encoding: string; skip_rows: number; decimal: string; date_format: string; columns: Record<string, number>; description_columns: number[]; invert_amount: boolean };
 type FgAccount = { key: string; name: string; iban_last4: string | null; count: number; first_date: string; last_date: string; account_id: number | null; balance?: string | null; currency?: string };
 type Detect = {
-  format: "csv" | "camt" | "mt940" | "finanzguru" | "firefly" | "splitwise" | "tricount";
+  format: "csv" | "camt" | "mt940" | "finanzguru" | "firefly" | "splitwise" | "finanzgurusplit" | "tricount";
   /** The app or bank it was recognised as; null means the user has to check the columns. */
   source: string | null;
   accounts?: FgAccount[];
@@ -67,7 +67,7 @@ const MAPPABLE: [string, string][] = [
   ["own_iban", "Your account's IBAN"],
 ];
 const PREVIEW_ROWS = 15;
-const FORMAT_LABEL = { csv: "CSV", camt: "camt (ISO 20022)", mt940: "MT940", finanzguru: "Finanzguru export", firefly: "Firefly III export", splitwise: "Splitwise export", tricount: "Tricount group" };
+const FORMAT_LABEL = { csv: "CSV", camt: "camt (ISO 20022)", mt940: "MT940", finanzguru: "Finanzguru export", firefly: "Firefly III export", splitwise: "Splitwise export", finanzgurusplit: "Finanzguru Split download", tricount: "Tricount group" };
 
 export default function Import() {
   const [file, setFile] = useState<File | null>(null);
@@ -89,7 +89,7 @@ export default function Import() {
   const [drag, setDrag] = useState(false);
   const { data: accounts } = useAccounts();
   const own = (accounts ?? []).filter((a) => isOwn(a.type));
-  const shared = detect?.format === "splitwise" || detect?.format === "tricount";
+  const shared = detect?.format === "splitwise" || detect?.format === "finanzgurusplit" || detect?.format === "tricount";
   const multi = shared || detect?.format === "finanzguru" || detect?.format === "firefly";
   const refresh = useLedgerRefresh();
   const toast = useToast();
@@ -182,7 +182,7 @@ export default function Import() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Import" subtitle="Bring in statements from any bank or app: CSV, Excel, Finanzguru and Firefly III exports, camt.052/053 or MT940, and shared expenses from Splitwise or Tricount. Category columns carry over, and re-importing overlapping files is safe." />
+      <PageHeader title="Import" subtitle="Bring in statements from any bank or app: CSV, Excel, Finanzguru and Firefly III exports, camt.052/053 or MT940, and shared expenses from Splitwise, Finanzguru Split or Tricount. Category columns carry over, and re-importing overlapping files is safe." />
 
       {result ? (
         <Card className="animate-in p-8 text-center">
@@ -282,7 +282,7 @@ export default function Import() {
             drag ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-accent/60",
           )}
         >
-          <input type="file" className="sr-only" accept=".csv,.txt,.xlsx,.xml,.zip,.sta,.mt940,.940" onChange={(e) => pick(e.target.files?.[0])} />
+          <input type="file" className="sr-only" accept=".json,.csv,.txt,.xlsx,.xml,.zip,.sta,.mt940,.940" onChange={(e) => pick(e.target.files?.[0])} />
           {detectM.isPending ? <Spinner className="size-8" /> : <Upload className="size-10 text-accent" />}
           <span className="font-display mt-4 text-3xl">Drop a statement here</span>
           <span className="mt-2 text-sm text-muted">or click to choose a file · up to 25 MB</span>
@@ -424,12 +424,12 @@ export default function Import() {
                 <div className="space-y-3">
                   {shared && (
                     <>
-                      <Field label="You are" hint="Only your share counts as spending.">
+                      {detect.people!.length > 1 && <Field label="You are" hint="Only your share counts as spending.">
                         <Select value={detect.me ?? ""} disabled={detectM.isPending} onChange={(e) => e.target.value && detectM.mutate({ file, me: e.target.value })}>
                           <option value="">Choose…</option>
                           {detect.people!.map((p) => <option key={p} value={p}>{p}</option>)}
                         </Select>
-                      </Field>
+                      </Field>}
                       <Field label="Payments your bank doesn't show" hint="Payments you made for the group are matched with your bank bookings, so nothing counts twice.">
                         <Select value={paidFrom} onChange={(e) => setPaidFrom(e.target.value)}>
                           <option value="">Leave out and list them</option>
@@ -439,7 +439,7 @@ export default function Import() {
                     </>
                   )}
                   <p className="text-sm text-muted">
-                    {shared ? <>The group gets an account of its own. Its balance is what the others owe you, or what you owe them.</> : <>This file has {detect.accounts!.length} account{detect.accounts!.length === 1 ? "" : "s"}. Choose where each one goes; categories, tags and notes from {detect.source} come along.</>}
+                    {shared ? <>Each group gets an account of its own. Its balance is what the others owe you, or what you owe them.</> : <>This file has {detect.accounts!.length} account{detect.accounts!.length === 1 ? "" : "s"}. Choose where each one goes; categories, tags and notes from {detect.source} come along.</>}
                   </p>
                   {detect.accounts!.map((a) => (
                     <Field

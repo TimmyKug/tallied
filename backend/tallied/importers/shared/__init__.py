@@ -1,4 +1,5 @@
-"""Shared expenses from apps that split costs in a group (Splitwise, Tricount).
+"""Shared expenses from apps that split costs in a group (Splitwise, Finanzguru Split,
+Tricount).
 
 A group becomes an own account that holds what the others owe you (or you owe them), so its
 balance is the one the app shows. What you paid for the group is already in Tallied from your
@@ -16,7 +17,11 @@ INCOME = "income"  # money the group received, e.g. a deposit paid back
 SETTLEMENT = "settlement"  # one member paying another back
 
 #: Import sources whose accounts are groups, not places where money really is.
-SOURCES = {"splitwise": "Splitwise", "tricount": "Tricount"}
+SOURCES = {
+    "splitwise": "Splitwise",
+    "finanzgurusplit": "Finanzguru Split",
+    "tricount": "Tricount",
+}
 
 
 @dataclass
@@ -46,6 +51,7 @@ class SharedGroup:
     name: str
     currency: str
     entries: list[SharedEntry] = field(default_factory=list)
+    anonymous: bool = False  # the file gives only IDs for the other members
 
     def balance(self, me: str) -> Decimal:
         return sum((e.net.get(me, Decimal(0)) for e in self.entries), Decimal(0))

@@ -86,7 +86,8 @@ First version.
   connection already covers an account, only older transactions are imported and the
   balance stays the bank's. Transfers between currencies stay two bookings. Budgets, rules
   and recurring transactions are not imported.
-- Shared expenses from Splitwise (the CSV of a group) and Tricount (a sharing link). A group
+- Shared expenses from Splitwise (the CSV of a group), Finanzguru Split (the JSON of its
+  personal data download, all groups at once) and Tricount (a sharing link). A group
   becomes an account whose balance is what the others owe you. What others paid counts with
   your share; what you paid is matched with the bank's booking, of which only your share
   counts as spent; paying each other back is a transfer. Payments the bank doesn't show are
@@ -210,7 +211,7 @@ First version.
 - App 0.2.11: transfers show their direction inside an account, and spending is
   red, as on the web.
 - App 0.2.12: marks, details and filters for where a transaction came from, as on the web.
-- App 0.2.14: import shared expenses from Splitwise and Tricount, as on the web.
+- App 0.2.14: import shared expenses from Splitwise, Finanzguru Split and Tricount, as on the web.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it

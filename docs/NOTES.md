@@ -95,7 +95,9 @@ UI that is pleasant to use. Records *and* budgeting.
   payers it isn't known who paid what; such an entry of the user's is reported too. Tricount
   dropped its file export, and its service (`api.tricount.bunq.com`) is undocumented: requests
   are allowlisted to starting a session and reading one group, and the link, which also allows
-  editing, isn't stored. Finanzguru Split has no export (checked 2026-12-25).
+  editing, isn't stored. Finanzguru Split has no export but its personal data download
+  (JSON) has everything except the other members' names, so its bookings name the group. Its
+  shares are rounded one by one: the others owe what the file says, the payer bears the cents.
 - **Assistant API**: an AI assistant may read everything and write categories, tags,
   notes, payee names, rules and contracts. It may not delete transactions or change
   amounts/dates. The user's own edits always win over automatic ones.

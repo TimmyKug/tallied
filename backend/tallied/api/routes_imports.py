@@ -47,6 +47,10 @@ from tallied.importers.mt940_import import parse_mt940
 from tallied.importers.pipeline import ImportStats, import_entries
 from tallied.importers.shared import SOURCES, SharedFile
 from tallied.importers.shared.booking import import_group, undo_records
+from tallied.importers.shared.finanzguru_split import (
+    is_finanzguru_split,
+    parse_finanzguru_split,
+)
 from tallied.importers.shared.splitwise import is_splitwise, parse_splitwise
 from tallied.importers.shared.tricount import fetch_registry, parse_registry
 
@@ -290,6 +294,8 @@ def _parse_shared(data: bytes | None, filename: str | None, link: str | None) ->
     try:
         if link:
             return parse_registry(fetch_registry(link))
+        if is_finanzguru_split(data or b""):
+            return parse_finanzguru_split(data or b"")
         return parse_splitwise(data or b"", filename)
     except ImportErrorMessage as e:
         raise HTTPException(422, str(e)) from e
@@ -320,7 +326,14 @@ def _detect_shared(db: Session, caller: Caller, sf: SharedFile, me: str | None) 
             for p in sf.people
             if name and (p.casefold() == name or p.casefold().split()[0] == name.split()[0])
         ]
-        me = next((p for p in sf.people if p in last), named[0] if len(named) == 1 else None)
+        me = next(
+            (p for p in sf.people if p in last),
+            sf.people[0]
+            if len(sf.people) == 1
+            else named[0]
+            if len(named) == 1 or len(sf.people) == 1
+            else None,
+        )
     rows = [(g, e) for g in sf.groups for e in g.entries if me is None or e.net.get(me)]
     rows.sort(key=lambda r: r[1].day, reverse=True)
     days = [e.day for _, e in rows]
@@ -353,11 +366,11 @@ def _detect_shared(db: Session, caller: Caller, sf: SharedFile, me: str | None) 
                 "date": e.day.isoformat(),
                 "amount": str(e.net[me] if me else -e.cost),
                 "currency": e.currency,
-                "counterparty": e.payer or None,
+                "counterparty": (g.name if g.anonymous else e.payer) or None,
                 "description": e.title[:200],
                 "pending": False,
             }
-            for _, e in rows[:20]
+            for g, e in rows[:20]
         ],
         "accounts": accounts,
         "people": sf.people,
@@ -502,7 +515,7 @@ async def detect(
         return _detect_finanzguru(db, caller, data, file.filename)
     if format is None and is_firefly(data):
         return _detect_firefly(db, caller, data, file.filename)
-    if format is None and is_splitwise(data):
+    if format is None and (is_splitwise(data) or is_finanzguru_split(data)):
         return _detect_shared(db, caller, _parse_shared(data, file.filename, None), me)
     fmt = format or detect_format(data, file.filename)
     source = {"camt": "camt (ISO 20022)", "mt940": "MT940"}.get(fmt)
@@ -586,14 +599,14 @@ async def run_import(
         raise HTTPException(422, "a file or a link is required")
     data = await _read(file) if file is not None and not link else b""
     filename = file.filename if file is not None else None
-    if link or format in ("finanzguru", "firefly", "splitwise"):
+    if link or format in ("finanzguru", "firefly", *SOURCES):
         try:
             mapping = json.loads(accounts)
         except json.JSONDecodeError as e:
             raise HTTPException(422, "accounts is not valid JSON") from e
         if not isinstance(mapping, dict):
             raise HTTPException(422, "accounts must be an object")
-        if link or format == "splitwise":
+        if link or format in SOURCES:
             sf = await run_in_threadpool(_parse_shared, data, filename, link)
             return _import_shared(db, caller, sf, mapping, me, paid_from)
         run = _import_finanzguru if format == "finanzguru" else _import_firefly
