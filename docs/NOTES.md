@@ -311,5 +311,7 @@ UI that is pleasant to use. Records *and* budgeting.
 - 2026-12-25: FinTS fetches have no end date any more: banks date weekend card payments on the
   next banking day, so "until today" hid them. The MT940 fallback now reads the pending part
   (MT942) too, through our own `fints/client.py`, since python-fints leaves it out or mixes it
-  with the booked ones.
+  with the booked ones. A bank may list such payments among the booked ones, so whatever is
+  dated after today is pending; ones imported as booked before this rule become pending at
+  the next sync, and booked again once their day has come.
 - Next: YNAB import, OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

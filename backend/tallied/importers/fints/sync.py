@@ -452,6 +452,11 @@ def _mt940_entries(text: str) -> list[Entry]:
 
 
 def _counted(entries: list[Entry], source: str) -> tuple[list[Entry], str]:
+    """``entries``, with the ones dated after today pending. Some banks list those among the
+    booked ones, but they are only booked on that day."""
+    today = date.today()
+    for e in entries:
+        e.pending = e.pending or e.booking_date > today
     waiting = sum(e.pending for e in entries)
     log.info("%s: %s booked, %s pending", source, len(entries) - waiting, waiting)
     return entries, source

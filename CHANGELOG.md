@@ -58,7 +58,8 @@ First version.
   another amount) are removed once the bank has stopped listing them for three days, unless
   you wrote a note on them or linked them yourself.
 - Pending payments over FinTS: ones the bank dates after today (card payments on a weekend)
-  and ones from banks that only send MT940 are imported too.
+  and ones from banks that only send MT940 are imported too, and stay pending until that day
+  even if the bank lists them among the booked ones.
 - Bank sync over FinTS (German banks), read-only by construction, with app approval
   (decoupled TAN) and reminders before the 90-day approval runs out.
 - Trade Republic sync through pytr (optional `traderepublic` extra; unofficial API):

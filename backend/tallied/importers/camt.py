@@ -106,7 +106,7 @@ def _parse_doc(root) -> list[Statement]:
                         mandate_id=mandate,
                         creditor_id=cred,
                         bank_reference=_x(ntry, "AcctSvcrRef") or _x(ntry, "NtryRef"),
-                        pending=status == "PDNG",
+                        pending=status in ("PDNG", "FUTR"),
                         extra={"bank_code": _x(ntry, "BkTxCd/Prtry/Cd")},
                     )
                 )

@@ -295,6 +295,76 @@ def test_pending_payments_dated_after_today_are_asked_for(client, fints_on, monk
     assert client.post(f"/api/bank-connections/{conn['id']}/sync").status_code == 200
 
 
+def test_payments_dated_after_today_are_pending_until_then(client, fints_on, monkeypatch, db):
+    """Some banks list next Monday's card payments among the booked ones."""
+    from datetime import date, timedelta
+
+    from tallied.db.models import Transaction
+
+    monday = (date.today() + timedelta(days=3)).isoformat()
+    later = date.today() + timedelta(days=5)
+    camt = (DATA / "camt052.xml").read_text().replace("2026-03-14", monday).encode()
+
+    class Early(FakeBank):
+        def get_transactions_xml(self, account, start, end=None):
+            return [camt], []
+
+    class Clock(date):
+        @classmethod
+        def today(cls):
+            return later
+
+    monkeypatch.setattr(fsync, "make_client", lambda conn: Early())
+    conn = _connect(client)
+
+    def sync():
+        r = client.post(f"/api/bank-connections/{conn['id']}/sync")
+        assert r.status_code == 200, r.text
+        db.expire_all()
+        found = db.scalars(select(Transaction).where(Transaction.amount == Decimal("74.50"))).all()
+        return r.json()["stats"]["created"], [(t.id, t.pending) for t in found]
+
+    # As an earlier version did it: booked. The next sync corrects that same transaction.
+    with monkeypatch.context() as m:
+        m.setattr(fsync, "date", Clock)
+        created, [(tx_id, pending)] = sync()
+        assert created == 4 and not pending
+    assert sync() == (0, [(tx_id, True)])
+    assert sync() == (0, [(tx_id, True)])
+    # Its day has come.
+    monkeypatch.setattr(fsync, "date", Clock)
+    assert sync() == (0, [(tx_id, False)])
+
+
+def test_payments_dated_after_today_first_seen_pending(client, fints_on, monkeypatch, db):
+    from datetime import date, timedelta
+
+    from tallied.db.models import Transaction
+
+    monday = (date.today() + timedelta(days=3)).isoformat()
+    camt = (DATA / "camt052.xml").read_text().replace("2026-03-14", monday).encode()
+
+    class Early(FakeBank):
+        def get_transactions_xml(self, account, start, end=None):
+            return [camt], []
+
+    monkeypatch.setattr(fsync, "make_client", lambda conn: Early())
+    conn = _connect(client)
+    url = f"/api/bank-connections/{conn['id']}/sync"
+    query = select(Transaction.id, Transaction.pending).where(
+        Transaction.amount == Decimal("74.50")
+    )
+    client.post(url)
+    [(tx_id, pending)] = db.execute(query).all()
+    assert pending
+    monkeypatch.setattr(
+        fsync, "date", type("Later", (date,), {"today": lambda: date.fromisoformat(monday)})
+    )
+    client.post(url)
+    db.expire_all()
+    assert [tuple(r) for r in db.execute(query)] == [(tx_id, False)]
+
+
 def _mt940(day: str, amount: str, name: str, *, pending: bool = False) -> bytes:
     head = ":34F:EUR0,\r\n" if pending else ":60F:C260301EUR100,00\r\n"
     foot = ":90D:1EUR25,50\r\n-" if pending else ":62F:C260301EUR90,00\r\n-"

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -319,6 +319,34 @@ def _apply_parts(db: Session, user_id: int, tx_id: int, e: Entry, source: str) -
     return True
 
 
+def _imported_early(
+    db: Session, account: Account, entries: list[Entry], hashes: list[str]
+) -> dict[str, int]:
+    """Pending entries dated after today that are already here as booked: their hash → the
+    transaction."""
+    today = date.today()
+    booked = content_hashes(f"acct:{account.id}", [replace(e, pending=False) for e in entries])
+    listed = set(hashes)
+    twins = {
+        b: h
+        for e, h, b in zip(entries, hashes, booked, strict=True)
+        if e.pending and e.booking_date > today and b not in listed
+    }
+    if not twins:
+        return {}
+    return {
+        twins[b]: tid
+        for b, tid in db.execute(
+            select(RawRecord.content_hash, RawRecord.transaction_id).where(
+                RawRecord.user_id == account.user_id,
+                RawRecord.content_hash.in_(twins),
+                RawRecord.transaction_id.is_not(None),
+            )
+        )
+        if tid is not None
+    }
+
+
 def import_entries(
     db: Session,
     user_id: int,
@@ -397,14 +425,53 @@ def import_entries(
         new_txs.append(new)
         return True
 
+    def settle(tx_id: int) -> None:
+        """The source lists this booking as booked, in words known from before. One that only
+        the user marked as pending stays so."""
+        tx = db.get(Transaction, tx_id)
+        if tx is None or not tx.pending:
+            return
+        last = db.scalar(
+            select(RawRecord)
+            .where(RawRecord.transaction_id == tx_id)
+            .order_by(RawRecord.id.desc())
+            .limit(1)
+        )
+        if last is not None and last.payload.get("pending"):
+            tx.pending = False
+            stats.pending_replaced += 1
+
+    early = _imported_early(db, account, entries, hashes)
     for e, h in zip(entries, hashes, strict=True):
         if h in existing:
             stats.duplicates += 1
             tid = known.get(h)
             if tid is not None:
                 seen.add(tid)
+                if not e.pending:
+                    settle(tid)
                 enrich(tid, e)
             continue
+        if h in early:
+            # Imported as booked before its day came: it is pending until then.
+            tx = db.get(Transaction, early[h])
+            if tx is not None and len(tx.group.splits) == 1:
+                tx.pending = True
+                seen.add(tx.id)
+                existing.add(h)
+                stats.duplicates += 1
+                db.add(
+                    RawRecord(
+                        user_id=user_id,
+                        batch_id=batch.id,
+                        account_id=account.id,
+                        source=source,
+                        content_hash=h,
+                        payload=e.to_json(),
+                        transaction_id=tx.id,
+                    )
+                )
+                continue
         if e.bank_reference and not e.pending:
             found = db.scalar(
                 select(Transaction)
