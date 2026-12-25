@@ -91,7 +91,7 @@ export default function AccountDetail() {
   return (
     <>
       <Stack.Screen options={{ title: "", headerRight: () => (a ? <IconButton icon={Pencil} label="Edit account" onPress={() => setEditing(true)} /> : null) }} />
-      <TxList q="" params={{ account_id: id }} header={header} showAccount={false} emptyText="No transactions in this account yet." />
+      <TxList q="" params={{ account_id: id }} header={header} showAccount={false} account={id} emptyText="No transactions in this account yet." />
       {a && editing && <EditAccount account={a} onClose={() => setEditing(false)} />}
     </>
   );

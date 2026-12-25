@@ -29,7 +29,7 @@ import {
 } from "@/components/ui";
 import { get, post } from "@/lib/api";
 import { confirm } from "@/lib/confirm";
-import { amountInput, counterparty, date, isOwn, money, parseAmount, signedAmount, toNum } from "@/lib/format";
+import { amountInput, counterparty, date, isOwn, money, parseAmount, signedAmount, toNum, transferSide } from "@/lib/format";
 import { categoryIndex, useCategories, useDeleteSplit, useLedgerRefresh, useMeta, useUpdateSplit } from "@/lib/queries";
 import { partText } from "@/lib/splits";
 import { useTheme } from "@/lib/theme";
@@ -68,7 +68,10 @@ function Detail({ label, value, mono }: { label: string; value: string; mono?: b
 
 export default function TransactionScreen() {
   const { c } = useTheme();
-  const id = Number(useLocalSearchParams<{ id: string }>().id);
+  // Opened from one account's list, `account` gives a transfer its direction.
+  const params = useLocalSearchParams<{ id: string; account?: string }>();
+  const id = Number(params.id);
+  const account = params.account ? Number(params.account) : undefined;
   const q = useQuery({ queryKey: ["transaction", id], queryFn: () => get<Group>(`/transactions/${id}`) });
   const group = q.data;
   const s = group?.splits.find((x) => x.id === id);
@@ -133,7 +136,8 @@ export default function TransactionScreen() {
 
   // The real transaction on top; if it is split, its parts, with the chosen one's details.
   const isSplit = group.splits.length > 1;
-  const amount = signedAmount({ ...s, amount: s.group_total });
+  const amount = signedAmount({ ...s, amount: s.group_total }, account);
+  const side = transferSide(s, account);
   const transfer = s.type === "transfer";
   const prov = s.provenance?.category_id;
   const idx = categoryIndex(cats);
@@ -146,8 +150,8 @@ export default function TransactionScreen() {
       <Stack.Screen options={{ title: date(s.date, "day"), headerRight: () => <IconButton icon={Pencil} label="Edit details" onPress={() => setEditing(true)} /> }} />
       <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
         <View style={{ alignItems: "center", paddingVertical: 12 }}>
-          <T v="hero" num tone={amount > 0 && !transfer ? "pos" : "text"} adjustsFontSizeToFit numberOfLines={1}>
-            {money(amount, s.currency, { sign: !transfer })}
+          <T v="hero" num tone={side > 0 ? "posDim" : side < 0 ? "negDim" : amount > 0 && !transfer ? "pos" : "text"} adjustsFontSizeToFit numberOfLines={1}>
+            {money(amount, s.currency, { sign: !transfer || side !== 0 })}
           </T>
           <T v="title" center style={{ marginTop: 8 }}>
             {counterparty(s)}

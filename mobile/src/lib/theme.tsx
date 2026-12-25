@@ -55,6 +55,9 @@ export type Colors = Record<Role, string> & {
   posContainer: string;
   onPosContainer: string;
   neg: string;
+  /** Transfers seen from one account: a direction, but no income or spending. */
+  posDim: string;
+  negDim: string;
   warn: string;
   warnContainer: string;
   onWarnContainer: string;
@@ -83,8 +86,8 @@ export type Colors = Record<Role, string> & {
 
 // Fixed colours for money: green and red read the same whatever the wallpaper.
 const MONEY = {
-  light: { pos: "#006d30", posContainer: "#95f8a7", onPosContainer: "#005323", neg: "#ba1a1a", warn: "#9b4500", warnContainer: "#ffdbca", onWarnContainer: "#763300" },
-  dark: { pos: "#79db8d", posContainer: "#005323", onPosContainer: "#95f8a7", neg: "#ffb4ab", warn: "#ffb68e", warnContainer: "#763300", onWarnContainer: "#ffdbca" },
+  light: { pos: "#006d30", posContainer: "#95f8a7", onPosContainer: "#005323", neg: "#ba1a1a", posDim: "#246842", negDim: "#943635", warn: "#9b4500", warnContainer: "#ffdbca", onWarnContainer: "#763300" },
+  dark: { pos: "#79db8d", posContainer: "#005323", onPosContainer: "#95f8a7", neg: "#ffb4ab", posDim: "#89c696", negDim: "#d9aea8", warn: "#ffb68e", warnContainer: "#763300", onWarnContainer: "#ffdbca" },
 };
 
 /** The Material 3 scheme (tonal spot, as Android's own) for a seed colour. */

@@ -56,6 +56,9 @@
   --color-accent-soft: var(--accent-soft);
   --color-pos: var(--pos);
   --color-neg: var(--neg);
+  /* Transfers seen from one account: a direction, but no income or spending. */
+  --color-pos-dim: color-mix(in oklab, var(--pos) 60%, var(--muted));
+  --color-neg-dim: color-mix(in oklab, var(--neg) 60%, var(--muted));
   --color-warn: var(--warn);
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Instrument Serif", ui-serif, Georgia, serif;

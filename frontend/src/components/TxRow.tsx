@@ -1,19 +1,21 @@
 import { Clock, Lock, Split as SplitIcon } from "lucide-react";
 import { useMemo } from "react";
-import { counterparty, cx, money, signedAmount, toNum } from "@/lib/format";
+import { counterparty, cx, money, signedAmount, toNum, transferSide } from "@/lib/format";
 import { categoryIndex, useCategories } from "@/lib/queries";
 import { partText, startsGroup } from "@/lib/splits";
 import type { Split } from "@/lib/types";
 import { CategoryDot, Initials, Money } from "./ui";
 
 /** One transaction in a list, or one part of a split below the transaction it belongs to
- *  (shown above the first part; `previous` is the row before this one). */
+ *  (shown above the first part; `previous` is the row before this one). In the list of one
+ *  account, `account` gives transfers their direction. */
 export function TxRow({
   s,
   previous,
   onClick,
   selected,
   showAccount = true,
+  account,
   checkbox,
 }: {
   s: Split;
@@ -21,12 +23,15 @@ export function TxRow({
   onClick?: () => void;
   selected?: boolean;
   showAccount?: boolean;
+  account?: number;
   checkbox?: React.ReactNode;
 }) {
   const { data: cats } = useCategories();
   const idx = useMemo(() => categoryIndex(cats), [cats]);
   const top = s.category ? idx.top(idx.byId.get(s.category.id)) : undefined;
-  const amount = signedAmount(s);
+  const amount = signedAmount(s, account);
+  const transfer = s.type === "transfer";
+  const side = transferSide(s, account);
   const isPart = s.group_parts > 1;
   const text = partText(s);
   const name = isPart ? text || s.category?.name || "Part" : counterparty(s);
@@ -44,7 +49,7 @@ export function TxRow({
       )}
     >
       {checkbox}
-      {s.type === "transfer" ? (
+      {transfer ? (
         <CategoryDot icon="transfer" color="#94a3b8" />
       ) : s.category ? (
         <CategoryDot size={isPart ? "sm" : undefined} icon={s.category.icon ?? top?.icon} color={s.category.color ?? top?.color} />
@@ -53,7 +58,7 @@ export function TxRow({
       )}
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span className="truncate text-sm font-medium">{name}</span>
+          <span className={cx("text-sm font-medium", transfer ? "line-clamp-2" : "truncate")}>{name}</span>
           {s.pending && <Clock className="size-3.5 shrink-0 text-warn" aria-label="Pending" />}
           {s.provenance?.category_id?.locked && <Lock className="size-3 shrink-0 text-faint" aria-label="Edited by you" />}
         </div>
@@ -62,12 +67,12 @@ export function TxRow({
             <span>Refund for {s.refund_of.payee}</span>
           ) : s.category ? (
             <span>{s.category.name}</span>
-          ) : s.type !== "transfer" ? (
+          ) : !transfer ? (
             <span className="text-warn">Uncategorised</span>
           ) : null}
           {!isPart && s.description && s.description !== name && (
             <>
-              {(s.category || s.type !== "transfer") && <span className="text-faint">·</span>}
+              {(s.category || !transfer) && <span className="text-faint">·</span>}
               <span className="truncate">{s.description}</span>
             </>
           )}
@@ -77,11 +82,11 @@ export function TxRow({
         <Money
           value={amount}
           currency={s.currency}
-          signed={s.type !== "transfer"}
-          className={cx("text-sm font-semibold", amount > 0 && s.type !== "transfer" && "text-pos", s.type === "transfer" && "text-muted")}
+          signed={!transfer || side !== 0}
+          className={cx("text-sm font-semibold", transfer ? (side > 0 ? "text-pos-dim" : side < 0 ? "text-neg-dim" : "text-muted") : amount > 0 && "text-pos")}
         />
         {toNum(s.refunded) > 0 && <div className="text-[11px] text-pos">{money(s.refunded, s.currency)} refunded</div>}
-        {showAccount && !isPart && <div className="max-w-[9rem] truncate text-[11px] text-faint">{ownAccount}</div>}
+        {showAccount && !isPart && !transfer && <div className="max-w-[9rem] truncate text-[11px] text-faint">{ownAccount}</div>}
         {s.tags.length > 0 && (
           <div className="mt-0.5 flex justify-end gap-1">
             {s.tags.slice(0, 2).map((t) => (

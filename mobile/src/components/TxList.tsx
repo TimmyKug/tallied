@@ -4,7 +4,7 @@ import { CheckCheck, Merge, Search, Tag as TagIcon, Tags, X } from "lucide-react
 import { type ReactElement, useMemo, useState } from "react";
 import { ActivityIndicator, RefreshControl, SectionList, View } from "react-native";
 import { get, post } from "@/lib/api";
-import { date, signedAmount } from "@/lib/format";
+import { date, netAmount } from "@/lib/format";
 import { confirm } from "@/lib/confirm";
 import { useLedgerRefresh, useResolveDuplicates } from "@/lib/queries";
 import { alpha, useTheme } from "@/lib/theme";
@@ -18,12 +18,14 @@ const PAGE = 60;
 
 type Section = { title: string; net: number; data: Split[] };
 
-/** Infinite, day-grouped list of transactions for a search query, with bulk editing. */
+/** Infinite, day-grouped list of transactions for a search query, with bulk editing. If it is one
+ *  account's list, `account` gives transfers their direction. */
 export function TxList({
   q,
   params,
   header,
   showAccount = true,
+  account,
   onTotals,
   emptyText,
 }: {
@@ -31,6 +33,7 @@ export function TxList({
   params?: Record<string, string | number>;
   header?: ReactElement;
   showAccount?: boolean;
+  account?: number;
   onTotals?: (p: TxPage) => void;
   emptyText?: string;
 }) {
@@ -53,9 +56,9 @@ export function TxList({
     return [...m.entries()].map(([day, data]) => ({
       title: day,
       data,
-      net: data.filter((s) => s.type !== "transfer").reduce((a, s) => a + signedAmount(s), 0),
+      net: netAmount(data, account),
     }));
-  }, [items]);
+  }, [items, account]);
 
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [pulling, setPulling] = useState(false);
@@ -137,9 +140,10 @@ export function TxList({
                 s={item}
                 previous={section.data[index - 1]}
                 showAccount={showAccount}
+                account={account}
                 selecting={selecting}
                 selected={selected.has(item.id)}
-                onPress={() => (selecting ? toggle(item.id) : router.push(`/tx/${item.id}`))}
+                onPress={() => (selecting ? toggle(item.id) : router.push(account === undefined ? `/tx/${item.id}` : `/tx/${item.id}?account=${account}`))}
                 onLongPress={() => toggle(item.id)}
               />
             </View>

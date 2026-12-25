@@ -104,7 +104,7 @@ const pressedStyle = (pressed: boolean, c: Colors): ViewStyle | false => pressed
 
 // --- text ----------------------------------------------------------------------------------
 
-type Tone = "text" | "muted" | "faint" | "accent" | "pos" | "neg" | "warn" | "accentInk" | "onAccentSoft";
+type Tone = "text" | "muted" | "faint" | "accent" | "pos" | "neg" | "posDim" | "negDim" | "warn" | "accentInk" | "onAccentSoft";
 type Legacy = "body" | "small" | "caption" | "label" | "title" | "heading" | "display" | "hero" | "overline";
 type Variant = Legacy | keyof typeof typeScale;
 

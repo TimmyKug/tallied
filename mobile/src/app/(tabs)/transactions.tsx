@@ -8,8 +8,9 @@ import { useToast } from "@/components/toast";
 import { TxList } from "@/components/TxList";
 import { Chip, IconButton, Money, PageTitle, SearchInput, Sheet, T } from "@/components/ui";
 import { api } from "@/lib/api";
-import { count, todayIso } from "@/lib/format";
+import { count, searchedAccount, todayIso } from "@/lib/format";
 import { shareText } from "@/lib/files";
+import { useAccounts } from "@/lib/queries";
 import { useTheme } from "@/lib/theme";
 import type { TxPage } from "@/lib/types";
 
@@ -59,6 +60,9 @@ export default function Transactions() {
     setDraft(params.q ?? "");
   }
   const q = useDebounced(draft.trim());
+  const { data: accounts } = useAccounts();
+  // One account's bookings: totals, transfers and their signs are seen from its side.
+  const account = searchedAccount(q, accounts);
   const [totals, setTotals] = useState<TxPage | null>(null);
   const [help, setHelp] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -114,7 +118,7 @@ export default function Transactions() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: insets.top }}>
-      <TxList q={q} header={header} onTotals={setTotals} />
+      <TxList q={q} account={account} params={account === undefined ? undefined : { account_id: account }} header={header} onTotals={setTotals} />
       <Sheet open={help} onClose={() => setHelp(false)} title="Search like a pro" fill>
         <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 20 }}>
           <T v="small" tone="muted" style={{ marginBottom: 10 }}>
