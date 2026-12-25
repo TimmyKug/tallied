@@ -96,13 +96,10 @@ UI that is pleasant to use. Records *and* budgeting.
   dropped its file export, and its service (`api.tricount.bunq.com`) is undocumented: requests
   are allowlisted to starting a session and reading one group, and the link, which also allows
   editing, isn't stored. It answers only its own app in a recent version (approved by Timmy),
-  so `_APP` in `tricount.py` needs a newer version and build number when it says to update. Finanzguru Split has no export but its personal data download
-  (JSON) has the entries added from the user's own devices, without the other members' names.
-  Groups that don't end at zero are therefore probably incomplete and start on "Don't import"
-  (2026-12-25, Timmy's idea). If the user says such a group is settled, what it
-  still seems to be owed is their share of what others entered, booked as one expense. The preview
-  is the real import, rolled back. Its
-  shares are rounded one by one: the others owe what the file says, the payer bears the cents.
+  so `_APP` in `tricount.py` needs a newer version and build number when it says to update.
+  The preview is the real import, rolled back. Finanzguru Split was built and taken out again
+  (2026-12-25, Timmy's call): it has no export, its personal data download holds only the entries
+  added from the user's own devices, and its group link shows nothing outside the app.
 - **Assistant API**: an AI assistant may read everything and write categories, tags,
   notes, payee names, rules and contracts. It may not delete transactions or change
   amounts/dates. The user's own edits always win over automatic ones.

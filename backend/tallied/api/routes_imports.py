@@ -47,10 +47,6 @@ from tallied.importers.mt940_import import parse_mt940
 from tallied.importers.pipeline import ImportStats, import_entries
 from tallied.importers.shared import SOURCES, SharedFile
 from tallied.importers.shared.booking import import_group, undo_records
-from tallied.importers.shared.finanzguru_split import (
-    is_finanzguru_split,
-    parse_finanzguru_split,
-)
 from tallied.importers.shared.splitwise import is_splitwise, parse_splitwise
 from tallied.importers.shared.tricount import fetch_registry, parse_registry
 
@@ -294,8 +290,6 @@ def _parse_shared(data: bytes | None, filename: str | None, link: str | None) ->
     try:
         if link:
             return parse_registry(fetch_registry(link))
-        if is_finanzguru_split(data or b""):
-            return parse_finanzguru_split(data or b"")
         return parse_splitwise(data or b"", filename)
     except ImportErrorMessage as e:
         raise HTTPException(422, str(e)) from e
@@ -355,7 +349,6 @@ def _detect_shared(db: Session, caller: Caller, sf: SharedFile, me: str | None) 
                 "account_id": before[g.key][0].id if g.key in before else None,
                 "balance": str(g.balance(me)) if me else None,
                 "currency": g.currency,
-                "settled": g.key in before and bool(before[g.key][1].get("settled")),
             }
         )
     return {
@@ -369,7 +362,7 @@ def _detect_shared(db: Session, caller: Caller, sf: SharedFile, me: str | None) 
                 "date": e.day.isoformat(),
                 "amount": str(e.net[me] if me else -e.cost),
                 "currency": e.currency,
-                "counterparty": (g.name if g.anonymous else e.payer) or None,
+                "counterparty": e.payer or None,
                 "description": e.title[:200],
                 "pending": False,
             }
@@ -377,7 +370,6 @@ def _detect_shared(db: Session, caller: Caller, sf: SharedFile, me: str | None) 
         ],
         "accounts": accounts,
         "people": sf.people,
-        "complete": sf.complete,
         "me": me,
         "account_id": None,
         "iban_last4": None,
@@ -411,7 +403,6 @@ def _import_shared(
     me: str | None,
     paid_from: int | None,
     rejected: list[tuple[str, int]],
-    settled: list[str],
     dry_run: bool,
 ) -> dict[str, Any]:
     """Import groups of shared expenses, one account per currency. With dry_run nothing is
@@ -419,8 +410,6 @@ def _import_shared(
 
     mapping: group key → Tallied account ID, "new" (create one) or "skip"."""
     uid = caller.user.id
-    if settled and sf.complete:
-        raise HTTPException(422, "this file has everyone's entries; nothing is missing to settle")
     if me not in sf.people:
         raise HTTPException(422, "choose who you are in this group")
     chosen = [(g, mapping[g.key]) for g in sf.groups if mapping.get(g.key, "skip") != "skip"]
@@ -469,7 +458,6 @@ def _import_shared(
                 filename=sf.title,
                 paid_from=cash,
                 rejected=rejected,
-                settled=g.key in settled,
                 notify=not dry_run,
             )
             plan += steps
@@ -539,7 +527,7 @@ async def detect(
         return _detect_finanzguru(db, caller, data, file.filename)
     if format is None and is_firefly(data):
         return _detect_firefly(db, caller, data, file.filename)
-    if format is None and (is_splitwise(data) or is_finanzguru_split(data)):
+    if format is None and is_splitwise(data):
         return _detect_shared(db, caller, _parse_shared(data, file.filename, None), me)
     fmt = format or detect_format(data, file.filename)
     source = {"camt": "camt (ISO 20022)", "mt940": "MT940"}.get(fmt)
@@ -617,15 +605,13 @@ async def run_import(
     me: str | None = Form(None),
     paid_from: int | None = Form(None),
     rejected: str = Form("[]"),
-    settled: str = Form("[]"),
     dry_run: bool = Form(False),
     caller: Caller = Depends(require("write:transactions")),
     db: Session = Depends(get_db),
 ):
-    """Import a file. For shared expenses (Splitwise, Finanzguru Split, a Tricount `link`),
+    """Import a file. For shared expenses (Splitwise, a Tricount `link`),
     dry_run answers with the plan and changes nothing, and `rejected` lists pairs of the plan's
-    entry ID and the ID of a bank booking that doesn't belong to it. `settled` lists the keys of
-    groups where nobody owes anything any more: what the file lacks is booked as one entry."""
+    entry ID and the ID of a bank booking that doesn't belong to it."""
     if file is None and not link:
         raise HTTPException(422, "a file or a link is required")
     data = await _read(file) if file is not None and not link else b""
@@ -642,14 +628,8 @@ async def run_import(
                 pairs = [(str(entry), int(tx)) for entry, tx in json.loads(rejected)]
             except (TypeError, ValueError) as e:
                 raise HTTPException(422, "rejected must be a list of pairs") from e
-            try:
-                done = json.loads(settled)
-            except ValueError:
-                done = None
-            if not isinstance(done, list):
-                raise HTTPException(422, "settled must be a list of group keys")
             sf = await run_in_threadpool(_parse_shared, data, filename, link)
-            return _import_shared(db, caller, sf, mapping, me, paid_from, pairs, done, dry_run)
+            return _import_shared(db, caller, sf, mapping, me, paid_from, pairs, dry_run)
         if dry_run:
             raise HTTPException(422, "only shared expenses can be tried out")
         run = _import_finanzguru if format == "finanzguru" else _import_firefly

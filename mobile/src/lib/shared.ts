@@ -38,13 +38,3 @@ export function planText(s: PlanStep, paidFrom?: string): string {
 export function sortPlan(plan: PlanStep[]): PlanStep[] {
   return [...plan].sort((a, b) => Number(b.action === "missing") - Number(a.action === "missing") || b.date.localeCompare(a.date));
 }
-
-/** Groups to leave alone unless the user picks them: an incomplete file, and not settled. */
-export function startsSkipped(d: { complete?: boolean }, a: { balance?: string | null; account_id: number | null }): boolean {
-  return d.complete === false && !a.account_id && Number(a.balance ?? 0) !== 0;
-}
-
-/** Whether the user may say the group is settled: only then does the leftover mean something is missing. */
-export function canSettle(d: { complete?: boolean }, a: { balance?: string | null }): boolean {
-  return d.complete === false && Number(a.balance ?? 0) > 0;
-}

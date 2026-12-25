@@ -1,5 +1,4 @@
-"""Shared expenses from apps that split costs in a group (Splitwise, Finanzguru Split,
-Tricount).
+"""Shared expenses from apps that split costs in a group (Splitwise, Tricount).
 
 A group becomes an own account that holds what the others owe you (or you owe them), so its
 balance is the one the app shows. What you paid for the group is already in Tallied from your
@@ -19,7 +18,6 @@ SETTLEMENT = "settlement"  # one member paying another back
 #: Import sources whose accounts are groups, not places where money really is.
 SOURCES = {
     "splitwise": "Splitwise",
-    "finanzgurusplit": "Finanzguru Split",
     "tricount": "Tricount",
 }
 
@@ -51,21 +49,9 @@ class SharedGroup:
     name: str
     currency: str
     entries: list[SharedEntry] = field(default_factory=list)
-    anonymous: bool = False  # the file gives only IDs for the other members
 
     def balance(self, me: str) -> Decimal:
         return sum((e.net.get(me, Decimal(0)) for e in self.entries), Decimal(0))
-
-    def settle(self, me: str) -> None:
-        """The user says nobody owes anything any more, but the file lacks what the others
-        entered. What the group still seems to owe is then the user's share of that; one entry
-        stands for it. When a later file differs, so does the entry, and the old one goes."""
-        if (left := self.balance(me)) > 0:
-            day = max(e.day for e in self.entries if e.net.get(me))
-            title = f"{self.name}: your share of what others paid"
-            self.entries.append(
-                SharedEntry(f"settled:{day}", day, title, self.currency, left, {me: -left}, None)
-            )
 
 
 @dataclass
@@ -75,8 +61,6 @@ class SharedFile:
     people: list[str]
     groups: list[SharedGroup]
     errors: list[str] = field(default_factory=list)
-    # Whether everyone's entries are in it, so that the balances can be trusted.
-    complete: bool = True
 
 
 def by_currency(key: str, title: str, entries: list[SharedEntry]) -> list[SharedGroup]:

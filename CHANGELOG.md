@@ -102,15 +102,12 @@ First version.
   connection already covers an account, only older transactions are imported and the
   balance stays the bank's. Transfers between currencies stay two bookings. Budgets, rules
   and recurring transactions are not imported.
-- Shared expenses from Splitwise (the CSV of a group), Finanzguru Split (the JSON of its
-  personal data download, all groups at once) and Tricount (a sharing link). A group
+- Shared expenses from Splitwise (the CSV of a group) and Tricount (a sharing link). A group
   becomes an account whose balance is what the others owe you. What others paid counts with
   your share; what you paid is matched with the bank's booking, of which only your share
   counts as spent; paying each other back is a transfer. Before importing you see what will
   happen to each entry and which bank payment it matched, and can reject a wrong match.
-  Finanzguru Split's file only has the entries you added yourself, so its groups that don't end
-  at zero aren't imported unless you pick them. For a group that is settled, the missing part
-  can be counted as one expense. Payments the bank doesn't show are
+  Payments the bank doesn't show are
   listed and left out, or booked in an account you choose (cash). Importing a group again
   follows what was changed or deleted in the app, and an import can be undone. Tricount has no
   official way to read a group, so this may stop working.
@@ -231,7 +228,7 @@ First version.
 - App 0.2.11: transfers show their direction inside an account, and spending is
   red, as on the web.
 - App 0.2.12: marks, details and filters for where a transaction came from, as on the web.
-- App 0.2.16: import shared expenses from Splitwise, Finanzguru Split and Tricount, as on the web.
+- App 0.2.16: import shared expenses from Splitwise and Tricount, as on the web.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it

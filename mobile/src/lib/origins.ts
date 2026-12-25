@@ -10,7 +10,6 @@ const FORMATS: Record<string, string> = {
   finanzguru: "Finanzguru export",
   firefly: "Firefly III export",
   splitwise: "Splitwise export",
-  finanzgurusplit: "Finanzguru Split download",
   tricount: "Tricount link",
   fints: "Bank connection (FinTS)",
   enablebanking: "Bank connection (Enable Banking)",

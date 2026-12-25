@@ -230,14 +230,11 @@ def import_group(
     filename: str | None,
     paid_from: Account | None = None,
     rejected: Collection[tuple[str, int]] = (),
-    settled: bool = False,
     notify: bool = True,
 ) -> tuple[ImportBatch, SharedStats, list[dict[str, Any]]]:
     """Import a group's entries. Also returns the plan: what was done with each new entry, for
     the preview, which runs this and rolls it back. `rejected`: the plan's entry IDs with the
-    ID of a bank booking that isn't theirs. `settled`: see SharedGroup.settle."""
-    if settled:
-        group.settle(me)
+    ID of a bank booking that isn't theirs."""
     mine = [e for e in group.entries if e.net.get(me)]
     stats = SharedStats(total=len(mine))
     seen: dict[str, int] = {}
@@ -363,7 +360,7 @@ def import_group(
                 "cost": str(e.cost),
                 "mine": str(mine),
                 "net": str(e.net[me]),
-                "payer": None if group.anonymous else e.payer,
+                "payer": e.payer,
                 "bank": tx
                 and {
                     "id": tx.id,
@@ -378,7 +375,7 @@ def import_group(
     can_pay = paid_from is not None and paid_from.currency == account.currency
     for i, (h, e) in enumerate(new):
         net = e.net[me]
-        others = group.name if group.anonymous else ", ".join(p for p in e.net if p != me)
+        others = ", ".join(p for p in e.net if p != me)
         tx = bank.get(i)
         if e.kind == SETTLEMENT:
             if tx is not None:
@@ -395,7 +392,7 @@ def import_group(
                 planned(h, e, "missing", Decimal(0))
                 stats.not_found.append(_missing(e, -net))
         elif e.kind == INCOME or net < 0:
-            other = others if e.kind == INCOME or group.anonymous else e.payer
+            other = others if e.kind == INCOME else e.payer
             planned(h, e, "income" if e.kind == INCOME else "share", -net)
             tx = book(e, net, account, other)
             fresh.append(tx)
@@ -422,8 +419,8 @@ def import_group(
     db.flush()
     process_new(db, user_id, fresh, notify=notify)
     batch.status = "done"
-    # source_account, me and settled: what to suggest next time.
-    batch.stats = {**stats.as_dict(), "source_account": group.key, "me": me, "settled": settled}
+    # source_account and me: what to suggest next time.
+    batch.stats = {**stats.as_dict(), "source_account": group.key, "me": me}
     batch.finished_at = datetime.now(UTC)
     db.flush()
     return batch, stats, plan

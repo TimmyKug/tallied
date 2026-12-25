@@ -1,8 +1,8 @@
 export type Preview = { date: string; amount: string; currency: string; counterparty: string | null; description: string; pending: boolean };
 export type CsvConfig = { delimiter: string; encoding: string; skip_rows: number; decimal: string; date_format: string; columns: Record<string, number>; description_columns: number[]; invert_amount: boolean };
-export type FgAccount = { key: string; name: string; iban_last4: string | null; count: number; first_date: string; last_date: string; account_id: number | null; balance?: string | null; currency?: string; settled?: boolean };
+export type FgAccount = { key: string; name: string; iban_last4: string | null; count: number; first_date: string; last_date: string; account_id: number | null; balance?: string | null; currency?: string };
 export type Detect = {
-  format: "csv" | "camt" | "mt940" | "finanzguru" | "firefly" | "splitwise" | "finanzgurusplit" | "tricount";
+  format: "csv" | "camt" | "mt940" | "finanzguru" | "firefly" | "splitwise" | "tricount";
   /** The app or bank it was recognised as; null means the user has to check the columns. */
   source: string | null;
   accounts?: FgAccount[];
@@ -10,8 +10,6 @@ export type Detect = {
   /** Shared expenses: who is in the group, and which of them the user is (null: ask). */
   people?: string[];
   me?: string | null;
-  /** false: the file lacks what the others added. */
-  complete?: boolean;
   /** Firefly III: own account ID → first day its bank sync covers. */
   synced_from?: Record<string, string>;
   split_bookings?: number;
@@ -68,7 +66,7 @@ export const MAPPABLE: [string, string][] = [
   ["own_iban", "Your account's IBAN"],
 ];
 export const DATE_FORMATS = ["%d.%m.%Y", "%d.%m.%y", "%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y", "%Y-%m-%d %H:%M:%S"];
-export const FORMAT_LABEL = { csv: "CSV", camt: "camt (ISO 20022)", mt940: "MT940", finanzguru: "Finanzguru export", firefly: "Firefly III export", splitwise: "Splitwise export", finanzgurusplit: "Finanzguru Split download", tricount: "Tricount group" } as const;
+export const FORMAT_LABEL = { csv: "CSV", camt: "camt (ISO 20022)", mt940: "MT940", finanzguru: "Finanzguru export", firefly: "Firefly III export", splitwise: "Splitwise export", tricount: "Tricount group" } as const;
 
 export type BatchGroup = { key: number; filename: string; importer: string; started_at: string; ids: number[]; active: number[]; created: number; duplicates: number };
 

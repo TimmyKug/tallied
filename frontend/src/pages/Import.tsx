@@ -7,14 +7,14 @@ import { Badge, Button, Card, CardHeader, ErrorNote, Field, Input, Money, PageHe
 import { api, del, get } from "@/lib/api";
 import { cx, date, isOwn, money, timeAgo } from "@/lib/format";
 import { useAccounts, useLedgerRefresh } from "@/lib/queries";
-import { canSettle, type PlanStep, planText, sortPlan, startsSkipped } from "@/lib/shared";
+import { type PlanStep, planText, sortPlan } from "@/lib/shared";
 import { AccountDialog } from "./Accounts";
 
 type Preview = { date: string; amount: string; currency: string | null; counterparty: string | null; description: string; pending: boolean };
 type CsvConfig = { delimiter: string; encoding: string; skip_rows: number; decimal: string; date_format: string; columns: Record<string, number>; description_columns: number[]; invert_amount: boolean };
-type FgAccount = { key: string; name: string; iban_last4: string | null; count: number; first_date: string; last_date: string; account_id: number | null; balance?: string | null; currency?: string; settled?: boolean };
+type FgAccount = { key: string; name: string; iban_last4: string | null; count: number; first_date: string; last_date: string; account_id: number | null; balance?: string | null; currency?: string };
 type Detect = {
-  format: "csv" | "camt" | "mt940" | "finanzguru" | "firefly" | "splitwise" | "finanzgurusplit" | "tricount";
+  format: "csv" | "camt" | "mt940" | "finanzguru" | "firefly" | "splitwise" | "tricount";
   /** The app or bank it was recognised as; null means the user has to check the columns. */
   source: string | null;
   accounts?: FgAccount[];
@@ -22,8 +22,6 @@ type Detect = {
   /** Shared expenses: who is in the group, and which of them the user is (null: ask). */
   people?: string[];
   me?: string | null;
-  /** false: the file lacks what the others added. */
-  complete?: boolean;
   /** Firefly III: own account ID → first day its bank sync covers. */
   synced_from?: Record<string, string>;
   split_bookings?: number;
@@ -70,7 +68,7 @@ const MAPPABLE: [string, string][] = [
   ["own_iban", "Your account's IBAN"],
 ];
 const PREVIEW_ROWS = 15;
-const FORMAT_LABEL = { csv: "CSV", camt: "camt (ISO 20022)", mt940: "MT940", finanzguru: "Finanzguru export", firefly: "Firefly III export", splitwise: "Splitwise export", finanzgurusplit: "Finanzguru Split download", tricount: "Tricount group" };
+const FORMAT_LABEL = { csv: "CSV", camt: "camt (ISO 20022)", mt940: "MT940", finanzguru: "Finanzguru export", firefly: "Firefly III export", splitwise: "Splitwise export", tricount: "Tricount group" };
 
 export default function Import() {
   const [file, setFile] = useState<File | null>(null);
@@ -80,8 +78,6 @@ export default function Import() {
   const [paidFrom, setPaidFrom] = useState("");
   // Bank payments the user said don't belong to an entry: [entry, transaction].
   const [rejected, setRejected] = useState<[string, number][]>([]);
-  // Groups of an incomplete file where nobody owes anything any more.
-  const [settled, setSettled] = useState<string[]>([]);
   const [detect, setDetect] = useState<Detect | null>(null);
   const [config, setConfig] = useState<CsvConfig | null>(null);
   const [preview, setPreview] = useState<{ count: number; errors: string[]; preview: Preview[] } | null>(null);
@@ -96,7 +92,7 @@ export default function Import() {
   const [drag, setDrag] = useState(false);
   const { data: accounts } = useAccounts();
   const own = (accounts ?? []).filter((a) => isOwn(a.type));
-  const shared = detect?.format === "splitwise" || detect?.format === "finanzgurusplit" || detect?.format === "tricount";
+  const shared = detect?.format === "splitwise" || detect?.format === "tricount";
   const multi = shared || detect?.format === "finanzguru" || detect?.format === "firefly";
   const refresh = useLedgerRefresh();
   const toast = useToast();
@@ -116,8 +112,7 @@ export default function Import() {
       setConfig(d.config ?? null);
       setPreview(null);
       if (d.account_id) setAccountId(String(d.account_id));
-      setFgMap(Object.fromEntries((d.accounts ?? []).map((a) => [a.key, a.account_id ? String(a.account_id) : startsSkipped(d, a) ? "skip" : "new"])));
-      setSettled((d.accounts ?? []).filter((a) => a.settled && canSettle(d, a)).map((a) => a.key));
+      setFgMap(Object.fromEntries((d.accounts ?? []).map((a) => [a.key, a.account_id ? String(a.account_id) : "new"])));
     },
   });
 
@@ -155,7 +150,6 @@ export default function Import() {
         form.append("me", detect!.me ?? "");
         if (paidFrom) form.append("paid_from", paidFrom);
         form.append("rejected", JSON.stringify(rejected));
-        form.append("settled", JSON.stringify(settled));
       }
       if (multi) {
         form.append("accounts", JSON.stringify(fgMap));
@@ -168,7 +162,7 @@ export default function Import() {
   };
   // Shared expenses: the server runs the import without keeping it, and says what it did.
   const plan = useQuery({
-    queryKey: ["import-plan", detect, fgMap, paidFrom, rejected, settled],
+    queryKey: ["import-plan", detect, fgMap, paidFrom, rejected],
     queryFn: () => {
       const form = importForm();
       form.append("dry_run", "true");
@@ -179,11 +173,6 @@ export default function Import() {
     retry: false,
     gcTime: 0,
   });
-
-  const settle = (key: string, on: boolean) => {
-    setSettled(on ? [...settled, key] : settled.filter((k) => k !== key));
-    if (on && fgMap[key] === "skip") setFgMap({ ...fgMap, [key]: "new" });
-  };
 
   const run = useMutation({
     mutationFn: () => api<Result>("POST", "/imports", { form: importForm() }),
@@ -213,7 +202,7 @@ export default function Import() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Import" subtitle="Bring in statements from any bank or app: CSV, Excel, Finanzguru and Firefly III exports, camt.052/053 or MT940, and shared expenses from Splitwise, Finanzguru Split or Tricount. Category columns carry over, and re-importing overlapping files is safe." />
+      <PageHeader title="Import" subtitle="Bring in statements from any bank or app: CSV, Excel, Finanzguru and Firefly III exports, camt.052/053 or MT940, and shared expenses from Splitwise or Tricount. Category columns carry over, and re-importing overlapping files is safe." />
 
       {result ? (
         <Card className="animate-in p-8 text-center">
@@ -313,7 +302,7 @@ export default function Import() {
             drag ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-accent/60",
           )}
         >
-          <input type="file" className="sr-only" accept=".json,.csv,.txt,.xlsx,.xml,.zip,.sta,.mt940,.940" onChange={(e) => pick(e.target.files?.[0])} />
+          <input type="file" className="sr-only" accept=".csv,.txt,.xlsx,.xml,.zip,.sta,.mt940,.940" onChange={(e) => pick(e.target.files?.[0])} />
           {detectM.isPending ? <Spinner className="size-8" /> : <Upload className="size-10 text-accent" />}
           <span className="font-display mt-4 text-3xl">Drop a statement here</span>
           <span className="mt-2 text-sm text-muted">or click to choose a file · up to 25 MB</span>
@@ -484,10 +473,9 @@ export default function Import() {
                   <p className="text-sm text-muted">
                     {shared ? <>Each group gets an account of its own. Its balance is what the others owe you, or what you owe them.</> : <>This file has {detect.accounts!.length} account{detect.accounts!.length === 1 ? "" : "s"}. Choose where each one goes; categories, tags and notes from {detect.source} come along.</>}
                   </p>
-                  {shared && detect.complete === false && <p className="text-sm text-warn">This file only has what you added yourself. Groups that don't end at 0 probably lack what the others paid, so they start on "Don't import". If a group is settled, say so, and the missing part is added.</p>}
                   {detect.accounts!.map((a) => (
-                    <div key={a.key} className="space-y-2">
                     <Field
+                      key={a.key}
                       label={a.name}
                       hint={`${a.count} transactions · ${date(a.first_date)} – ${date(a.last_date)}${a.iban_last4 ? ` · IBAN ending ${a.iban_last4}` : ""}${detect.synced_from?.[fgMap[a.key]] ? ` · Your bank sync covers this account from ${date(detect.synced_from[fgMap[a.key]])}; only older transactions are imported.` : ""}${a.balance ? ` · Balance in ${detect.source}: ${money(a.balance, a.currency)}` : ""}`}
                     >
@@ -497,13 +485,6 @@ export default function Import() {
                         <option value="skip">Don't import</option>
                       </Select>
                     </Field>
-                    {canSettle(detect, a) && (
-                      <label className="flex items-start gap-2 text-sm">
-                        <input type="checkbox" className="mt-1 accent-[var(--accent)]" checked={settled.includes(a.key)} onChange={(e) => settle(a.key, e.target.checked)} />
-                        <span>This group is settled. Count the missing {money(a.balance!, a.currency)} as my spending.</span>
-                      </label>
-                    )}
-                    </div>
                   ))}
                   {detect.split_bookings ? (
                     <p className="text-xs text-faint">{detect.split_bookings} split in {detect.source}: imported as one transaction with the same parts.</p>
