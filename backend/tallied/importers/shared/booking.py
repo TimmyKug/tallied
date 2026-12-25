@@ -230,11 +230,14 @@ def import_group(
     filename: str | None,
     paid_from: Account | None = None,
     rejected: Collection[tuple[str, int]] = (),
+    settled: bool = False,
     notify: bool = True,
 ) -> tuple[ImportBatch, SharedStats, list[dict[str, Any]]]:
     """Import a group's entries. Also returns the plan: what was done with each new entry, for
     the preview, which runs this and rolls it back. `rejected`: the plan's entry IDs with the
-    ID of a bank booking that isn't theirs."""
+    ID of a bank booking that isn't theirs. `settled`: see SharedGroup.settle."""
+    if settled:
+        group.settle(me)
     mine = [e for e in group.entries if e.net.get(me)]
     stats = SharedStats(total=len(mine))
     seen: dict[str, int] = {}
@@ -419,8 +422,8 @@ def import_group(
     db.flush()
     process_new(db, user_id, fresh, notify=notify)
     batch.status = "done"
-    # source_account and me: what to suggest next time.
-    batch.stats = {**stats.as_dict(), "source_account": group.key, "me": me}
+    # source_account, me and settled: what to suggest next time.
+    batch.stats = {**stats.as_dict(), "source_account": group.key, "me": me, "settled": settled}
     batch.finished_at = datetime.now(UTC)
     db.flush()
     return batch, stats, plan

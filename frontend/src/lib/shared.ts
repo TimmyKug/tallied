@@ -43,3 +43,8 @@ export function sortPlan(plan: PlanStep[]): PlanStep[] {
 export function startsSkipped(d: { complete?: boolean }, a: { balance?: string | null; account_id: number | null }): boolean {
   return d.complete === false && !a.account_id && Number(a.balance ?? 0) !== 0;
 }
+
+/** Whether the user may say the group is settled: only then does the leftover mean something is missing. */
+export function canSettle(d: { complete?: boolean }, a: { balance?: string | null }): boolean {
+  return d.complete === false && Number(a.balance ?? 0) > 0;
+}

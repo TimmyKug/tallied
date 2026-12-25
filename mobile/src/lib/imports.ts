@@ -1,6 +1,6 @@
 export type Preview = { date: string; amount: string; currency: string; counterparty: string | null; description: string; pending: boolean };
 export type CsvConfig = { delimiter: string; encoding: string; skip_rows: number; decimal: string; date_format: string; columns: Record<string, number>; description_columns: number[]; invert_amount: boolean };
-export type FgAccount = { key: string; name: string; iban_last4: string | null; count: number; first_date: string; last_date: string; account_id: number | null; balance?: string | null; currency?: string };
+export type FgAccount = { key: string; name: string; iban_last4: string | null; count: number; first_date: string; last_date: string; account_id: number | null; balance?: string | null; currency?: string; settled?: boolean };
 export type Detect = {
   format: "csv" | "camt" | "mt940" | "finanzguru" | "firefly" | "splitwise" | "finanzgurusplit" | "tricount";
   /** The app or bank it was recognised as; null means the user has to check the columns. */

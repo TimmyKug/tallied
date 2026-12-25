@@ -56,6 +56,17 @@ class SharedGroup:
     def balance(self, me: str) -> Decimal:
         return sum((e.net.get(me, Decimal(0)) for e in self.entries), Decimal(0))
 
+    def settle(self, me: str) -> None:
+        """The user says nobody owes anything any more, but the file lacks what the others
+        entered. What the group still seems to owe is then the user's share of that; one entry
+        stands for it. When a later file differs, so does the entry, and the old one goes."""
+        if (left := self.balance(me)) > 0:
+            day = max(e.day for e in self.entries if e.net.get(me))
+            title = f"{self.name}: your share of what others paid"
+            self.entries.append(
+                SharedEntry(f"settled:{day}", day, title, self.currency, left, {me: -left}, None)
+            )
+
 
 @dataclass
 class SharedFile:

@@ -99,7 +99,9 @@ UI that is pleasant to use. Records *and* budgeting.
   so `_APP` in `tricount.py` needs a newer version and build number when it says to update. Finanzguru Split has no export but its personal data download
   (JSON) has the entries added from the user's own devices, without the other members' names.
   Groups that don't end at zero are therefore probably incomplete and start on "Don't import"
-  (2026-12-25, Timmy's idea). The preview is the real import, rolled back. Its
+  (2026-12-25, Timmy's idea). If the user says such a group is settled, what it
+  still seems to be owed is their share of what others entered, booked as one expense. The preview
+  is the real import, rolled back. Its
   shares are rounded one by one: the others owe what the file says, the payer bears the cents.
 - **Assistant API**: an AI assistant may read everything and write categories, tags,
   notes, payee names, rules and contracts. It may not delete transactions or change

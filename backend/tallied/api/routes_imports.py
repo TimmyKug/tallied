@@ -301,9 +301,11 @@ def _parse_shared(data: bytes | None, filename: str | None, link: str | None) ->
         raise HTTPException(422, str(e)) from e
 
 
-def _shared_before(db: Session, user_id: int, source: str) -> dict[str, tuple[Account, str]]:
-    """Per group: the account it went into last time, and who the user is in it."""
-    out: dict[str, tuple[Account, str]] = {}
+def _shared_before(
+    db: Session, user_id: int, source: str
+) -> dict[str, tuple[Account, dict[str, Any]]]:
+    """Per group: the account it went into last time, and that import's stats."""
+    out: dict[str, tuple[Account, dict[str, Any]]] = {}
     for b in db.scalars(
         select(ImportBatch)
         .where(ImportBatch.user_id == user_id, ImportBatch.importer == source)
@@ -312,14 +314,14 @@ def _shared_before(db: Session, user_id: int, source: str) -> dict[str, tuple[Ac
         acct = db.get(Account, b.account_id) if b.account_id else None
         stats = b.stats or {}
         if acct is not None and stats.get("source_account"):
-            out[stats["source_account"]] = (acct, stats.get("me", ""))
+            out[stats["source_account"]] = (acct, stats)
     return out
 
 
 def _detect_shared(db: Session, caller: Caller, sf: SharedFile, me: str | None) -> dict[str, Any]:
     before = _shared_before(db, caller.user.id, sf.source)
     if me not in sf.people:
-        last = {before[g.key][1] for g in sf.groups if g.key in before}
+        last = {before[g.key][1].get("me") for g in sf.groups if g.key in before}
         name = (caller.user.name or "").casefold()
         named = [
             p
@@ -353,6 +355,7 @@ def _detect_shared(db: Session, caller: Caller, sf: SharedFile, me: str | None) 
                 "account_id": before[g.key][0].id if g.key in before else None,
                 "balance": str(g.balance(me)) if me else None,
                 "currency": g.currency,
+                "settled": g.key in before and bool(before[g.key][1].get("settled")),
             }
         )
     return {
@@ -408,6 +411,7 @@ def _import_shared(
     me: str | None,
     paid_from: int | None,
     rejected: list[tuple[str, int]],
+    settled: list[str],
     dry_run: bool,
 ) -> dict[str, Any]:
     """Import groups of shared expenses, one account per currency. With dry_run nothing is
@@ -415,6 +419,8 @@ def _import_shared(
 
     mapping: group key → Tallied account ID, "new" (create one) or "skip"."""
     uid = caller.user.id
+    if settled and sf.complete:
+        raise HTTPException(422, "this file has everyone's entries; nothing is missing to settle")
     if me not in sf.people:
         raise HTTPException(422, "choose who you are in this group")
     chosen = [(g, mapping[g.key]) for g in sf.groups if mapping.get(g.key, "skip") != "skip"]
@@ -463,6 +469,7 @@ def _import_shared(
                 filename=sf.title,
                 paid_from=cash,
                 rejected=rejected,
+                settled=g.key in settled,
                 notify=not dry_run,
             )
             plan += steps
@@ -610,15 +617,17 @@ async def run_import(
     me: str | None = Form(None),
     paid_from: int | None = Form(None),
     rejected: str = Form("[]"),
+    settled: str = Form("[]"),
     dry_run: bool = Form(False),
     caller: Caller = Depends(require("write:transactions")),
     db: Session = Depends(get_db),
 ):
-    if file is None and not link:
-        raise HTTPException(422, "a file or a link is required")
     """Import a file. For shared expenses (Splitwise, Finanzguru Split, a Tricount `link`),
     dry_run answers with the plan and changes nothing, and `rejected` lists pairs of the plan's
-    entry ID and the ID of a bank booking that doesn't belong to it."""
+    entry ID and the ID of a bank booking that doesn't belong to it. `settled` lists the keys of
+    groups where nobody owes anything any more: what the file lacks is booked as one entry."""
+    if file is None and not link:
+        raise HTTPException(422, "a file or a link is required")
     data = await _read(file) if file is not None and not link else b""
     filename = file.filename if file is not None else None
     if link or format in ("finanzguru", "firefly", *SOURCES):
@@ -633,8 +642,14 @@ async def run_import(
                 pairs = [(str(entry), int(tx)) for entry, tx in json.loads(rejected)]
             except (TypeError, ValueError) as e:
                 raise HTTPException(422, "rejected must be a list of pairs") from e
+            try:
+                done = json.loads(settled)
+            except ValueError:
+                done = None
+            if not isinstance(done, list):
+                raise HTTPException(422, "settled must be a list of group keys")
             sf = await run_in_threadpool(_parse_shared, data, filename, link)
-            return _import_shared(db, caller, sf, mapping, me, paid_from, pairs, dry_run)
+            return _import_shared(db, caller, sf, mapping, me, paid_from, pairs, done, dry_run)
         if dry_run:
             raise HTTPException(422, "only shared expenses can be tried out")
         run = _import_finanzguru if format == "finanzguru" else _import_firefly

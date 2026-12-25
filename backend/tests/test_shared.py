@@ -320,6 +320,14 @@ def test_tricount_import(client, db, checking, monkeypatch):
     assert spending(db) == (42.0, 45.0)
 
 
+def test_settling_needs_an_incomplete_file(client, monkeypatch):
+    from tallied.api import routes_imports
+
+    monkeypatch.setattr(routes_imports, "fetch_registry", lambda link: REGISTRY)
+    data = {"link": "tricount.com/tAbCdEf123", "me": "Alex", "settled": '["x"]'}
+    assert client.post("/api/imports", data=data).status_code == 422
+
+
 def test_tricount_links_and_answers():
     assert link_key("tAbCdEf123") == link_key("https://tricount.com/en/tAbCdEf123/")
     for bad in ("https://example.org/tAbCdEf123", "https://tricount.com/", "a b"):
@@ -395,3 +403,17 @@ def test_finanzguru_split(client, db, checking):
     assert spending(db) == (40.21, 0.0)  # 30.01 of the meal, 6 passed on, 4.20 for milk
     again = client.post("/api/imports", files=file, data=data).json()
     assert (again["created"], again["duplicates"], again["removed"]) == (0, 4, 0)
+
+    # Nobody owes anything in Rome any more: the rest is the share of what others entered.
+    rome = next(a["key"] for a in d["accounts"] if a["name"] == "Rome")
+    both = {**data, "settled": json.dumps([a["key"] for a in d["accounts"]])}
+    r = client.post("/api/imports", files=file, data=both).json()
+    assert (r["created"], r["removed"]) == (1, 0)
+    assert accounts(client) == {"Checking": 934.99, "Rome": 0.0, "Flat": -4.2}
+    assert spending(db) == (69.21, 0.0)
+    d = client.post("/api/imports/detect", files=file).json()
+    assert next(a for a in d["accounts"] if a["key"] == rome)["settled"] is True
+    # Taken back by importing without it.
+    r = client.post("/api/imports", files=file, data=data).json()
+    assert (r["created"], r["removed"]) == (0, 1)
+    assert accounts(client)["Rome"] == 29.0 and spending(db) == (40.21, 0.0)
