@@ -67,7 +67,9 @@ def _request(client: httpx.Client, method: str, path: str, **kw: Any) -> list[di
     if r.status_code in (403, 404):
         raise ImportErrorMessage("Tricount doesn't know this link, or it isn't shared any more")
     if r.status_code == 422 and "update your app" in r.text.lower():
-        raise ImportErrorMessage("Tricount wants a newer version of its app; Tallied needs an update")
+        raise ImportErrorMessage(
+            "Tricount wants a newer version of its app; Tallied needs an update"
+        )
     if r.status_code != 200:
         raise ImportErrorMessage(f"Tricount refused the request (status {r.status_code})")
     try:
