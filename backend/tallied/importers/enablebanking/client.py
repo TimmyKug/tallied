@@ -94,6 +94,7 @@ class Client:
     ):
         self.app_id = app_id
         self.private_key = private_key
+        self.complete = False  # whether the last `transactions` reached the last page
         self.http = httpx.Client(
             base_url=BASE_URL,
             timeout=TIMEOUT,
@@ -191,18 +192,23 @@ class Client:
         strategy: str | None = None,
         psu: dict[str, str] | None = None,
     ) -> Iterator[dict[str, Any]]:
-        """All transactions since ``date_from``, following continuation keys."""
+        """All transactions since ``date_from``, following continuation keys. ``complete`` then
+        tells whether that reached the last page."""
         params: dict[str, Any] = {
             "date_from": date_from.isoformat() if date_from else None,
             "strategy": strategy,
         }
         seen: set[str] = set()
+        self.complete = False
         for _ in range(MAX_PAGES):
             page = self._request("GET", f"/accounts/{uid}/transactions", params=params, psu=psu)
             yield from page.get("transactions") or []
             key = page.get("continuation_key")
-            if not key or key in seen:
+            if not key:
+                self.complete = True
                 return
+            if key in seen:
+                break
             seen.add(key)
             params = {**params, "continuation_key": key}
-        log.warning("stopped after %s pages of transactions", MAX_PAGES)
+        log.warning("stopped after %s pages of transactions", len(seen))

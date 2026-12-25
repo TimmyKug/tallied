@@ -147,8 +147,9 @@ or statement never creates duplicates.
 asset accounts) and kept as two linked `transfer` bookings, one per account, instead of two
 unrelated transactions.
 
-**Pending entries**: FinTS can return pre-bookings (camt.052); they show as pending and
-are replaced by the booked entry.
+**Pending entries**: FinTS can return pre-bookings (camt.052, MT942); they show as pending and
+are replaced by the booked entry, or removed once the bank has stopped listing them for three
+days.
 
 ## 6. FinTS integration
 
