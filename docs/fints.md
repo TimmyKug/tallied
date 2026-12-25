@@ -103,6 +103,7 @@ bookings and merged; unsure cases are listed under **Duplicates**.
 | PIN errors (9910, 9931) | wrong PIN or login name. Stop after two attempts: three wrong PINs usually lock online banking |
 | TAN method list is empty | wrong login name or server URL |
 | "Bank does not support this" | the bank lacks the segment (e.g. camt statements); Tallied falls back to MT940 automatically |
+| No pending payments | not every bank sends them over FinTS. The worker log says how many each sync got ("fints-camt: 12 booked, 0 pending") |
 | No new transactions, no error | the connection waits for a TAN: look for "approval needed" in Settings → Banks |
 
 The job list (`GET /api/jobs` with an admin token) and the worker log show what

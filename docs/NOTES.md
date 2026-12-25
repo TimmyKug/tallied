@@ -288,4 +288,15 @@ UI that is pleasant to use. Records *and* budgeting.
   booking counting for both accounts; deleting one, or resetting an account, leaves it
   counting for its own only. Firefly's transfers stay one entry, as Firefly has them.
   App 0.2.13.
+- 2026-12-25: pending bookings a connection stops listing are removed (`importers/unlisted.py`).
+  Only a complete fetch that covers the booking's day counts, and only after three days,
+  because banks drop a pending booking over a weekend before they list the booked one. Syncs
+  reach back to the oldest pending booking (at most 80 days) for this; bookings the user
+  deleted in that stretch stay deleted. Kept: ones entered by hand or from a file, and ones
+  with the user's notes, a refund or a transfer link made by hand. A category or tags don't
+  keep one. Removals are in the audit log, and a booking the bank lists again comes back.
+- 2026-12-25: FinTS fetches have no end date any more: banks date weekend card payments on the
+  next banking day, so "until today" hid them. The MT940 fallback now reads the pending part
+  (MT942) too, through our own `fints/client.py`, since python-fints leaves it out or mixes it
+  with the booked ones.
 - Next: YNAB import, OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

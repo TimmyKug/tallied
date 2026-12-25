@@ -441,6 +441,40 @@ def test_connect_and_sync(client, fake, db):
     assert db.scalar(select(Transaction).where(Transaction.pending.is_(True))) is None
 
 
+def test_a_pending_payment_the_bank_dropped_is_cleared(client, fake, db, monkeypatch):
+    monkeypatch.setattr(ebsync.unlisted, "GRACE", timedelta(0))
+    monkeypatch.setattr(ebsync.unlisted, "LOOKBACK", timedelta(days=36500))
+    _set_app(client)
+    cid = _connect(client, fake)
+
+    def sync():
+        r = client.post(f"/api/open-banking/connections/{cid}/sync")
+        db.expire_all()
+        return r.json()["stats"]["pending_removed"] if r.status_code == 200 else None
+
+    assert sync() == 0
+    dropped = fake.eur.pop()
+    # A sync that fails, or that couldn't read every page, says nothing.
+    fake.fail["/accounts/"] = (500, "ERROR")
+    assert sync() is None
+    fake.fail.clear()
+    original = ebclient.Client.transactions
+
+    def cut_short(self, *args, **kwargs):
+        yield from original(self, *args, **kwargs)
+        self.complete = False
+
+    with monkeypatch.context() as m:
+        m.setattr(ebclient.Client, "transactions", cut_short)
+        assert [sync(), sync()] == [0, 0]
+    assert db.scalar(select(Transaction).where(Transaction.pending.is_(True))) is not None
+    assert [sync(), sync()] == [0, 1]
+    assert db.scalar(select(Transaction).where(Transaction.pending.is_(True))) is None
+    fake.eur.append(dropped)
+    sync()
+    assert db.scalar(select(Transaction).where(Transaction.pending.is_(True))) is not None
+
+
 def test_background_sync_rate_limit_and_expiry(client, fake, db):
     _set_app(client)
     cid = _connect(client, fake)

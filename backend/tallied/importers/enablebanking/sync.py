@@ -47,6 +47,7 @@ from tallied.db.models import (
     Transaction,
 )
 from tallied.domain import ledger
+from tallied.importers import unlisted
 from tallied.importers.base import Entry
 from tallied.importers.enablebanking.client import ApiError, Client, check_private_key
 from tallied.importers.pipeline import ImportStats, import_entries
@@ -851,10 +852,12 @@ def _sync(
                 ledger.touching(acct.id),
             )
         )
+        usual: date | None = None
         if history_days:
             start: date | None = today - timedelta(days=history_days)
         elif conn.last_success_at and had_history:
-            start = conn.last_success_at.date() - timedelta(days=OVERLAP_DAYS)
+            usual = conn.last_success_at.date() - timedelta(days=OVERLAP_DAYS)
+            start = unlisted.fetch_start(db, acct, "enablebanking", usual)
         else:
             start = None  # as far back as the bank goes
         raw = list(
@@ -872,6 +875,8 @@ def _sync(
             source="enablebanking",
             filename=f"{conn.name} {first}–{today}",
             absorb=True,
+            complete_since=(start or first) if client.complete else None,
+            settled_before=usual,
         )
         acct = ledger.get_account(db, conn.user_id, stats.account_id or acct.id)
         for k in (
@@ -880,6 +885,7 @@ def _sync(
             "duplicates",
             "transfers_matched",
             "pending_replaced",
+            "pending_removed",
             "merged",
         ):
             setattr(totals, k, getattr(totals, k) + getattr(stats, k))
