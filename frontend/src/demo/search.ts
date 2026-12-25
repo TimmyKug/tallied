@@ -9,7 +9,7 @@ type Lookup = { categories: Category[]; subscriptions: Subscription[]; budgets: 
 type Test = (s: Split) => boolean;
 
 const OWN = ["asset", "liability", "cash"];
-const KEYS = ["amount", "date", "after", "before", "category", "tag", "payee", "account", "type", "is", "has", "subscription", "budget", "id"];
+const KEYS = ["amount", "date", "after", "before", "category", "tag", "payee", "account", "type", "is", "has", "origin", "subscription", "budget", "id"];
 const TYPES = ["withdrawal", "deposit", "transfer", "opening", "reconciliation"];
 
 /** Whole numbers of 1/10000, so sums stay exact. */
@@ -120,6 +120,11 @@ function condition(key: string | null, op: string, v: string, { categories, subs
       if (v === "category") return (s) => s.category_id !== null;
       if (v === "attachment") return () => false;
       throw new SearchError(`unknown has:${v}`);
+    case "origin":
+      if (!low) throw new SearchError("origin: needs connection, file, manual or a name");
+      if (low === "manual") return (s) => !s.origins.length;
+      if (low === "connection" || low === "file") return (s) => s.origins.some((o) => o.kind === low);
+      return (s) => s.origins.some((o) => o.source === low || has(o.name));
     case "subscription":
     case "budget": {
       if (key === "subscription" && /^\d+$/.test(v)) return (s) => s.subscription_id === Number(v);

@@ -5,6 +5,7 @@ import { useNavigate } from "react-router";
 import { get, post } from "@/lib/api";
 import { counterparty, cx, date, money, signedAmount, toNum, transferSide } from "@/lib/format";
 import { categoryIndex, useCategories, useDeleteSplit, useLedgerRefresh, useMeta, useUpdateSplit } from "@/lib/queries";
+import { importedBy, originLabel } from "@/lib/origins";
 import { partText } from "@/lib/splits";
 import type { Group } from "@/lib/types";
 import { Documents } from "./Documents";
@@ -30,7 +31,7 @@ function by(source: string | undefined) {
   if (source === "ml") return "auto-categorisation";
   if (source === "known") return "known merchant";
   if (source.startsWith("token:")) return source.slice(6);
-  if (source.startsWith("import:")) return "the bank";
+  if (source.startsWith("import:")) return importedBy(source);
   return source;
 }
 
@@ -253,7 +254,16 @@ export function TxSheet({ id: opened, onClose, account }: { id: number | null; o
             {s.creditor_id && <Row label="Creditor ID"><span className="font-mono text-xs">{s.creditor_id}</span></Row>}
             {s.end_to_end_id && <Row label="Reference"><span className="font-mono text-xs">{s.end_to_end_id}</span></Row>}
             {typeof s.extra?.booking_text === "string" && <Row label="Bank text">{s.extra.booking_text}</Row>}
-            <Row label="Added by">{by(group.created_by) ?? group.created_by}</Row>
+            {s.origins.map((o, i) => {
+              const { title, detail } = originLabel(o);
+              return (
+                <Row key={i} label={o.kind === "file" ? "Imported from" : "Synced from"}>
+                  {title}
+                  <span className="block text-xs text-muted">{[detail, o.at && date(o.at)].filter(Boolean).join(" · ")}</span>
+                </Row>
+              );
+            })}
+            {!s.origins.length && <Row label="Added by">{by(group.created_by) ?? group.created_by}</Row>}
           </div>
 
           {meta?.paperless_enabled && <Documents txId={s.id} />}

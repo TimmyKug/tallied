@@ -271,4 +271,8 @@ UI that is pleasant to use. Records *and* budgeting.
   page, the search `account:<id>`, and the details opened from there); across accounts they
   stay neutral, "from → to", since nothing was gained or lost. Spending is full red (it was plain
   text), or a transfer out would stand out more than an expense. App 0.2.11.
+- 2026-12-25: `origins` on transactions (`domain/origins.py`) come from the raw records, not from
+  `created_by`, which only knows who brought a booking first. A new connector must be added to
+  `CONNECTIONS` there and in both `lib/origins.ts`; any other import source counts as a file.
+  The files' own category is "set by the imported file", no longer "by the bank". App 0.2.12.
 - Next: YNAB import, OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

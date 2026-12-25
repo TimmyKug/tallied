@@ -31,6 +31,7 @@ import { get, post } from "@/lib/api";
 import { confirm } from "@/lib/confirm";
 import { amountInput, counterparty, date, isOwn, money, parseAmount, signedAmount, toNum, transferSide } from "@/lib/format";
 import { categoryIndex, useCategories, useDeleteSplit, useLedgerRefresh, useMeta, useUpdateSplit } from "@/lib/queries";
+import { importedBy, originLabel } from "@/lib/origins";
 import { partText } from "@/lib/splits";
 import { useTheme } from "@/lib/theme";
 import type { Group, Split } from "@/lib/types";
@@ -43,11 +44,11 @@ function by(source: string | undefined) {
   if (source === "ml") return "auto-categorisation";
   if (source === "known") return "known merchant";
   if (source.startsWith("token:")) return source.slice(6);
-  if (source.startsWith("import:")) return "the bank";
+  if (source.startsWith("import:")) return importedBy(source);
   return source;
 }
 
-function Detail({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function Detail({ label, value, mono, note }: { label: string; value: string; mono?: boolean; note?: string }) {
   const toast = useToast();
   return (
     <Pressable
@@ -61,6 +62,11 @@ function Detail({ label, value, mono }: { label: string; value: string; mono?: b
       </T>
       <T v="small" selectable style={[{ flex: 1, textAlign: "right" }, mono && { fontFamily: "monospace", fontSize: 12 }]}>
         {value}
+        {note ? (
+          <T v="caption" tone="muted">
+            {`\n${note}`}
+          </T>
+        ) : null}
       </T>
     </Pressable>
   );
@@ -305,8 +311,21 @@ export default function TransactionScreen() {
               <Detail label="Bank text" value={s.extra.booking_text} />
             </>
           )}
-          <Divider inset={16} />
-          <Detail label="Added by" value={by(group.created_by) ?? group.created_by} />
+          {s.origins?.map((o, i) => {
+            const { title, detail } = originLabel(o);
+            return (
+              <View key={i}>
+                <Divider inset={16} />
+                <Detail label={o.kind === "file" ? "Imported from" : "Synced from"} value={title} note={[detail, o.at && date(o.at)].filter(Boolean).join(" · ")} />
+              </View>
+            );
+          })}
+          {!s.origins?.length && (
+            <>
+              <Divider inset={16} />
+              <Detail label="Added by" value={by(group.created_by) ?? group.created_by} />
+            </>
+          )}
         </Card>
 
         {meta?.paperless_enabled && <Documents txId={s.id} />}

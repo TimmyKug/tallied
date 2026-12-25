@@ -23,7 +23,9 @@ from tallied.db.models import (
     AccountType,
     Budget,
     Category,
+    ImportBatch,
     PiggyBank,
+    RawRecord,
     Rule,
     SubscriptionStatus,
     User,
@@ -359,9 +361,41 @@ def create_demo(db: Session, months: int = 14, seed: int = 7) -> User:
     )
 
     txs = []
+    # The bank account is synced, the card comes from a file, and cash is entered by hand.
+    feeds = {
+        a.id: ImportBatch(
+            user_id=uid, importer=source, account_id=a.id, filename=name, status="done"
+        )
+        for a, source, name in (
+            (checking, "enablebanking", f"Example Bank {start}–{today}"),
+            (card, "csv", "travel-card.csv"),
+        )
+    }
+    db.add_all(feeds.values())
+    db.flush()
     for spec in sorted(specs, key=lambda s: s.date):
-        g = ledger.create_group(db, uid, [spec], created_by="demo")
+        sides = (spec.source_id, spec.destination_id)
+        batches = [b for account_id, b in feeds.items() if account_id in sides]
+        g = ledger.create_group(
+            db,
+            uid,
+            [spec],
+            created_by=f"import:{batches[0].importer}" if batches else "user",
+            import_batch_id=batches[0].id if batches else None,
+        )
         txs.extend(g.splits)
+        for b in batches:
+            db.add(
+                RawRecord(
+                    user_id=uid,
+                    batch_id=b.id,
+                    account_id=b.account_id,
+                    source=b.importer,
+                    content_hash=f"demo-{b.id}-{g.id}",
+                    payload={"booking_date": spec.date.isoformat()},
+                    transaction_id=g.splits[0].id,
+                )
+            )
     # Leave the newest few uncategorised so the inbox has something in it.
     for tx in txs[-4:]:
         if tx.type.value == "withdrawal" and "Groceries" not in (tx.description or ""):

@@ -24,6 +24,10 @@ First version.
   green with a plus or red with a minus, counted in the day's total there; in lists of all
   accounts they stay neutral, with "from → to".
 - Spending is red, as income is green: in lists, transaction details and import previews.
+- See where a transaction came from: lists mark the ones from a connection and the ones
+  imported from a file, the details name the connection or file, and "From a file" and "From a
+  connection" (`origin:file`, `origin:connection`, `origin:manual`) show only those. A booking
+  known from both has both marks. New in the API: `origins` on transactions.
 - Refunds: link money that came back (a friend paying their share, a returned order) to the
   expense, or the part of one, it was for. Reports and budgets then count only what was left
   to pay, in the month of the expense, and the refund isn't income; account balances don't
@@ -187,6 +191,7 @@ First version.
   and the overview and the rules screen offer that rule when Tallied notices such payments.
 - App 0.2.11: transfers show their direction inside an account, and spending is
   red, as on the web.
+- App 0.2.12: marks, details and filters for where a transaction came from, as on the web.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it

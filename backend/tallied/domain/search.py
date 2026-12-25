@@ -13,6 +13,9 @@ Examples::
     type:withdrawal|deposit|transfer
     is:pending is:reviewed is:uncategorized is:split is:refund is:refunded
     has:notes has:tags has:attachment
+    origin:connection origin:file origin:manual
+                                 synced, imported from a file, or neither; also a kind of
+                                 source (origin:finanzguru) or a file's or connection's name
     subscription:netflix  budget:food
 """
 
@@ -33,12 +36,16 @@ from tallied.db.models import (
     Account,
     Budget,
     Category,
+    ImportBatch,
+    RawRecord,
     Subscription,
     Tag,
     Transaction,
+    TransactionGroup,
     TransactionType,
     transaction_tags,
 )
+from tallied.domain.origins import CONNECTIONS
 
 
 class SearchError(ValueError):
@@ -101,6 +108,47 @@ def _decimal(v: str) -> Decimal:
 
 def _like(v: str) -> str:
     return "%" + v.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _origin(v: str, user_id: int) -> ColumnElement[bool]:
+    """Transactions by where they came from, as `TransactionGroup.origins` tells it."""
+
+    def family(col: Any, *names: str) -> ColumnElement[bool]:
+        return or_(*(or_(col == n, col.like(_like(n)[1:-1] + "-%")) for n in names))
+
+    def listed(match: ColumnElement[bool] | None, created: ColumnElement[bool]) -> Any:
+        part = aliased(Transaction)
+        by_record = (
+            select(part.group_id)
+            .join(RawRecord, RawRecord.transaction_id == part.id)
+            .outerjoin(ImportBatch, ImportBatch.id == RawRecord.batch_id)
+            .where(part.user_id == user_id)
+        )
+        # Without records, what the transaction says of itself.
+        by_itself = select(TransactionGroup.id).where(
+            TransactionGroup.user_id == user_id,
+            TransactionGroup.created_by.like("import:%"),
+            created,
+            TransactionGroup.id.not_in(by_record),
+        )
+        found = by_record if match is None else by_record.where(match)
+        return or_(Transaction.group_id.in_(found), Transaction.group_id.in_(by_itself))
+
+    source = func.substr(TransactionGroup.created_by, len("import:") + 1)
+    v = v.lower()
+    if v == "manual":
+        return not_(listed(None, true()))
+    if v == "connection":
+        return listed(family(RawRecord.source, *CONNECTIONS), family(source, *CONNECTIONS))
+    if v == "file":
+        return listed(
+            not_(family(RawRecord.source, *CONNECTIONS)), not_(family(source, *CONNECTIONS))
+        )
+    if not v:
+        raise SearchError("origin: needs connection, file, manual or a name")
+    return listed(
+        or_(family(RawRecord.source, v), ImportBatch.filename.ilike(_like(v))), family(source, v)
+    )
 
 
 def _condition(term: Term, user_id: int) -> ColumnElement[bool]:
@@ -223,6 +271,8 @@ def _condition(term: Term, user_id: int) -> ColumnElement[bool]:
         if v == "attachment":
             return false()  # attachments arrive in a later milestone
         raise SearchError(f"unknown has:{v}")
+    if key == "origin":
+        return _origin(v, user_id)
     if key == "subscription":
         if v.isdigit():
             return Transaction.subscription_id == int(v)
@@ -250,6 +300,7 @@ KEYS = {
     "type",
     "is",
     "has",
+    "origin",
     "subscription",
     "budget",
     "id",

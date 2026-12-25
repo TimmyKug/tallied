@@ -6,6 +6,7 @@ import { categoryIndex, useCategories } from "@/lib/queries";
 import { partText, startsGroup } from "@/lib/splits";
 import { useTheme } from "@/lib/theme";
 import type { Split } from "@/lib/types";
+import { OriginMarks } from "./Origins";
 import { CategoryDot, Initials, Money, T } from "./ui";
 
 /** One transaction in a list, or one part of a split below the transaction it belongs to
@@ -74,6 +75,7 @@ export const TxRow = memo(function TxRow({
           </T>
           {s.pending && <Clock size={13} color={c.warn} accessibilityLabel="Pending" />}
           {s.provenance?.category_id?.locked && <Lock size={11} color={c.faint} accessibilityLabel="Edited by you" />}
+          {!isPart && <OriginMarks origins={s.origins} />}
         </View>
         <T v="small" tone="muted" numberOfLines={1}>
           {s.refund_of ? (
@@ -125,9 +127,12 @@ export const TxRow = memo(function TxRow({
       >
         <Initials name={counterparty(s)} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T weight="medium" numberOfLines={1}>
-            {counterparty(s)}
-          </T>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <T weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>
+              {counterparty(s)}
+            </T>
+            <OriginMarks origins={s.origins} />
+          </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
             <SplitIcon size={12} color={c.muted} />
             <T v="small" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>

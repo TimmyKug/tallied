@@ -36,6 +36,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tallied.db import Base
+from tallied.domain.origins import Origin, origin
 
 MONEY = Numeric(20, 4)
 JSONType = JSON().with_variant(JSONB(), "postgresql")
@@ -277,6 +278,17 @@ class TransactionGroup(Timestamped, Base):
         back_populates="group", cascade="all, delete-orphan", order_by="Transaction.order"
     )
 
+    @property
+    def origins(self) -> list[Origin]:
+        raws = sorted((r for s in self.splits for r in s.raw_records), key=lambda r: r.id)
+        found: dict[tuple[str, str | None], Origin] = {}
+        for r in raws:
+            o = origin(r.source, r.batch.filename if r.batch else None, r.received_at)
+            found.setdefault((o.source, o.name), o)
+        if not found and self.created_by.startswith("import:"):  # its records are gone
+            return [origin(self.created_by.removeprefix("import:"), None, self.created_at)]
+        return list(found.values())
+
 
 class Transaction(Timestamped, Base):
     """One split: `amount` moves from `source` to `destination` on `date`."""
@@ -347,6 +359,12 @@ class Transaction(Timestamped, Base):
         passive_deletes=True,
         order_by="Transaction.date",
     )
+    raw_records: Mapped[list[RawRecord]] = relationship(viewonly=True, order_by="RawRecord.id")
+
+    @property
+    def origins(self) -> list[Origin]:
+        """The connections and files that list the whole transaction, oldest first."""
+        return self.group.origins
 
     @property
     def group_total(self) -> Decimal:
@@ -531,8 +549,10 @@ class RawRecord(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     transaction_id: Mapped[int | None] = mapped_column(
-        ForeignKey("transactions.id", ondelete="SET NULL")
+        ForeignKey("transactions.id", ondelete="SET NULL"), index=True
     )
+
+    batch: Mapped[ImportBatch | None] = relationship(viewonly=True)
 
 
 class ImportProfile(Timestamped, Base):
