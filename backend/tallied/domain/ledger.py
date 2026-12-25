@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import ColumnElement, case, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, case, func, or_, select, update
 from sqlalchemy.orm import Session, aliased, joinedload, load_only, selectinload
 
 from tallied.db.models import (
@@ -554,6 +554,7 @@ def split_load() -> tuple[Any, ...]:
         ),
         selectinload(Transaction.refund_of).options(*both),
         selectinload(Transaction.refunds).options(*both),
+        selectinload(Transaction.linked).options(*both),
     )
 
 
@@ -599,12 +600,12 @@ def balances(
         conds.append(Transaction.pending.is_(False))
     incoming = db.execute(
         select(Transaction.destination_id, func.sum(Transaction.amount))
-        .where(*conds, Transaction.destination_id.in_(ids))
+        .where(*conds, enters(ids))
         .group_by(Transaction.destination_id)
     ).all()
     outgoing = db.execute(
         select(Transaction.source_id, func.sum(Transaction.amount))
-        .where(*conds, Transaction.source_id.in_(ids))
+        .where(*conds, leaves(ids))
         .group_by(Transaction.source_id)
     ).all()
     for acct_id, total in incoming:
@@ -614,11 +615,24 @@ def balances(
     return result
 
 
+def leaves(account_ids: list[int], tx: Any = Transaction) -> ColumnElement[bool]:
+    """SQL: the booking takes money out of one of these accounts. The other account's own
+    booking of the same transfer doesn't."""
+    return and_(tx.source_id.in_(account_ids), or_(tx.side.is_(None), tx.side == "source"))
+
+
+def enters(account_ids: list[int], tx: Any = Transaction) -> ColumnElement[bool]:
+    """SQL: the booking brings money into one of these accounts."""
+    return and_(
+        tx.destination_id.in_(account_ids), or_(tx.side.is_(None), tx.side == "destination")
+    )
+
+
 def signed_amount_for(account_ids: list[int]):
     """SQL expression: amount, positive when money enters one of `account_ids`."""
     return case(
-        (Transaction.destination_id.in_(account_ids), Transaction.amount),
-        (Transaction.source_id.in_(account_ids), -Transaction.amount),
+        (enters(account_ids), Transaction.amount),
+        (leaves(account_ids), -Transaction.amount),
         else_=0,
     )
 
@@ -633,5 +647,11 @@ def own_account_ids(db: Session, user_id: int) -> list[int]:
     )
 
 
-def touching(account_id: int):
+def touching(account_id: int) -> ColumnElement[bool]:
+    """SQL: the account's own bookings, the ones that change its balance."""
+    return or_(leaves([account_id]), enters([account_id]))
+
+
+def naming(account_id: int) -> ColumnElement[bool]:
+    """SQL: also the other account's bookings of transfers with it."""
     return or_(Transaction.source_id == account_id, Transaction.destination_id == account_id)

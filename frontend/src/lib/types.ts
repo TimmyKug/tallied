@@ -80,6 +80,17 @@ export interface Tag {
   color: string | null;
 }
 
+/** The other account's own booking of a transfer. */
+export interface LinkedRef {
+  id: number;
+  date: string;
+  amount: Money;
+  currency: string;
+  /** The account it belongs to. */
+  account: string;
+  description: string;
+}
+
 /** The other side of a refund link. */
 export interface RefundRef {
   id: number;
@@ -127,6 +138,10 @@ export interface Split {
   refund_of: RefundRef | null;
   refunds: RefundRef[];
   refunded: Money;
+  /** The one account a transfer's booking belongs to; null (or missing from older servers) if
+   *  it is the only one and counts for both. */
+  side?: "source" | "destination" | null;
+  linked?: LinkedRef | null;
   tags: Tag[];
   pending: boolean;
   reviewed: boolean;

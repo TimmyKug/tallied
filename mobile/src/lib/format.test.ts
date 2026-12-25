@@ -78,6 +78,11 @@ test("a transfer has a direction only from one account's side", () => {
   assert.deepEqual([signedAmount(transfer, 1), signedAmount(transfer, 2), signedAmount(transfer), signedAmount(spent, 1)], [-400.1, 400.1, 400.1, -0.2]);
   assert.equal(netAmount([transfer, spent], 1), -400.3);
   assert.equal(netAmount([transfer, spent]), -0.2);
+  // Each account's own booking keeps its direction in every list, but nothing was gained.
+  const [out, into] = [{ ...transfer, side: "source" as const }, { ...transfer, side: "destination" as const, amount: "399" }];
+  assert.deepEqual([signedAmount(out), signedAmount(into), signedAmount(into, 1)], [-400.1, 399, 399]);
+  assert.equal(netAmount([out, into, spent]), -0.2);
+  assert.equal(netAmount([out, spent], 1), -400.3);
 });
 
 test("searchedAccount finds the one account a search is limited to", () => {

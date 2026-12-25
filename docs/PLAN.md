@@ -144,7 +144,8 @@ similar payee) shown to the user as "possible duplicate". Re-importing an overla
 or statement never creates duplicates.
 
 **Transfers between own accounts** are detected (IBAN of the counterparty is one of your
-asset accounts) and merged into one `transfer` instead of two unrelated transactions.
+asset accounts) and kept as two linked `transfer` bookings, one per account, instead of two
+unrelated transactions.
 
 **Pending entries**: FinTS can return pre-bookings (camt.052); they show as pending and
 are replaced by the booked entry.

@@ -381,7 +381,7 @@ def test_repeated_transfers_between_own_accounts_each_count(client):
         files={"file": ("savings.csv", savings_file)},
         data={"format": "finanzguru", "accounts": f'{{"{savings_iban}": {savings["id"]}}}'},
     ).json()
-    assert r["created"] == 0 and r["transfers_matched"] == 2, r
+    assert r["created"] == 2 and r["transfers_matched"] == 2, r  # its own, linked bookings
 
     bal = {
         a["id"]: Decimal(a["balance"])
@@ -454,10 +454,10 @@ def test_transfers_between_accounts_in_the_file_are_transfers(client, db):
         files={"file": ("export.csv", data)},
         data={"format": "finanzguru", "accounts": f'{{"{CARD}": "new", "{POT}": "new"}}'},
     ).json()
-    assert r["created"] == 2 and r["transfers_matched"] == 1, r
+    assert r["created"] == 3 and r["transfers_matched"] == 1, r
     assert r["transfers_unpaired"] == 0
     types = sorted(t.type for t in db.scalars(select(Transaction)))
-    assert types == [TransactionType.TRANSFER, TransactionType.WITHDRAWAL]
+    assert types == [TransactionType.TRANSFER] * 2 + [TransactionType.WITHDRAWAL]
 
     flow = client.get("/api/insights/cash-flow", params={"start": "2026-12-01"}).json()
     dec = [p for p in flow if p["period"].startswith("2026-12")]

@@ -177,7 +177,7 @@ function EditAccount({ account, open, onClose }: { account: Account; open: boole
               icon={Eraser}
               loading={reset.isPending}
               onClick={() =>
-                confirm(`Reset "${account.name}"? This deletes every transaction of this account (transfers also disappear from the other account), forgets its imports so the files can be imported again, and clears the opening balance. The account itself stays.`) && reset.mutate()
+                confirm(`Reset "${account.name}"? This deletes every transaction of this account (a transfer stays in the other account if that has its own booking of it), forgets its imports so the files can be imported again, and clears the opening balance. The account itself stays.`) && reset.mutate()
               }
             >
               Reset account

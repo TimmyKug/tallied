@@ -20,9 +20,20 @@ First version.
   transfers can't be split, and a part's amount changes only through
   `PUT /api/transactions/{id}/split`. The CSV export has two new columns at the end,
   `transaction` and `refund_of`.
-- Transfers between your accounts show which way the money went: inside one account, a dimmer
-  green with a plus or red with a minus, counted in the day's total there; in lists of all
-  accounts they stay neutral, with "from → to".
+- A transfer between your accounts that both statements list stays two transactions, one per
+  account, each with its own date and text, linked to each other; neither counts as income
+  or spending. Tallied links them by itself. In the details you can open the other side,
+  unlink the two (they then stay apart) or link two transactions by hand, even if the
+  amounts differ (fees, currencies). If only one statement lists the transfer, that one
+  transaction counts for both accounts. Transfers joined into one so far are separated when
+  the server updates, without changing any balance. Search with `is:linked`. New in the API:
+  `side` and `linked` on transactions, `GET /api/transactions/{id}/link-candidates` and
+  `PUT`/`DELETE /api/transactions/{id}/link`; the CSV export has a new last column,
+  `linked_to`. Changed: `account:` and an account's list show only its own side of a linked
+  transfer, and resetting an account no longer deletes the other account's side.
+- Transfers show which way the money went: a dimmer green with a plus or red with a minus,
+  counted in the day's total only inside one account. A transfer that is one transaction for
+  both accounts stays neutral in lists of all accounts, with "from → to".
 - Spending is red, as income is green: in lists, transaction details and import previews.
 - See where a transaction came from: lists mark the ones from a connection and the ones
   imported from a file, the details name the connection or file, and "From a file" and "From a

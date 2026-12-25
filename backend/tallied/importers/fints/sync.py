@@ -457,7 +457,7 @@ def _run(
         had_history = created is False and db.scalar(
             select(func.count(Transaction.id)).where(
                 Transaction.user_id == conn.user_id,
-                (Transaction.source_id == acct.id) | (Transaction.destination_id == acct.id),
+                ledger.touching(acct.id),
             )
         )
         entries, source = _statement_entries(runner, client, sepa, start, today, iban)
@@ -611,11 +611,7 @@ def _align_opening_balance(db: Session, acct: Account, bank_balance: Decimal) ->
         acct.id, Decimal(0)
     )
     acct.opening_balance = bank_balance - ours
-    first = db.scalar(
-        select(func.min(Transaction.date)).where(
-            (Transaction.source_id == acct.id) | (Transaction.destination_id == acct.id)
-        )
-    )
+    first = db.scalar(select(func.min(Transaction.date)).where(ledger.touching(acct.id)))
     acct.opening_date = (first - timedelta(days=1)) if first else date.today()
     db.flush()
 

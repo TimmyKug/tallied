@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from tallied import audit
 from tallied.api.deps import Caller, require, require_session_or_admin
+from tallied.automation import transfers
 from tallied.db import get_db
 from tallied.db.models import (
     OWN_ACCOUNT_TYPES,
@@ -444,7 +445,7 @@ def _reconcile(db: Session, user_id: int, acct: Account, fg: Any) -> dict[str, A
         .where(
             Transaction.user_id == user_id,
             Transaction.date < first,
-            or_(Transaction.source_id == acct.id, Transaction.destination_id == acct.id),
+            ledger.touching(acct.id),
         )
     )
     if not older and Decimal(acct.opening_balance or 0) != opening:
@@ -785,7 +786,7 @@ def _import_firefly(
                 .where(
                     Transaction.user_id == uid,
                     Transaction.date < a.opening_date,
-                    or_(Transaction.source_id == acct.id, Transaction.destination_id == acct.id),
+                    ledger.touching(acct.id),
                 )
             )
             if not older:
@@ -870,6 +871,8 @@ def undo_batch(
         if other is not None:
             g.import_batch_id, g.created_by = other.batch_id, f"import:{other.source}"
             continue
+        for t in g.splits:
+            transfers.detach(db, t)
         db.delete(g)
         deleted += 1
     db.execute(delete(RawRecord).where(RawRecord.batch_id == batch.id))

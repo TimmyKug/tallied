@@ -4,7 +4,7 @@
 import { ApiError } from "@/lib/api";
 import { counterparty } from "@/lib/format";
 import type { Account, BudgetStatus, Category, EventItem, Split, Subscription } from "@/lib/types";
-import { page, refundCandidates, SearchError } from "./search";
+import { linkCandidates, page, refundCandidates, SearchError } from "./search";
 
 type Recording = { date: string; transactions: Split[]; responses: Record<string, unknown> };
 let rec: Recording;
@@ -70,6 +70,7 @@ function read(url: string): unknown {
   if (root === "transactions" && id) {
     const s = transaction(id);
     if (sub === "refund-candidates") return refundCandidates(rec.transactions, s, q, lookup());
+    if (sub === "link-candidates") return linkCandidates(rec.transactions, s, q, lookup());
     if (!sub) return { id: s.group_id, title: s.group_title, created_by: "demo", created_at: s.created_at, splits: rec.transactions.filter((x) => x.group_id === s.group_id) };
   }
   if (root === "accounts" && id && !sub) {

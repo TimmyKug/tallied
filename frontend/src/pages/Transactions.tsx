@@ -393,7 +393,7 @@ const HELP: [string, string][] = [
   ["amount>50  amount<=10", "Compare amounts"],
   ["after:2026-01-01  before:2026-02-01", "Date range (also date:2026-03)"],
   ["type:withdrawal|deposit|transfer", "Kind of transaction"],
-  ["is:uncategorized  is:pending  is:reviewed  is:split  is:refund  is:refunded", "Flags"],
+  ["is:uncategorized  is:pending  is:reviewed  is:split  is:refund  is:refunded  is:linked", "Flags"],
   ["has:notes  has:tags", "Has notes or tags"],
   ["origin:connection  origin:file  origin:manual", "Synced, imported from a file, or neither"],
   ["origin:finanzguru", "From this kind of source, or a file or connection with this name"],

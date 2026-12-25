@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
@@ -65,13 +65,21 @@ def _description(e: Entry) -> str:
 def _find_pending(db: Session, account: Account, e: Entry) -> Transaction | None:
     """A pending booking that this booked entry replaces (same amount, ±5 days)."""
     amount = abs(Decimal(e.amount))
-    side = Transaction.source_id if e.amount < 0 else Transaction.destination_id
+    side = ledger.leaves if e.amount < 0 else ledger.enters
+    # A transfer only the other account's statement lists isn't this account's booking.
+    record = aliased(RawRecord)
+    records = select(1).where(record.transaction_id == Transaction.id)
     return db.scalar(
         select(Transaction)
         .where(
             Transaction.user_id == account.user_id,
             Transaction.pending.is_(True),
-            side == account.id,
+            side([account.id]),
+            or_(
+                Transaction.type != TransactionType.TRANSFER,
+                ~exists(records),
+                exists(records.where(record.account_id == account.id)),
+            ),
             Transaction.amount == amount,
             Transaction.date >= e.booking_date - timedelta(days=5),
             Transaction.date <= e.booking_date + timedelta(days=5),
@@ -100,6 +108,11 @@ def _find_transfer_mirror(
             Transaction.type == TransactionType.TRANSFER,
             Transaction.source_id == src.id,
             Transaction.destination_id == dst.id,
+            Transaction.linked_id.is_(None),
+            or_(
+                Transaction.side.is_(None),
+                Transaction.side == ("destination" if e.amount < 0 else "source"),
+            ),
             Transaction.amount == amount,
             Transaction.date >= e.booking_date - timedelta(days=4),
             Transaction.date <= e.booking_date + timedelta(days=4),
@@ -123,7 +136,7 @@ def _find_cross_source_duplicate(
     no record from this source yet qualify, so genuine repeats (two coffees) stay two.
     """
     amount = abs(Decimal(e.amount))
-    side = Transaction.source_id if e.amount < 0 else Transaction.destination_id
+    side = ledger.leaves if e.amount < 0 else ledger.enters
     # A split transaction is still one booking: compare its total, not a part's amount.
     part = aliased(Transaction)
     whole = (
@@ -138,7 +151,7 @@ def _find_cross_source_duplicate(
         .where(
             Transaction.user_id == account.user_id,
             Transaction.pending.is_(False),
-            side == account.id,
+            side([account.id]),
             whole == amount,
             Transaction.date >= e.booking_date - timedelta(days=1),
             Transaction.date <= e.booking_date + timedelta(days=1),
@@ -173,7 +186,7 @@ def _find_cross_source_duplicate(
     for tx in likeliest:
         if tx.id in taken or tx.group_id in linked:
             continue
-        if tx.destination_id == account.id and transfers.made_by_rule(tx):
+        if tx.side is None and tx.destination_id == account.id and transfers.made_by_rule(tx):
             continue  # find_rule_transfer decides on these (a refund isn't the transfer)
         created_by = tx.group.created_by.removeprefix("import:")
         if _family(created_by) == _family(source):
@@ -347,6 +360,17 @@ def import_entries(
         if _apply_parts(db, user_id, tx_id, e, source):
             stats.split += 1
 
+    def own_booking(tx_id: int) -> bool:
+        """If the other account's statement told of this transfer first, this account gets
+        its own booking, linked to that one."""
+        tx = db.get(Transaction, tx_id)
+        new = transfers.separate(db, tx) if tx is not None else None
+        if new is None:
+            return False
+        stats.created += 1
+        new_txs.append(new)
+        return True
+
     for e, h in zip(entries, hashes, strict=True):
         if h in existing:
             stats.duplicates += 1
@@ -361,10 +385,7 @@ def import_entries(
                 .where(
                     Transaction.user_id == user_id,
                     Transaction.external_id == e.bank_reference,
-                    or_(
-                        Transaction.source_id == account.id,
-                        Transaction.destination_id == account.id,
-                    ),
+                    ledger.touching(account.id),
                 )
                 .order_by(Transaction.group_id, Transaction.order)
                 .limit(1)
@@ -398,6 +419,7 @@ def import_entries(
                         transaction_id=dup,
                     )
                 )
+                own_booking(dup)
                 continue
         raw = RawRecord(
             user_id=user_id,
@@ -441,7 +463,8 @@ def import_entries(
                     raw.transaction_id = mirror.id
                     taken.add(mirror.id)
                     stats.transfers_matched += 1
-                    _annotate(db, user_id, mirror.id, e)
+                    if not own_booking(mirror.id):
+                        _annotate(db, user_id, mirror.id, e)
                     continue
                 if e.transfer_covered:
                     other, e.transfer_blocked = None, True
@@ -459,13 +482,28 @@ def import_entries(
                     raw.transaction_id = made.id
                     taken.add(made.id)
                     stats.transfers_matched += 1
-                    _annotate(db, user_id, made.id, e)
+                    if not own_booking(made.id):
+                        _annotate(db, user_id, made.id, e)
+                    continue
+            if other is None and not e.pending and not e.transfer_blocked:
+                told = transfers.find_transfer(
+                    db, account, Decimal(e.amount), e.booking_date, cp_iban, taken
+                )
+                if told is not None:
+                    raw.transaction_id = told.id
+                    taken.add(told.id)
+                    stats.transfers_matched += 1
+                    if not own_booking(told.id):
+                        _annotate(db, user_id, told.id, e)
                     continue
             if not e.pending:
                 twin = _find_cross_source_duplicate(db, account, e, source, taken)
                 if twin is not None:
                     raw.transaction_id = twin.id
                     taken.add(twin.id)
+                    if own_booking(twin.id):
+                        stats.transfers_matched += 1
+                        continue
                     stats.duplicates += 1
                     enrich(twin.id, e, category_from=source)
                     continue
@@ -505,6 +543,12 @@ def import_entries(
                         "category_id": {"by": f"import:{source}", "locked": False},
                     }
             raw.transaction_id = group.splits[0].id
+            db.flush()
+            if not e.pending and source not in transfers.ONE_ENTRY:
+                paired = transfers.counterpart(db, group.splits[0])
+                if paired is not None:
+                    taken.add(paired.id)
+                    stats.transfers_matched += 1
             if e.transfer_blocked and cp_iban:
                 group.splits[0].counterparty_iban = cp_iban
             stats.created += 1

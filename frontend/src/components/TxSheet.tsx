@@ -11,7 +11,7 @@ import type { Group } from "@/lib/types";
 import { Documents } from "./Documents";
 import { useToast } from "./toast";
 import { CategoryPicker, TagEditor } from "./TxFields";
-import { PartList, Refunds, SplitEditor } from "./TxSplit";
+import { LinkedBooking, PartList, Refunds, SplitEditor } from "./TxSplit";
 import { Badge, Button, CategoryDot, Sheet, Spinner, Textarea } from "./ui";
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -227,6 +227,8 @@ export function TxSheet({ id: opened, onClose, account }: { id: number | null; o
 
           {!splitting && <Refunds key={s.id} s={s} />}
 
+          {!splitting && <LinkedBooking key={`link-${s.id}`} s={s} onOpen={(other) => setPart({ of: opened!, id: other })} />}
+
           <div className={splitting ? "hidden" : undefined}>
             <span className="mb-1.5 block text-[13px] font-medium text-muted">Tags</span>
             <TagEditor tags={s.tags.map((t) => t.name)} onChange={(tags) => save({ tags })} />
@@ -289,7 +291,7 @@ export function TxSheet({ id: opened, onClose, account }: { id: number | null; o
               variant="danger"
               className="ml-auto"
               onClick={() => {
-                if (confirm(isSplit ? "Delete the whole transaction with all its parts?" : "Delete this transaction?")) del.mutate(s.id, { onSuccess: () => (toast.ok("Deleted"), onClose()), onError: toast.error });
+                if (confirm(isSplit ? "Delete the whole transaction with all its parts?" : s.linked ? `Delete this transaction? The one in ${s.linked.account} stays.` : "Delete this transaction?")) del.mutate(s.id, { onSuccess: () => (toast.ok("Deleted"), onClose()), onError: toast.error });
               }}
             >
               Delete

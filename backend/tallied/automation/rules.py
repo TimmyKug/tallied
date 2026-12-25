@@ -117,7 +117,7 @@ def _counterparty(tx: Transaction):
 
 
 def _own(tx: Transaction):
-    return tx.source if tx.source.type in OWN_ACCOUNT_TYPES else tx.destination
+    return tx.own_account
 
 
 def _text_value(tx: Transaction, f: str) -> str:
@@ -297,7 +297,7 @@ def apply_actions(db: Session, rule: Rule, tx: Transaction, *, dry_run: bool = F
                 tx, account, transfers.history_start(db, account)
             ):
                 if not dry_run:
-                    transfers.make_transfer(db, tx, account)
+                    transfers.make_transfer(db, tx, account, by)
                     _mark(tx, f, by)
                 out.changes["transfer_with"] = account.name
         elif kind == "mark_reviewed" and not tx.reviewed:

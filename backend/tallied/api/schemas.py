@@ -322,6 +322,21 @@ class RefundRef(Orm):
     description: str
 
 
+class LinkIn(BaseModel):
+    other_id: int
+
+
+class LinkedRef(Orm):
+    """The other account's own booking of the same transfer."""
+
+    id: int
+    date: dt.date
+    amount: Decimal
+    currency: str
+    account: str
+    description: str
+
+
 class OriginOut(Orm):
     """A connection or an imported file that lists the transaction."""
 
@@ -358,6 +373,9 @@ class SplitOut(Orm):
     refund_of: RefundRef | None
     refunds: list[RefundRef]
     refunded: Decimal
+    # The account this booking of a transfer belongs to; null: it counts for both.
+    side: Literal["source", "destination"] | None
+    linked: LinkedRef | None
     pending: bool
     reviewed: bool
     # Where the whole transaction came from; empty if entered by hand (or by an assistant).

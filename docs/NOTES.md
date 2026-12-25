@@ -246,7 +246,7 @@ UI that is pleasant to use. Records *and* budgeting.
   (`automation/transfers.py`), instead of PayPal-specific code in the sync: the user sees and
   controls it, and it fits any own account the bank names only by the service. PayPal reports
   a purchase funded from the bank without the funding, so the bank's debit becomes the
-  transfer; accounts that do report the incoming side (Revolut) get both merged. Transfers for
+  transfer; accounts that do report the incoming side (Revolut) get both (merged then, linked since 0011). Transfers for
   bookings of an account's first sync come out of its opening balance, which had made up for
   them. Such rules need `write:transactions`, so an assistant's rules token can't make them.
   Split bookings and expenses with a linked refund stay as the user arranged them.
@@ -275,4 +275,17 @@ UI that is pleasant to use. Records *and* budgeting.
   `created_by`, which only knows who brought a booking first. A new connector must be added to
   `CONNECTIONS` there and in both `lib/origins.ts`; any other import source counts as a file.
   The files' own category is "set by the imported file", no longer "by the bank". App 0.2.12.
+- 2026-12-25: the owner decided: one record per bank booking, so a transfer both statements list
+  is two linked transactions (`linked_id`), no longer one joined. `side` says which account a
+  booking belongs to and changes; null means it is the only record and counts for both. Always
+  use `ledger.leaves`/`enters`/`touching` for "the account's bookings", not `source_id` or
+  `destination_id` alone. Imports still match first and then call `transfers.separate`, which
+  gives the second account its own booking from its raw record; migration 0011 does the same
+  for old data and stops if any balance would change. Found by an own IBAN on either side, a
+  rule, or Finanzguru's flags; two bookings where neither names the other account are left
+  alone (too easy to get wrong) and are linked by hand. Unlinking or linking by hand locks
+  `provenance.accounts`, so nothing automatic undoes it. Undoing an import leaves the other
+  booking counting for both accounts; deleting one, or resetting an account, leaves it
+  counting for its own only. Firefly's transfers stay one entry, as Firefly has them.
+  App 0.2.13.
 - Next: YNAB import, OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

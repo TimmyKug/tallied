@@ -80,6 +80,16 @@ export function useSplit() {
   });
 }
 
+/** Make two transactions the two sides of one transfer, or (`other` null) undo that. */
+export function useLink() {
+  const refresh = useLedgerRefresh();
+  return useMutation({
+    mutationFn: ({ id, other }: { id: number; other: number | null }) =>
+      other === null ? del<Group>(`/transactions/${id}/link`) : put<Group>(`/transactions/${id}/link`, { other_id: other }),
+    onSuccess: refresh,
+  });
+}
+
 export function useDeleteSplit() {
   const refresh = useLedgerRefresh();
   return useMutation({ mutationFn: (id: number) => del(`/transactions/${id}`), onSuccess: refresh });
