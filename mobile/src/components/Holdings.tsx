@@ -34,7 +34,7 @@ export function Holdings({ account }: { account: Account }) {
     <Card style={{ marginTop: 16 }}>
       <CardHeader
         title="Holdings"
-        subtitle={totalGain != null ? `${money(totalGain, "EUR", { sign: true })} on the purchase price` : data?.valuation_date ? `Valued ${date(data.valuation_date, "long")}` : "Securities in this depot"}
+        subtitle={totalGain != null ? `${money(totalGain, account.currency, { sign: true })} on the purchase price` : data?.valuation_date ? `Valued ${date(data.valuation_date, "long")}` : "Securities in this depot"}
         action={data?.positions.length ? "Update" : "Add"}
         onAction={() => setEditing(true)}
       />
@@ -69,9 +69,9 @@ export function Holdings({ account }: { account: Account }) {
                     </T>
                   </View>
                   <View style={{ alignItems: "flex-end" }}>
-                    <Money value={p.market_value} weight="medium" />
+                    <Money value={p.market_value} currency={account.currency} weight="medium" />
                     <T v="caption" num tone="faint">
-                      {g != null ? <T v="caption" num tone={g >= 0 ? "pos" : "neg"}>{money(g, "EUR", { sign: true })}  </T> : null}
+                      {g != null ? <T v="caption" num tone={g >= 0 ? "pos" : "neg"}>{money(g, account.currency, { sign: true })}  </T> : null}
                       {share.toFixed(share < 10 ? 1 : 0)} %
                     </T>
                   </View>
@@ -85,7 +85,7 @@ export function Holdings({ account }: { account: Account }) {
               {data.positions.length} {data.positions.length === 1 ? "position" : "positions"}
             </T>
             {data.positions[0]?.source === "fints" && <Badge>from the bank</Badge>}
-            <Money value={total} weight="semibold" />
+            <Money value={total} currency={account.currency} weight="semibold" />
           </View>
         </>
       )}

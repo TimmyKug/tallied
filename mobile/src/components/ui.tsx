@@ -1036,7 +1036,7 @@ export function DateField({ value, onChange, placeholder = "Pick a date", cleara
 
 export function Money({
   value,
-  currency = "EUR",
+  currency,
   signed,
   colored,
   compact,

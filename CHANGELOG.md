@@ -43,6 +43,17 @@ First version.
   expense, or the part of one, it was for. Reports and budgets then count only what was left
   to pay, in the month of the expense, and the refund isn't income; account balances don't
   change. Search with `is:refund` and `is:refunded`.
+- Several currencies: net worth and its history, reports, budgets, the forecast, subscriptions
+  and the sums of a search are in your main currency, converted with the exchange rate of the
+  time, instead of adding up dong and euros as if they were the same. An amount without an
+  exchange rate is left out, and the page says so. Accounts can be created in any currency, and
+  the currency of an existing one can be corrected (its bookings follow); an account with bookings
+  in a currency other than its own is pointed out. Files without a currency column are
+  in the account's currency, and a detected subscription has the currency of its payments.
+  Rates come from frankfurter.dev, fetched for all currencies at once, so nothing about your
+  accounts is sent, and only if you have more than one currency; `TALLIED_EXCHANGE_RATES_URL`
+  names another server or turns it off. New in the API: `GET /api/insights/currencies`,
+  `unconverted` and `currency` next to totals.
 - Bank sync over FinTS (German banks), read-only by construction, with app approval
   (decoupled TAN) and reminders before the 90-day approval runs out.
 - Trade Republic sync through pytr (optional `traderepublic` extra; unofficial API):

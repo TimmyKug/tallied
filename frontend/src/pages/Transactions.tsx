@@ -10,7 +10,7 @@ import { TxSheet } from "@/components/TxSheet";
 import { Button, Card, Dialog, Empty, ErrorNote, Field, Input, Money, PageHeader, Select, Skeleton } from "@/components/ui";
 import { get, post } from "@/lib/api";
 import { DEMO } from "@/lib/demo";
-import { count, cx, date, isOwn, netAmount, parseAmount, searchedAccount, todayIso } from "@/lib/format";
+import { count, cx, date, isOwn, netAmounts, parseAmount, searchedAccount, todayIso } from "@/lib/format";
 import { useAccounts, useLedgerRefresh, useResolveDuplicates } from "@/lib/queries";
 import type { Split, TxPage } from "@/lib/types";
 
@@ -155,11 +155,12 @@ export default function Transactions() {
         {first && q && (
           <div className="mt-2 flex gap-4 text-xs text-muted">
             <span>
-              In <Money value={first.sum_in} className="font-medium text-pos" />
+              In <Money value={first.sum_in} currency={first.currency} className="font-medium text-pos" />
             </span>
             <span>
-              Out <Money value={first.sum_out} className="font-medium text-neg" />
+              Out <Money value={first.sum_out} currency={first.currency} className="font-medium text-neg" />
             </span>
+            {!!first.unconverted?.length && <span className="text-warn">Without {first.unconverted.join(", ")}: no exchange rate</span>}
           </div>
         )}
       </div>
@@ -181,12 +182,16 @@ export default function Transactions() {
       ) : (
         <div className={cx("space-y-4 transition-opacity", query.isFetching && !query.isFetchingNextPage && "opacity-60")}>
           {byDay.map(([day, splits]) => {
-            const net = netAmount(splits, account);
+            const net = netAmounts(splits, account);
             return (
               <Card key={day} as="div" className="overflow-hidden">
                 <div className="flex items-center justify-between border-b border-line/60 bg-surface-2/50 px-4 py-2 text-xs sm:px-5">
                   <span className="font-medium text-muted">{date(day, "day")}</span>
-                  {net !== 0 && <Money value={net} signed className={cx("font-medium", net > 0 ? "text-pos" : "text-muted")} />}
+                  <span className="flex flex-wrap justify-end gap-x-3">
+                    {net.map((n) => (
+                      <Money key={n.currency} value={n.amount} currency={n.currency} signed className={cx("font-medium", n.amount > 0 ? "text-pos" : "text-muted")} />
+                    ))}
+                  </span>
                 </div>
                 <div className="divide-y divide-line/50">
                   {splits.map((s, i) => (

@@ -108,13 +108,18 @@ export default function Transactions() {
         ))}
       </ScrollView>
       {totals && q ? (
-        <View style={{ flexDirection: "row", gap: 16, marginTop: 10, paddingHorizontal: 4 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 16, marginTop: 10, paddingHorizontal: 4 }}>
           <T v="small" tone="muted">
-            In <Money value={totals.sum_in} v="small" weight="medium" tone="pos" />
+            In <Money value={totals.sum_in} currency={totals.currency} v="small" weight="medium" tone="pos" />
           </T>
           <T v="small" tone="muted">
-            Out <Money value={totals.sum_out} v="small" weight="medium" tone="neg" />
+            Out <Money value={totals.sum_out} currency={totals.currency} v="small" weight="medium" tone="neg" />
           </T>
+          {!!totals.unconverted?.length && (
+            <T v="small" tone="warn">
+              Without {totals.unconverted.join(", ")}: no exchange rate
+            </T>
+          )}
         </View>
       ) : null}
     </View>

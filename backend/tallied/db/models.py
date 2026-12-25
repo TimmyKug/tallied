@@ -726,6 +726,15 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class ExchangeRate(Base):
+    """One day's exchange rates for the whole instance: {"USD": "1.0689", ...}, per euro."""
+
+    __tablename__ = "exchange_rates"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    rates: Mapped[dict[str, str]] = mapped_column(JSONType)
+
+
 class AppSetting(Base):
     """Instance-wide settings made in the app (e.g. the FinTS product ID). Secrets are
     encrypted with the instance's secret key, like bank PINs."""

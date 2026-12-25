@@ -4,7 +4,7 @@ import { CheckCheck, Merge, Search, Tag as TagIcon, Tags, X } from "lucide-react
 import { type ReactElement, useMemo, useState } from "react";
 import { ActivityIndicator, RefreshControl, SectionList, View } from "react-native";
 import { get, post } from "@/lib/api";
-import { date, netAmount } from "@/lib/format";
+import { date, netAmounts } from "@/lib/format";
 import { confirm } from "@/lib/confirm";
 import { useLedgerRefresh, useResolveDuplicates } from "@/lib/queries";
 import { alpha, useTheme } from "@/lib/theme";
@@ -16,7 +16,7 @@ import { Button, cardStyle, Empty, ErrorState, Input, LoadingList, Money, Sheet,
 
 const PAGE = 60;
 
-type Section = { title: string; net: number; data: Split[] };
+type Section = { title: string; net: { currency: string; amount: number }[]; data: Split[] };
 
 /** Infinite, day-grouped list of transactions for a search query, with bulk editing. If it is one
  *  account's list, `account` gives transfers their direction. */
@@ -56,7 +56,7 @@ export function TxList({
     return [...m.entries()].map(([day, data]) => ({
       title: day,
       data,
-      net: netAmount(data, account),
+      net: netAmounts(data, account),
     }));
   }, [items, account]);
 
@@ -117,7 +117,9 @@ export function TxList({
             <T v="caption" weight="medium" tone="muted" style={{ flex: 1 }}>
               {date(section.title, "day")}
             </T>
-            {section.net !== 0 && <Money value={section.net} signed v="caption" weight="medium" tone={section.net > 0 ? "pos" : "muted"} />}
+            {section.net.map((n) => (
+              <Money key={n.currency} value={n.amount} currency={n.currency} signed v="caption" weight="medium" tone={n.amount > 0 ? "pos" : "muted"} style={{ marginLeft: 10 }} />
+            ))}
           </View>
         )}
         renderItem={({ item, index, section }) => {

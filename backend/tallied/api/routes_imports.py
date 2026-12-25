@@ -100,7 +100,7 @@ def _entry_preview(e: Entry) -> dict[str, Any]:
     return {
         "date": e.booking_date.isoformat(),
         "amount": str(e.amount),
-        "currency": e.currency,
+        "currency": e.currency or None,  # None: the account's
         "counterparty": e.counterparty_name,
         "description": (e.purpose or e.booking_text or "")[:200],
         "pending": e.pending,

@@ -403,7 +403,7 @@ def parse_csv(data: bytes, config: dict[str, Any]) -> tuple[list[Entry], list[st
                     booking_date=booking,
                     value_date=_parse_date(value_date, cfg.date_format) if value_date else None,
                     amount=amount,
-                    currency=col(r, "currency") or "EUR",
+                    currency=(col(r, "currency") or "").upper(),  # none: the account's
                     counterparty_name=counterparty,
                     counterparty_iban=col(r, "iban"),
                     counterparty_bic=col(r, "bic"),

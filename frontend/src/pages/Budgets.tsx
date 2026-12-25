@@ -2,9 +2,11 @@ import { useMutation } from "@tanstack/react-query";
 import { PiggyBank, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
+import { CurrencyNote } from "@/components/CurrencyNote";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CategoryDot, Dialog, Empty, ErrorNote, Field, Input, Money, PageHeader, Progress, Select, Skeleton } from "@/components/ui";
 import { del, post, put } from "@/lib/api";
+import { useTotal } from "@/lib/currencies";
 import { cx, date, money, parseAmount, toNum } from "@/lib/format";
 import { categoryIndex, useBudgets, useCategories, useLedgerRefresh } from "@/lib/queries";
 import type { Budget, BudgetStatus } from "@/lib/types";
@@ -16,16 +18,17 @@ export default function Budgets() {
   const { data: cats } = useCategories();
   const idx = useMemo(() => categoryIndex(cats), [cats]);
   const [editing, setEditing] = useState<Budget | "new" | null>(null);
-  const total = (data ?? []).reduce((a, b) => a + toNum(b.available), 0);
-  const spent = (data ?? []).reduce((a, b) => a + toNum(b.spent), 0);
+  const available = useTotal((data ?? []).map((b) => [b.available, b.budget.currency]));
+  const spent = useTotal((data ?? []).map((b) => [b.spent, b.budget.currency]));
 
   return (
     <div>
       <PageHeader
         title="Budgets"
-        subtitle={data?.length ? <><Money value={spent} className="text-ink" /> of <Money value={total} className="text-ink" /> spent this period</> : "Give every euro a job."}
+        subtitle={data?.length ? <><Money value={spent.sum} className="text-ink" /> of <Money value={available.sum} className="text-ink" /> spent this period</> : "Give every euro a job."}
         actions={<Button variant="primary" icon={Plus} onClick={() => setEditing("new")}>New budget</Button>}
       />
+      <CurrencyNote missing={available.missing} className="-mt-3 mb-5" />
       {isPending ? (
         <div className="grid gap-4 md:grid-cols-2">{[1, 2].map((i) => <Skeleton key={i} className="h-44" />)}</div>
       ) : !data?.length ? (
@@ -65,18 +68,18 @@ function BudgetCard({ b, names, onEdit }: { b: BudgetStatus; names: { id: number
               {b.budget.auto_budget === "rollover" && " · rolls over"}
             </p>
           </div>
-          {over ? <Badge tone="neg">over by {money(-remaining)}</Badge> : ahead ? <Badge tone="warn">spending fast</Badge> : <Badge tone="accent">on track</Badge>}
+          {over ? <Badge tone="neg">over by {money(-remaining, b.budget.currency)}</Badge> : ahead ? <Badge tone="warn">spending fast</Badge> : <Badge tone="accent">on track</Badge>}
         </div>
         <div className="mt-5 flex items-baseline justify-between">
-          <Money value={b.spent} className="font-display text-4xl" />
-          <span className="text-sm text-muted">of <Money value={b.available} /></span>
+          <Money value={b.spent} currency={b.budget.currency} className="font-display text-4xl" />
+          <span className="text-sm text-muted">of <Money value={b.available} currency={b.budget.currency} /></span>
         </div>
         <div className="relative mt-3">
           <Progress value={b.percent} color={b.budget.color} className="h-2.5" />
           <div className="absolute -top-1 h-4.5 w-0.5 rounded bg-ink/40" style={{ left: `${elapsed}%` }} title="Today" />
         </div>
         <p className={cx("mt-2 text-xs", over ? "text-neg" : "text-muted")}>
-          {over ? "Over budget." : <>{money(remaining)} left{b.per_day_left && <> · {money(b.per_day_left)} a day</>}</>}
+          {over ? "Over budget." : <>{money(remaining, b.budget.currency)} left{b.per_day_left && <> · {money(b.per_day_left, b.budget.currency)} a day</>}</>}
         </p>
         <div className="mt-4 flex flex-wrap gap-1.5">
           {names.map((c) => (

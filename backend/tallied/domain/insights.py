@@ -1,4 +1,8 @@
-"""Read-only analytics: dashboard, cash flow, category breakdown, Sankey, forecast."""
+"""Read-only analytics: dashboard, cash flow, category breakdown, Sankey, forecast.
+
+Amounts are in the user's main currency, converted at the rate of the booking's day (of today
+for balances and what is still to come). `unconverted` names currencies without a rate, whose
+amounts are missing from a total."""
 
 from __future__ import annotations
 
@@ -7,7 +11,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import extract, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, aliased
 
 from tallied.db.models import (
@@ -20,7 +24,8 @@ from tallied.db.models import (
     Transaction,
     TransactionType,
 )
-from tallied.domain import holdings, ledger
+from tallied.domain import currencies, holdings, ledger
+from tallied.domain.currencies import Total
 from tallied.domain.planning import add_interval
 
 
@@ -42,7 +47,13 @@ def cash_flow(db: Session, user_id: int, start: date, end: date, granularity: st
     else:
         key = func.date_trunc(granularity, Transaction.date)
     rows = db.execute(
-        select(key.label("p"), Transaction.type, func.sum(ledger.net_amount()))
+        select(
+            key.label("p"),
+            Transaction.type,
+            Transaction.currency,
+            Transaction.date,
+            func.sum(ledger.net_amount()),
+        )
         .where(
             Transaction.user_id == user_id,
             ledger.not_a_refund(),
@@ -50,21 +61,23 @@ def cash_flow(db: Session, user_id: int, start: date, end: date, granularity: st
             Transaction.date <= end,
             Transaction.type.in_((TransactionType.WITHDRAWAL, TransactionType.DEPOSIT)),
         )
-        .group_by("p", Transaction.type)
+        .group_by("p", Transaction.type, Transaction.currency, Transaction.date)
         .order_by("p")
     ).all()
-    out: dict[str, dict[str, Decimal]] = defaultdict(
-        lambda: {"income": Decimal(0), "expense": Decimal(0)}
+    rates = currencies.for_user(db, user_id)
+    out: dict[str, dict[TransactionType, Total]] = defaultdict(
+        lambda: {TransactionType.DEPOSIT: Total(rates), TransactionType.WITHDRAWAL: Total(rates)}
     )
-    for p, typ, total in rows:
+    for p, typ, currency, day, total in rows:
         k = (p.date() if isinstance(p, datetime) else p).isoformat()
-        out[k]["income" if typ == TransactionType.DEPOSIT else "expense"] += Decimal(total)
+        out[k][typ].add(Decimal(total), currency, day)
     return [
         {
             "period": k,
-            "income": str(v["income"]),
-            "expense": str(v["expense"]),
-            "net": str(v["income"] - v["expense"]),
+            "income": str((income := v[TransactionType.DEPOSIT]).value),
+            "expense": str((expense := v[TransactionType.WITHDRAWAL]).value),
+            "net": str(income.value - expense.value),
+            "unconverted": sorted({*income.unconverted, *expense.unconverted}),
         }
         for k, v in sorted(out.items())
     ]
@@ -75,7 +88,13 @@ def category_breakdown(
 ) -> list[dict[str, Any]]:
     typ = TransactionType.WITHDRAWAL if kind == "expense" else TransactionType.DEPOSIT
     rows = db.execute(
-        select(Transaction.category_id, func.sum(ledger.net_amount()), func.count())
+        select(
+            Transaction.category_id,
+            Transaction.currency,
+            Transaction.date,
+            func.sum(ledger.net_amount()),
+            func.count(),
+        )
         .where(
             Transaction.user_id == user_id,
             ledger.not_a_refund(),
@@ -83,19 +102,22 @@ def category_breakdown(
             Transaction.date >= start,
             Transaction.date <= end,
         )
-        .group_by(Transaction.category_id)
+        .group_by(Transaction.category_id, Transaction.currency, Transaction.date)
     ).all()
     cats = _cats(db, user_id)
-    agg: dict[int | None, list[Decimal | int]] = defaultdict(lambda: [Decimal(0), 0])
-    for cat_id, total, count in rows:
+    rates = currencies.for_user(db, user_id)
+    agg: dict[int | None, Total] = defaultdict(lambda: Total(rates))
+    counts: dict[int | None, int] = defaultdict(int)
+    for cat_id, currency, day, total, count in rows:
         cat = top_category(cats, cat_id) if depth == "top" else cats.get(cat_id) if cat_id else None
         k = cat.id if cat else None
-        agg[k][0] += Decimal(total)  # type: ignore[operator]
-        agg[k][1] += count  # type: ignore[operator]
-    grand = sum((v[0] for v in agg.values()), Decimal(0))  # type: ignore[misc]
+        agg[k].add(Decimal(total), currency, day)
+        counts[k] += count
+    grand = sum((v.value for v in agg.values()), Decimal(0))
     out = []
-    for k, (total, count) in sorted(agg.items(), key=lambda kv: kv[1][0], reverse=True):
-        if not total:  # everything came back
+    for k, sums in sorted(agg.items(), key=lambda kv: kv[1].value, reverse=True):
+        total = sums.value
+        if not total and not sums.unconverted:  # everything came back
             continue
         cat = cats.get(k) if k else None
         out.append(
@@ -105,8 +127,9 @@ def category_breakdown(
                 "color": cat.color if cat else "#94a3b8",
                 "icon": cat.icon if cat else "circle-help",
                 "total": str(total),
-                "count": count,
-                "share": float(total / grand) if grand else 0.0,  # type: ignore[operator]
+                "count": counts[k],
+                "share": float(total / grand) if grand else 0.0,
+                "unconverted": sums.unconverted,
             }
         )
     return out
@@ -124,6 +147,8 @@ def sankey(db: Session, user_id: int, start: date, end: date) -> dict[str, Any]:
         nodes.append({"name": name, "color": color, "kind": kind})
         return len(nodes) - 1
 
+    unconverted = sorted({c for r in (*income, *expense) for c in r["unconverted"]})
+    income, expense = ([r for r in rows if Decimal(r["total"])] for rows in (income, expense))
     pool = node("Budget", "#6366f1", "pool")
     total_in = Decimal(0)
     for row in income:
@@ -150,13 +175,20 @@ def sankey(db: Session, user_id: int, start: date, end: date) -> dict[str, Any]:
     elif total_out > total_in:
         d = node("From savings", "#f43f5e", "deficit")
         links.insert(0, {"source": d, "target": pool, "value": str(total_out - total_in)})
-    return {"nodes": nodes, "links": links}
+    return {"nodes": nodes, "links": links, "unconverted": unconverted}
 
 
 def top_payees(db: Session, user_id: int, start: date, end: date, limit: int = 10):
     dst = aliased(Account)
     rows = db.execute(
-        select(dst.id, dst.name, func.sum(ledger.net_amount()), func.count())
+        select(
+            dst.id,
+            dst.name,
+            Transaction.currency,
+            Transaction.date,
+            func.sum(ledger.net_amount()),
+            func.count(),
+        )
         .join(dst, dst.id == Transaction.destination_id)
         .where(
             Transaction.user_id == user_id,
@@ -165,12 +197,38 @@ def top_payees(db: Session, user_id: int, start: date, end: date, limit: int = 1
             Transaction.date >= start,
             Transaction.date <= end,
         )
-        .group_by(dst.id, dst.name)
-        .having(func.sum(ledger.net_amount()) > 0)
-        .order_by(func.sum(ledger.net_amount()).desc())
-        .limit(limit)
+        .group_by(dst.id, dst.name, Transaction.currency, Transaction.date)
     ).all()
-    return [{"account_id": i, "name": n, "total": str(t), "count": c} for i, n, t, c in rows]
+    rates = currencies.for_user(db, user_id)
+    names: dict[int, str] = {}
+    totals: dict[int, Total] = defaultdict(lambda: Total(rates))
+    counts: dict[int, int] = defaultdict(int)
+    for i, name, currency, day, total, count in rows:
+        names[i] = name
+        totals[i].add(Decimal(total), currency, day)
+        counts[i] += count
+    top = sorted(totals, key=lambda i: (-totals[i].value, names[i]))
+    return [
+        {
+            "account_id": i,
+            "name": names[i],
+            "total": str(totals[i].value),
+            "count": counts[i],
+            "unconverted": totals[i].unconverted,
+        }
+        for i in top
+        if totals[i].value > 0 or totals[i].unconverted
+    ][:limit]
+
+
+def net_worth(
+    accounts: dict[int, Account], balances: dict[int, Decimal], rates: currencies.Rates, day: date
+) -> Total:
+    total = Total(rates)
+    for account in accounts.values():
+        if account.include_in_net_worth and account.id in balances:
+            total.add(balances[account.id], account.currency, day)
+    return total
 
 
 def net_worth_history(db: Session, user_id: int, months: int = 12, today: date | None = None):
@@ -187,11 +245,17 @@ def net_worth_history(db: Session, user_id: int, months: int = 12, today: date |
     first_of_month = today.replace(day=1)
     days = [add_months(first_of_month, -i + 1) - timedelta(days=1) for i in range(months, 0, -1)]
     days.append(today)
+    rates = currencies.for_user(db, user_id)
     points = []
     for d in days:
-        bal = holdings.values(db, user_id, at=d)
-        total = sum((v for k, v in bal.items() if accts[k].include_in_net_worth), Decimal(0))
-        points.append({"date": d.isoformat(), "net_worth": str(total)})
+        total = net_worth(accts, holdings.values(db, user_id, at=d), rates, d)
+        points.append(
+            {
+                "date": d.isoformat(),
+                "net_worth": str(total.value),
+                "unconverted": total.unconverted,
+            }
+        )
     return points
 
 
@@ -216,6 +280,7 @@ def upcoming(db: Session, user_id: int, days: int = 30, today: date | None = Non
                     "date": d.isoformat(),
                     "name": s.name,
                     "amount": str((Decimal(s.amount_min) + Decimal(s.amount_max)) / 2),
+                    "currency": s.currency,
                     "subscription_id": s.id,
                     "status": s.status.value,
                 }
@@ -238,56 +303,65 @@ def forecast(db: Session, user_id: int, days: int = 90, today: date | None = Non
             select(Account).where(Account.user_id == user_id, Account.type.in_(OWN_ACCOUNT_TYPES))
         )
     }
-    start_balance = sum(
-        (
-            v
-            for k, v in ledger.balances(db, user_id, at=today).items()
-            # Depots aren't spendable cash; their value swings with the market.
-            if accts[k].include_in_net_worth and accts[k].role != AccountRole.DEPOT
-        ),
-        Decimal(0),
-    )
+    rates = currencies.for_user(db, user_id)
+    unconverted: set[str] = set()
+    # Depots aren't spendable cash; their value swings with the market.
+    cash = {
+        k: v
+        for k, v in ledger.balances(db, user_id, at=today).items()
+        if accts[k].role != AccountRole.DEPOT
+    }
+    balance = net_worth(accts, cash, rates, today)
+    unconverted.update(balance.unconverted)
+    start_balance = balance.value
+
+    def by_type(typ: TransactionType, *conds: Any) -> list[tuple[str, date, Decimal]]:
+        """(currency, day, amount) of the bookings that count as income or spending."""
+        rows = db.execute(
+            select(Transaction.currency, Transaction.date, func.sum(ledger.net_amount()))
+            .where(
+                Transaction.user_id == user_id,
+                ledger.not_a_refund(),
+                Transaction.type == typ,
+                *conds,
+            )
+            .group_by(Transaction.currency, Transaction.date)
+        ).all()
+        return [(currency, day, Decimal(amount)) for currency, day, amount in rows]
+
+    def total(rows: list[tuple[str, date, Decimal]]) -> Decimal:
+        out = Total(rates)
+        for currency, day, amount in rows:
+            out.add(amount, currency, day)
+        unconverted.update(out.unconverted)
+        return out.value
+
     since = today - timedelta(days=90)
-    variable = db.scalar(
-        select(func.coalesce(func.sum(ledger.net_amount()), 0)).where(
-            Transaction.user_id == user_id,
-            ledger.not_a_refund(),
-            Transaction.type == TransactionType.WITHDRAWAL,
+    variable = total(
+        by_type(
+            TransactionType.WITHDRAWAL,
             Transaction.date > since,
             Transaction.date <= today,
             Transaction.subscription_id.is_(None),
         )
     )
-    daily_variable = Decimal(variable or 0) / 90
+    daily_variable = variable / 90
 
     # Income: deposits per month over the last 3 full months.
-    income_rows = db.execute(
-        select(
-            extract("year", Transaction.date),
-            extract("month", Transaction.date),
-            func.sum(ledger.net_amount()),
-            func.min(extract("day", Transaction.date)),
-        )
-        .where(
-            Transaction.user_id == user_id,
-            ledger.not_a_refund(),
-            Transaction.type == TransactionType.DEPOSIT,
-            Transaction.date >= today.replace(day=1) - timedelta(days=92),
-            Transaction.date < today.replace(day=1),
-        )
-        .group_by(extract("year", Transaction.date), extract("month", Transaction.date))
-    ).all()
-    monthly_income = (
-        sorted(Decimal(r[2]) for r in income_rows)[len(income_rows) // 2]
-        if income_rows
-        else Decimal(0)
-    )
-    income_day = int(sorted(r[3] for r in income_rows)[len(income_rows) // 2]) if income_rows else 1
-    received_this_month = db.scalar(
-        select(func.coalesce(func.sum(ledger.net_amount()), 0)).where(
-            Transaction.user_id == user_id,
-            ledger.not_a_refund(),
-            Transaction.type == TransactionType.DEPOSIT,
+    income: dict[tuple[int, int], list[tuple[str, date, Decimal]]] = defaultdict(list)
+    for row in by_type(
+        TransactionType.DEPOSIT,
+        Transaction.date >= today.replace(day=1) - timedelta(days=92),
+        Transaction.date < today.replace(day=1),
+    ):
+        income[row[1].year, row[1].month].append(row)
+    months = sorted(total(rows) for rows in income.values())
+    first_days = sorted(min(day.day for _, day, _ in rows) for rows in income.values())
+    monthly_income = months[len(months) // 2] if months else Decimal(0)
+    income_day = first_days[len(first_days) // 2] if first_days else 1
+    received_this_month = total(
+        by_type(
+            TransactionType.DEPOSIT,
             Transaction.date >= today.replace(day=1),
             Transaction.date <= today,
         )
@@ -296,13 +370,13 @@ def forecast(db: Session, user_id: int, days: int = 90, today: date | None = Non
     for item in upcoming(db, user_id, days, today):
         d = date.fromisoformat(item["date"])
         if d > today:
-            events[d] -= Decimal(item["amount"])
+            events[d] -= total([(item["currency"], today, Decimal(item["amount"]))])
     d = today + timedelta(days=1)
     while d <= today + timedelta(days=days):
         if d.day == min(income_day, 28):
-            already = d.month == today.month and Decimal(
-                received_this_month or 0
-            ) >= monthly_income * Decimal("0.8")
+            already = d.month == today.month and received_this_month >= monthly_income * Decimal(
+                "0.8"
+            )
             if not already:
                 events[d] += monthly_income
         d += timedelta(days=1)
@@ -330,50 +404,44 @@ def forecast(db: Session, user_id: int, days: int = 90, today: date | None = Non
         "monthly_income": str(monthly_income),
         "lowest": {"date": low_date.isoformat(), "balance": str(low.quantize(Decimal("0.01")))},
         "points": points,
+        "unconverted": sorted(unconverted),
     }
 
 
 def month_summary(db: Session, user_id: int, today: date | None = None) -> dict[str, Any]:
     today = today or date.today()
     start = today.replace(day=1)
-    rows = db.execute(
-        select(Transaction.type, func.sum(ledger.net_amount()))
-        .where(
-            Transaction.user_id == user_id,
-            ledger.not_a_refund(),
-            Transaction.date >= start,
-            Transaction.date <= today,
-            Transaction.type.in_((TransactionType.WITHDRAWAL, TransactionType.DEPOSIT)),
-        )
-        .group_by(Transaction.type)
-    ).all()
-    totals = {t: Decimal(v) for t, v in rows}
     prev_start = (start - timedelta(days=1)).replace(day=1)
     prev_same_day = min(today.day, ((start - timedelta(days=1)).day))
-    prev_rows = db.execute(
-        select(Transaction.type, func.sum(ledger.net_amount()))
-        .where(
-            Transaction.user_id == user_id,
-            ledger.not_a_refund(),
-            Transaction.date >= prev_start,
-            Transaction.date <= prev_start.replace(day=prev_same_day),
-            Transaction.type.in_((TransactionType.WITHDRAWAL, TransactionType.DEPOSIT)),
-        )
-        .group_by(Transaction.type)
-    ).all()
-    prev = {t: Decimal(v) for t, v in prev_rows}
-    prev_full_rows = db.execute(
-        select(Transaction.type, func.sum(ledger.net_amount()))
-        .where(
-            Transaction.user_id == user_id,
-            ledger.not_a_refund(),
-            Transaction.date >= prev_start,
-            Transaction.date < start,
-            Transaction.type.in_((TransactionType.WITHDRAWAL, TransactionType.DEPOSIT)),
-        )
-        .group_by(Transaction.type)
-    ).all()
-    prev_full = {t: Decimal(v) for t, v in prev_full_rows}
+    rates = currencies.for_user(db, user_id)
+    unconverted: set[str] = set()
+
+    def sums(first: date, last: date) -> dict[TransactionType, Decimal]:
+        rows = db.execute(
+            select(
+                Transaction.type,
+                Transaction.currency,
+                Transaction.date,
+                func.sum(ledger.net_amount()),
+            )
+            .where(
+                Transaction.user_id == user_id,
+                ledger.not_a_refund(),
+                Transaction.date >= first,
+                Transaction.date <= last,
+                Transaction.type.in_((TransactionType.WITHDRAWAL, TransactionType.DEPOSIT)),
+            )
+            .group_by(Transaction.type, Transaction.currency, Transaction.date)
+        ).all()
+        out: dict[TransactionType, Total] = defaultdict(lambda: Total(rates))
+        for typ, currency, day, amount in rows:
+            out[typ].add(Decimal(amount), currency, day)
+        unconverted.update(c for t in out.values() for c in t.unconverted)
+        return {typ: t.value for typ, t in out.items()}
+
+    totals = sums(start, today)
+    prev = sums(prev_start, prev_start.replace(day=prev_same_day))
+    prev_full = sums(prev_start, start - timedelta(days=1))
     uncategorised = db.scalar(
         select(func.count()).where(
             Transaction.user_id == user_id,
@@ -391,4 +459,5 @@ def month_summary(db: Session, user_id: int, today: date | None = None) -> dict[
         "prev_income_full": str(prev_full.get(TransactionType.DEPOSIT, Decimal(0))),
         "prev_expense_full": str(prev_full.get(TransactionType.WITHDRAWAL, Decimal(0))),
         "uncategorised": uncategorised or 0,
+        "unconverted": sorted(unconverted),
     }

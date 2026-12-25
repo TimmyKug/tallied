@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from tallied.config import get_settings
 from tallied.db.models import Event, NotificationChannel, Transaction, TransactionType, User
+from tallied.domain.currencies import Total, for_user
 
 log = logging.getLogger(__name__)
 
@@ -75,15 +76,19 @@ def transactions_imported(db: Session, user_id: int, txs: Iterable[Transaction])
     txs = [t for t in txs if not t.pending]
     worthy = [t for t in txs if Decimal(t.amount) >= threshold]
     if len(worthy) > 5:
-        total_out = sum(
-            (t.amount for t in worthy if t.type == TransactionType.WITHDRAWAL), Decimal(0)
-        )
+        spent = Total(for_user(db, user_id))
+        for t in worthy:
+            if t.type == TransactionType.WITHDRAWAL:
+                spent.add(t.amount, t.currency, t.date)
+        body = f"Spent {fmt_money(spent.value, user.currency, user.locale)}"
+        if spent.unconverted:
+            body += f", and more in {', '.join(spent.unconverted)}"
         emit(
             db,
             user_id,
             "transaction.new",
             f"{len(worthy)} new transactions",
-            f"Spent {fmt_money(total_out, user.currency, user.locale)}",
+            body,
             link="/transactions",
             data={"count": len(worthy)},
         )

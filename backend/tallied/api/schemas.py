@@ -6,11 +6,15 @@ import datetime as dt
 import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from tallied.db.models import AccountRole, AccountType, SubscriptionStatus, TransactionType
+
+CurrencyCode = Annotated[
+    str, StringConstraints(strip_whitespace=True, to_upper=True, pattern="^[A-Za-z]{3}$")
+]
 
 
 class Orm(BaseModel):
@@ -67,7 +71,7 @@ class UserUpdate(BaseModel):
     name: str | None = None
     locale: str | None = None
     timezone: str | None = None
-    currency: str | None = Field(None, min_length=3, max_length=3)
+    currency: CurrencyCode | None = None
     settings: dict[str, Any] | None = None
 
     @field_validator("settings")
@@ -130,7 +134,7 @@ class AccountIn(BaseModel):
     role: AccountRole | None = None
     iban: str | None = None
     bic: str | None = None
-    currency: str = Field("EUR", min_length=3, max_length=3)
+    currency: CurrencyCode | None = None  # default: the user's main currency
     opening_balance: Decimal = Decimal(0)
     opening_date: date | None = None
     group: str | None = None
@@ -150,6 +154,7 @@ class AccountUpdate(BaseModel):
     role: AccountRole | None = None
     iban: str | None = None
     bic: str | None = None
+    currency: CurrencyCode | None = None
     opening_balance: Decimal | None = None
     opening_date: date | None = None
     active: bool | None = None
@@ -402,8 +407,12 @@ class TransactionPage(BaseModel):
     items: list[SplitOut]
     total: int  # rows, i.e. parts
     transactions: int  # whole transactions
+    # In `currency`: the one all matches are in, else the main one (at each day's exchange
+    # rate, without the currencies in `unconverted`).
     sum_in: Decimal
     sum_out: Decimal
+    currency: str
+    unconverted: list[str]
 
 
 class BulkUpdate(BaseModel):
@@ -450,6 +459,7 @@ class BudgetStatus(BaseModel):
     remaining: Decimal
     percent: float
     per_day_left: Decimal | None
+    unconverted: list[str]
 
 
 class SubscriptionIn(BaseModel):

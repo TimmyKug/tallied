@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -13,7 +12,7 @@ from tallied.api.deps import Caller, require
 from tallied.api.schemas import SplitOut
 from tallied.db import get_db
 from tallied.db.models import OWN_ACCOUNT_TYPES, Account, Budget, Transaction
-from tallied.domain import holdings, insights, ledger
+from tallied.domain import currencies, holdings, insights, ledger
 from tallied.domain.planning import budget_status
 
 router = APIRouter(prefix="/api/insights", tags=["insights"])
@@ -36,14 +35,16 @@ def dashboard(caller: Caller = Depends(require("read")), db: Session = Depends(g
         .order_by(Account.name)
     ).all()
     bal = holdings.values(db, uid, [a.id for a in accounts])
-    net = sum((bal[a.id] for a in accounts if a.include_in_net_worth), Decimal(0))
+    rates = currencies.for_user(db, uid)
+    net = insights.net_worth({a.id: a for a in accounts}, bal, rates, today)
     budgets = [
         {
             "id": b.id,
             "name": b.name,
             "color": b.color,
+            "currency": b.currency,
             **{
-                k: str(v) if not isinstance(v, float) else v
+                k: str(v) if not isinstance(v, float | list) else v
                 for k, v in budget_status(db, b, today).items()
             },
         }
@@ -58,7 +59,10 @@ def dashboard(caller: Caller = Depends(require("read")), db: Session = Depends(g
     ).all()
     fc = insights.forecast(db, uid, 30, today)
     return {
-        "net_worth": str(net),
+        "currency": rates.main,
+        "net_worth": str(net.value),
+        # Currencies left out of the net worth, as there is no exchange rate for them.
+        "unconverted": net.unconverted,
         "accounts": [
             {
                 "id": a.id,
@@ -82,6 +86,13 @@ def dashboard(caller: Caller = Depends(require("read")), db: Session = Depends(g
         "top_categories": insights.category_breakdown(db, uid, today.replace(day=1), today)[:6],
         "recent": [SplitOut.model_validate(t).model_dump(mode="json") for t in recent],
     }
+
+
+@router.get("/currencies")
+def currency_overview(caller: Caller = Depends(require("read")), db: Session = Depends(get_db)):
+    """The exchange rates totals use (one unit in the main currency), currencies without one,
+    and accounts with bookings in another currency than their own."""
+    return currencies.overview(db, caller.user.id, date.today())
 
 
 @router.get("/cash-flow")

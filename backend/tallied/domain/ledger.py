@@ -52,6 +52,25 @@ def normalize_iban(iban: str | None) -> str | None:
     return iban if _IBAN.fullmatch(iban) else None
 
 
+def change_currency(db: Session, account: Account, currency: str) -> None:
+    """The account was in another currency than Tallied thought. Its own bookings in the old
+    one were only assumed to be, so they change too; amounts stay as they are. Not a booking
+    that stands for both accounts of a transfer, as it is also the other one's."""
+    if currency == account.currency:
+        return
+    db.execute(
+        update(Transaction)
+        .where(
+            Transaction.user_id == account.user_id,
+            Transaction.currency == account.currency,
+            touching(account.id),
+            or_(Transaction.type != TransactionType.TRANSFER, Transaction.side.is_not(None)),
+        )
+        .values(currency=currency)
+    )
+    account.currency = currency
+
+
 def is_own(account: Account) -> bool:
     return account.type in OWN_ACCOUNT_TYPES
 

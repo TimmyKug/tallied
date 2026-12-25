@@ -38,7 +38,11 @@ only where stated. Use search_transactions with Tallied's query language, e.g.
 `is:pending`, `type:transfer`. Prefer summaries (overview, spending_by_category, cash_flow)
 for questions about totals. When categorising, use existing category names from
 list_categories ("Parent / Child"). Changes you make are recorded in the audit log under your
-name and never override edits the user made by hand."""
+name and never override edits the user made by hand.
+
+Totals are in the user's main currency (`currency` in overview), converted at each day's
+exchange rate. `unconverted` lists currencies without a rate: their amounts are missing from that
+total, so say so."""
 
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITE = ToolAnnotations(
@@ -170,6 +174,8 @@ def build(api: Api) -> Any:
             "total": page["total"],
             "sum_in": page["sum_in"],
             "sum_out": page["sum_out"],
+            "currency": page["currency"],
+            **({"unconverted": page["unconverted"]} if page["unconverted"] else {}),
             "transactions": [_split_brief(s) for s in page["items"]],
         }
 
