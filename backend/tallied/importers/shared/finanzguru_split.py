@@ -1,7 +1,8 @@
 """Finanzguru Split: the personal data download (JSON, "DSGVO-Self-Service").
 
-The app has no other export. The file holds every group with who paid and each share, but only
-the user's own name: the other members are just IDs, so their entries name the group instead.
+The app has no other export. The file has who paid and each share, but only of entries added
+from the user's own devices: what the others added is missing, so a group that doesn't end at
+zero is probably incomplete. The other members are just IDs, so bookings name the group.
 
 Shares are rounded to cents one by one and may miss the amount by a few. What the others owe is
 taken as it is, and the payer bears the difference, so that a group always adds up to zero.
@@ -102,4 +103,4 @@ def parse_finanzguru_split(data: bytes) -> SharedFile:
         for g in by_currency(gid, names.get(gid) or "Finanzguru Split", es):
             g.anonymous = True
             groups.append(g)
-    return SharedFile("finanzgurusplit", "Finanzguru Split", [ME], groups, errors)
+    return SharedFile("finanzgurusplit", "Finanzguru Split", [ME], groups, errors, complete=False)

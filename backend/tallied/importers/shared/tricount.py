@@ -32,6 +32,9 @@ from tallied.importers.shared import (
 )
 
 BASE = "https://api.tricount.bunq.com"
+# The service answers only its own app, in a recent version: under Tallied's name it refuses to
+# start a session, and an old version is told to update.
+_APP = "com.bunq.tricount.android:RELEASE:14.10.1:4160:ANDROID:15:C"
 _KEY = re.compile(r"[A-Za-z0-9_-]{6,64}")
 _ALLOWED = (
     ("POST", re.compile(r"/v1/session-registry-installation")),
@@ -63,6 +66,8 @@ def _request(client: httpx.Client, method: str, path: str, **kw: Any) -> list[di
         raise ImportErrorMessage("Tricount can't be reached; try again later") from e
     if r.status_code in (403, 404):
         raise ImportErrorMessage("Tricount doesn't know this link, or it isn't shared any more")
+    if r.status_code == 422 and "update your app" in r.text.lower():
+        raise ImportErrorMessage("Tricount wants a newer version of its app; Tallied needs an update")
     if r.status_code != 200:
         raise ImportErrorMessage(f"Tricount refused the request (status {r.status_code})")
     try:
@@ -89,7 +94,7 @@ def fetch_registry(link: str, transport: httpx.BaseTransport | None = None) -> d
         timeout=30,
         transport=transport,
         headers={
-            "User-Agent": "Tallied",
+            "User-Agent": _APP,
             "app-id": device,
             "X-Bunq-Client-Request-Id": str(uuid.uuid4()),
         },
@@ -102,7 +107,7 @@ def fetch_registry(link: str, transport: httpx.BaseTransport | None = None) -> d
             json={
                 "app_installation_uuid": device,
                 "client_public_key": public,
-                "device_description": "Tallied",
+                "device_description": "Android",
             },
         ):
             session.update(item)

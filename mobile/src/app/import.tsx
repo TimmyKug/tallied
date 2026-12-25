@@ -12,6 +12,7 @@ import { confirm } from "@/lib/confirm";
 import { date, isOwn, money, timeAgo } from "@/lib/format";
 import { type CsvConfig, DATE_FORMATS, type Detect, FORMAT_LABEL, groupBatches, type Batch, type ImportResult, MAPPABLE, type Preview } from "@/lib/imports";
 import { useAccounts, useLedgerRefresh } from "@/lib/queries";
+import { type PlanStep, planText, sortPlan, startsSkipped } from "@/lib/shared";
 import { alpha, useTheme } from "@/lib/theme";
 
 const PREVIEW_ROWS = 15;
@@ -35,6 +36,8 @@ export default function Import() {
   const [link, setLink] = useState("");
   // Shared expenses paid in cash (or from an account without a sync): book them there.
   const [paidFrom, setPaidFrom] = useState("");
+  // Bank payments the user said don't belong to an entry: [entry, transaction].
+  const [rejected, setRejected] = useState<[string, number][]>([]);
   const [detect, setDetect] = useState<Detect | null>(null);
   const [config, setConfig] = useState<CsvConfig | null>(null);
   const [preview, setPreview] = useState<{ count: number; errors: string[]; preview: Preview[] } | null>(null);
@@ -62,7 +65,7 @@ export default function Import() {
       setConfig(d.config ?? null);
       setPreview(null);
       if (d.account_id) setAccountId(String(d.account_id));
-      setFgMap(Object.fromEntries((d.accounts ?? []).map((a) => [a.key, a.account_id ? String(a.account_id) : "new"])));
+      setFgMap(Object.fromEntries((d.accounts ?? []).map((a) => [a.key, a.account_id ? String(a.account_id) : startsSkipped(d, a) ? "skip" : "new"])));
     },
   });
 
@@ -86,13 +89,30 @@ export default function Import() {
     return () => clearTimeout(t);
   }, [config, file, detect?.format]);
 
+  const sharedForm = (more: Record<string, string> = {}) =>
+    formFor(file, {
+      format: detect?.format ?? "",
+      accounts: JSON.stringify(fgMap),
+      me: detect?.me ?? "",
+      rejected: JSON.stringify(rejected),
+      ...(file ? {} : { link: link.trim() }),
+      ...(paidFrom ? { paid_from: paidFrom } : {}),
+      ...more,
+    });
+  // Shared expenses: the server runs the import without keeping it, and says what it did.
+  const plan = useQuery({
+    queryKey: ["import-plan", detect, fgMap, paidFrom, rejected],
+    queryFn: () => api<{ plan: PlanStep[] }>("POST", "/imports", { form: sharedForm({ dry_run: "true" }) }),
+    enabled: shared && !!detect?.me && Object.values(fgMap).some((v) => v !== "skip") && !result,
+    placeholderData: (old) => old,
+    retry: false,
+    gcTime: 0,
+  });
+
   const run = useMutation({
     mutationFn: () => {
       if (!detect || (!file && !link)) throw new Error("No file");
-      if (shared) {
-        const extra = { format: detect.format, accounts: JSON.stringify(fgMap), me: detect.me ?? "", ...(file ? {} : { link: link.trim() }), ...(paidFrom ? { paid_from: paidFrom } : {}) };
-        return api<ImportResult>("POST", "/imports", { form: formFor(file, extra) });
-      }
+      if (shared) return api<ImportResult>("POST", "/imports", { form: sharedForm() });
       if (multi) return api<ImportResult>("POST", "/imports", { form: formFor(file, { format: detect.format, accounts: JSON.stringify(fgMap) }) });
       const extra: Record<string, string> = { format: detect.format, account_id: accountId ?? String(own[0]?.id ?? "") };
       if (config) extra.config = JSON.stringify({ ...config, header_key: detect.header_key });
@@ -109,6 +129,7 @@ export default function Import() {
     setFile(null);
     setLink("");
     setPaidFrom("");
+    setRejected([]);
     setDetect(null);
     setConfig(null);
     setResult(null);
@@ -317,6 +338,11 @@ export default function Import() {
                       ? "Each group gets an account of its own. Its balance is what the others owe you, or what you owe them."
                       : `This file has ${detect.accounts?.length} account${detect.accounts?.length === 1 ? "" : "s"}. Choose where each one goes; categories, tags and notes from ${source} come along.`}
                   </T>
+                  {shared && detect.complete === false ? (
+                    <T v="small" tone="warn" style={{ marginBottom: 12 }}>
+                      {`This file only has what you added yourself. Groups that don't end at 0 probably lack what the others paid, so they start on "Don't import".`}
+                    </T>
+                  ) : null}
                   {detect.accounts?.map((a) => (
                     <Field key={a.key} label={a.name} hint={`${a.count} transactions · ${date(a.first_date)} – ${date(a.last_date)}${a.iban_last4 ? ` · IBAN ending ${a.iban_last4}` : ""}${detect.synced_from?.[fgMap[a.key]] ? ` · Your bank sync covers this account from ${date(detect.synced_from[fgMap[a.key]])}; only older transactions are imported.` : ""}${a.balance ? ` · Balance in ${source}: ${money(a.balance, a.currency)}` : ""}`}>
                       <Select
@@ -353,7 +379,7 @@ export default function Import() {
                 title={`Import ${multi ? fgCount : (shown?.count ?? 0)} transactions`}
                 variant="primary"
                 size="lg"
-                disabled={multi ? !fgCount || (shared && !detect.me) : !accountId || !shown?.count}
+                disabled={multi ? !fgCount || (shared && (!detect.me || plan.isFetching || !!plan.error)) : !accountId || !shown?.count}
                 loading={run.isPending}
                 onPress={() => run.mutate()}
               />
@@ -403,8 +429,19 @@ export default function Import() {
               </Card>
             )}
 
+            {shared ? (
+              <PlanCard
+                plan={fgCount && detect.me ? plan.data?.plan : undefined}
+                loading={plan.isFetching}
+                error={plan.error}
+                hint={!detect.me ? "Choose who you are first." : !fgCount ? "Choose at least one group to import." : null}
+                groups={(detect.accounts?.length ?? 0) > 1}
+                paidFrom={own.find((o) => String(o.id) === paidFrom)?.name}
+                onReject={(s) => s.bank && setRejected([...rejected, [s.id, s.bank.id]])}
+              />
+            ) : (
             <Card>
-              <CardHeader title="Preview" subtitle={shown?.errors?.length ? `${shown.errors.length} rows can't be read` : shared ? "What each entry changes between you and the others" : "First rows as Tallied will see them"} />
+              <CardHeader title="Preview" subtitle={shown?.errors?.length ? `${shown.errors.length} rows can't be read` : "First rows as Tallied will see them"} />
               {shown?.preview.slice(0, PREVIEW_ROWS).map((p, i) => (
                 <View key={i}>
                   {i > 0 && <Divider inset={16} />}
@@ -441,12 +478,69 @@ export default function Import() {
                 ) : null}
               </View>
             </Card>
+            )}
           </View>
         )}
         <ImportHistory />
         <NewAccount open={newAccount} onClose={() => setNewAccount(false)} onCreated={(a) => setAccountId(String(a.id))} />
       </Screen>
     </>
+  );
+}
+
+const PLAN_ROWS = 20;
+
+/** What importing shared expenses will do, entry by entry. */
+function PlanCard({ plan, loading, error, hint, groups, paidFrom, onReject }: { plan?: PlanStep[]; loading: boolean; error: unknown; hint: string | null; groups: boolean; paidFrom?: string; onReject: (s: PlanStep) => void }) {
+  const { c } = useTheme();
+  const [all, setAll] = useState(false);
+  const steps = sortPlan(plan ?? []);
+  const missing = steps.filter((s) => s.action === "missing").length;
+  return (
+    <Card>
+      <CardHeader
+        title="What will happen"
+        subtitle={hint ?? (plan ? (steps.length ? `Nothing is imported yet. ${missing ? `${missing} of ${steps.length} entries will be left out.` : "Every entry found its place."}` : "Nothing new: everything is imported already.") : "Comparing with your bank bookings…")}
+      />
+      {loading ? <ActivityIndicator color={c.accent} style={{ marginBottom: 8 }} /> : null}
+      {hint ? null : <ErrorNote error={error} />}
+      {steps.slice(0, all ? undefined : PLAN_ROWS).map((s, i) => (
+        <View key={`${s.group}${s.id}`} style={{ opacity: loading ? 0.6 : 1 }}>
+          {i > 0 && <Divider inset={16} />}
+          <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingVertical: 10, gap: 12 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T weight="medium">{s.title || "No description"}</T>
+              <T v="caption" tone="muted">
+                {date(s.date)}
+                {groups ? ` · ${s.group}` : ""}
+              </T>
+              <T v="caption" tone={s.action === "missing" ? "warn" : "muted"} style={{ marginTop: 2 }}>
+                {planText(s, paidFrom)}
+              </T>
+              {s.bank ? (
+                <>
+                  <T v="caption" style={{ marginTop: 4 }}>
+                    Bank: {s.bank.payee}, {date(s.bank.date)}, {s.bank.account}
+                  </T>
+                  <View style={{ flexDirection: "row" }}>
+                    <Button title="Not this one" size="sm" variant="ghost" disabled={loading} onPress={() => onReject(s)} />
+                  </View>
+                </>
+              ) : null}
+            </View>
+            <View style={{ alignItems: "flex-end" }}>
+              <Money value={s.cost} currency={s.currency} />
+              {(s.action === "linked" || s.action === "share" || s.action === "paid_from") && Number(s.mine) !== 0 ? (
+                <T v="caption" tone="muted">
+                  yours {money(s.mine ?? "0", s.currency)}
+                </T>
+              ) : null}
+            </View>
+          </View>
+        </View>
+      ))}
+      {steps.length > PLAN_ROWS && !all ? <Button title={`Show all ${steps.length}`} size="sm" variant="ghost" onPress={() => setAll(true)} /> : null}
+    </Card>
   );
 }
 

@@ -164,6 +164,39 @@ def test_changed_and_deleted_in_the_app(client, db, checking):
     assert accounts(client)["rome trip"] == 45
 
 
+def test_dry_run_tells_and_changes_nothing(client, db, checking):
+    bank(db, checking["id"], *BOOKINGS)
+    before = accounts(client)
+    r = run(client, dry_run="true")
+    assert accounts(client) == before and spending(db) == (102.0, 25.0)
+    assert [b["importer"] for b in client.get("/api/imports").json()] == ["camt"]
+    plan = {p["title"]: p for p in r["plan"]}
+    dinner = plan["Dinner Trattoria"]
+    assert (dinner["action"], dinner["mine"]) == ("linked", "30.00")
+    assert (dinner["bank"]["payee"], dinner["bank"]["account"]) == ("Trattoria Roma", "Checking")
+    assert (plan["Taxi"]["action"], plan["Taxi"]["mine"]) == ("share", "10.00")
+    assert plan["Ben paid Alex E."]["action"] == "transfer"
+    # Doing it gives what the preview said.
+    assert float(r["group_balances"][0]["tallied"]) == 25
+    run(client)
+    assert accounts(client)["rome trip"] == 25
+    assert run(client, HEAD + DINNER, dry_run="true")["plan"][0]["action"] == "removed"
+    assert accounts(client)["rome trip"] == 25
+
+
+def test_reject_a_match(client, db, checking):
+    bank(db, checking["id"], *BOOKINGS, ("2026-05-07", "-90.00", "Hardware store"))
+    plan = {p["title"]: p for p in run(client, dry_run="true")["plan"]}
+    dinner = plan["Dinner Trattoria"]
+    no = [[dinner["id"], dinner["bank"]["id"]]]
+    again = {p["title"]: p for p in run(client, dry_run="true", rejected=json.dumps(no))["plan"]}
+    dinner = again["Dinner Trattoria"]
+    assert dinner["bank"]["payee"] == "Hardware store"
+    no.append([dinner["id"], dinner["bank"]["id"]])
+    r = run(client, rejected=json.dumps(no))
+    assert r["linked"] == 0 and [m["description"] for m in r["not_found"]] == ["Dinner Trattoria"]
+
+
 def test_same_amount_at_two_payees_is_not_guessed(client, db, checking):
     bank(db, checking["id"], ("2026-05-02", "-90.00", "Shop A"), ("2026-05-02", "-90.00", "Shop B"))
     assert run(client)["linked"] == 0
@@ -281,6 +314,9 @@ def test_tricount_links_and_answers():
         fetch_registry("tAbCdEf123", service("nonsense"))
     with pytest.raises(ImportErrorMessage):
         parse_registry({"title": "x"})
+    old = httpx.MockTransport(lambda _: httpx.Response(422, text="Please update your app"))
+    with pytest.raises(ImportErrorMessage, match="newer version"):
+        fetch_registry("tAbCdEf123", old)
     with httpx.Client() as c, pytest.raises(RuntimeError):
         _request(c, "PUT", "/v1/user/5/registry")
 
@@ -328,6 +364,7 @@ def test_finanzguru_split(client, db, checking):
     )
     file = {"file": ("daten.json", json.dumps(FG_SPLIT))}
     d = client.post("/api/imports/detect", files=file).json()
+    assert d["complete"] is False
     assert (d["source"], d["people"], d["me"]) == ("Finanzguru Split", ["me"], "me")
     assert {a["name"]: a["balance"] for a in d["accounts"]} == {"Rome": "29.00", "Flat": "-4.20"}
     assert len(d["errors"]) == 1 and "Broken" in d["errors"][0]

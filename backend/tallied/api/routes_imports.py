@@ -374,6 +374,7 @@ def _detect_shared(db: Session, caller: Caller, sf: SharedFile, me: str | None) 
         ],
         "accounts": accounts,
         "people": sf.people,
+        "complete": sf.complete,
         "me": me,
         "account_id": None,
         "iban_last4": None,
@@ -406,8 +407,11 @@ def _import_shared(
     mapping: dict[str, Any],
     me: str | None,
     paid_from: int | None,
+    rejected: list[tuple[str, int]],
+    dry_run: bool,
 ) -> dict[str, Any]:
-    """Import a group of shared expenses, one account per currency.
+    """Import groups of shared expenses, one account per currency. With dry_run nothing is
+    kept: the same import runs and is rolled back, and `plan` tells what it would do.
 
     mapping: group key → Tallied account ID, "new" (create one) or "skip"."""
     uid = caller.user.id
@@ -446,12 +450,22 @@ def _import_shared(
     if cash is not None and cash.id in groups_only | {a.id for a in targets}:
         raise HTTPException(422, "choose the account you paid from, not a group's")
     totals: dict[str, Any] = {}
-    batches, balances = [], []
+    batches, balances, plan = [], [], []
     for (g, _), acct in zip(chosen, targets, strict=True):
         try:
-            batch, stats = import_group(
-                db, uid, acct, g, me, source=sf.source, filename=sf.title, paid_from=cash
+            batch, stats, steps = import_group(
+                db,
+                uid,
+                acct,
+                g,
+                me,
+                source=sf.source,
+                filename=sf.title,
+                paid_from=cash,
+                rejected=rejected,
+                notify=not dry_run,
             )
+            plan += steps
         except (ImportErrorMessage, ledger.LedgerError) as e:
             db.rollback()
             raise HTTPException(422, str(e)) from e
@@ -478,6 +492,9 @@ def _import_shared(
         for k, v in stats.as_dict().items():
             totals[k] = totals[k] + v if k in totals else v
     totals["errors"] = sf.errors + totals["errors"]
+    if dry_run:
+        db.rollback()
+        return {"plan": plan, "group_balances": balances, **totals}
     db.commit()
     return {
         "batch_id": batches[0]["batch_id"],
@@ -592,11 +609,16 @@ async def run_import(
     link: str | None = Form(None),
     me: str | None = Form(None),
     paid_from: int | None = Form(None),
+    rejected: str = Form("[]"),
+    dry_run: bool = Form(False),
     caller: Caller = Depends(require("write:transactions")),
     db: Session = Depends(get_db),
 ):
     if file is None and not link:
         raise HTTPException(422, "a file or a link is required")
+    """Import a file. For shared expenses (Splitwise, Finanzguru Split, a Tricount `link`),
+    dry_run answers with the plan and changes nothing, and `rejected` lists pairs of the plan's
+    entry ID and the ID of a bank booking that doesn't belong to it."""
     data = await _read(file) if file is not None and not link else b""
     filename = file.filename if file is not None else None
     if link or format in ("finanzguru", "firefly", *SOURCES):
@@ -607,10 +629,18 @@ async def run_import(
         if not isinstance(mapping, dict):
             raise HTTPException(422, "accounts must be an object")
         if link or format in SOURCES:
+            try:
+                pairs = [(str(entry), int(tx)) for entry, tx in json.loads(rejected)]
+            except (TypeError, ValueError) as e:
+                raise HTTPException(422, "rejected must be a list of pairs") from e
             sf = await run_in_threadpool(_parse_shared, data, filename, link)
-            return _import_shared(db, caller, sf, mapping, me, paid_from)
+            return _import_shared(db, caller, sf, mapping, me, paid_from, pairs, dry_run)
+        if dry_run:
+            raise HTTPException(422, "only shared expenses can be tried out")
         run = _import_finanzguru if format == "finanzguru" else _import_firefly
         return run(db, caller, data, mapping, filename)
+    if dry_run:
+        raise HTTPException(422, "only shared expenses can be tried out")
     if account_id is None:
         raise HTTPException(422, "account_id is required")
     fmt = format or detect_format(data, filename)

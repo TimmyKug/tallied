@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -118,11 +119,16 @@ def _words(*texts: str | None) -> set[str]:
 
 
 def _match(
-    db: Session, user_id: int, wanted: list[tuple[int, SharedEntry, Decimal]], groups: set[int]
+    db: Session,
+    user_id: int,
+    wanted: list[tuple[int, SharedEntry, Decimal]],
+    groups: set[int],
+    rejected: set[tuple[int, int]],
 ) -> dict[int, Transaction]:
     """The bank's booking for each payment, by position. `wanted` amounts are signed as the
     bank sees them. Bookings sharing a word with the entry are given out first; if several
-    payees fit equally well, none is taken rather than guessing."""
+    payees fit equally well, none is taken rather than guessing. `rejected`: pairs of position
+    and transaction ID that the user ruled out."""
     if not wanted:
         return {}
     days = [e.day for _, e, _ in wanted]
@@ -159,7 +165,8 @@ def _match(
         for t in free:
             late = (t.date - e.day).days
             if (
-                t.type != side
+                (i, t.id) in rejected
+                or t.type != side
                 or Decimal(t.amount) != abs(amount)
                 or t.currency != e.currency
                 or not -DAYS_BEFORE <= late <= DAYS_AFTER
@@ -222,14 +229,22 @@ def import_group(
     source: str,
     filename: str | None,
     paid_from: Account | None = None,
-) -> tuple[ImportBatch, SharedStats]:
+    rejected: Collection[tuple[str, int]] = (),
+    notify: bool = True,
+) -> tuple[ImportBatch, SharedStats, list[dict[str, Any]]]:
+    """Import a group's entries. Also returns the plan: what was done with each new entry, for
+    the preview, which runs this and rolls it back. `rejected`: the plan's entry IDs with the
+    ID of a bank booking that isn't theirs."""
     mine = [e for e in group.entries if e.net.get(me)]
     stats = SharedStats(total=len(mine))
     seen: dict[str, int] = {}
     todo: dict[str, SharedEntry] = {}
+    ids: dict[str, str] = {}  # the same for every account, unlike the hash
     for e in mine:
         n = seen[e.ref] = seen.get(e.ref, 0) + 1
-        todo[_hash(account, me, e, n)] = e
+        h = _hash(account, me, e, n)
+        todo[h] = e
+        ids[h] = hashlib.sha256(json.dumps([group.key, e.ref, n]).encode()).hexdigest()[:24]
 
     records = db.scalars(
         select(RawRecord).where(RawRecord.user_id == user_id, RawRecord.source == source)
@@ -252,6 +267,20 @@ def import_group(
     # Changed or deleted in the app, or deleted in Tallied (then it is booked again).
     gone = [r for r in records if r.payload["entry"] not in todo or r.transaction_id is None]
     stats.removed = len({r.payload["entry"] for r in gone if r.payload["entry"] not in todo})
+    plan: list[dict[str, Any]] = [
+        {
+            "id": key,
+            "group": group.name,
+            "action": "removed",
+            "date": p["date"],
+            "title": p["title"],
+            "currency": p["currency"],
+            "cost": p["cost"],
+        }
+        for key, p in {
+            r.payload["entry"]: r.payload for r in gone if r.payload["entry"] not in todo
+        }.items()
+    ]
     undo_records(db, user_id, gone)
     stats.duplicates = len(known & todo.keys())
 
@@ -268,7 +297,8 @@ def import_group(
         elif e.kind != INCOME and net > 0 and e.paid and e.paid.get(me):
             wanted.append((i, e, -e.paid[me]))
     groups = group_account_ids(db, user_id) | {account.id}
-    bank = _match(db, user_id, wanted, groups)
+    no = {(i, tx) for i, (h, _) in enumerate(new) for entry, tx in rejected if entry == ids[h]}
+    bank = _match(db, user_id, wanted, groups, no)
 
     def record(h: str, e: SharedEntry, tx: Transaction, where: Account, **more: Any) -> None:
         db.add(
@@ -316,6 +346,31 @@ def import_group(
         stats.created += 1
         return tx
 
+    def planned(
+        h: str, e: SharedEntry, action: str, mine: Decimal, tx: Transaction | None = None
+    ) -> None:
+        plan.append(
+            {
+                "id": ids[h],
+                "group": group.name,
+                "action": action,
+                "date": e.day.isoformat(),
+                "title": e.title,
+                "currency": e.currency,
+                "cost": str(e.cost),
+                "mine": str(mine),
+                "net": str(e.net[me]),
+                "payer": None if group.anonymous else e.payer,
+                "bank": tx
+                and {
+                    "id": tx.id,
+                    "date": tx.date.isoformat(),
+                    "payee": tx.payee,
+                    "account": (tx.source if ledger.is_own(tx.source) else tx.destination).name,
+                },
+            }
+        )
+
     fresh: list[Transaction] = []
     can_pay = paid_from is not None and paid_from.currency == account.currency
     for i, (h, e) in enumerate(new):
@@ -324,6 +379,7 @@ def import_group(
         tx = bank.get(i)
         if e.kind == SETTLEMENT:
             if tx is not None:
+                planned(h, e, "transfer", Decimal(0), tx)
                 # Each account keeps its own booking, with its own day, linked to the other's.
                 own = book(e, net, account, others)
                 transfers.link(db, tx, own, by=f"import:{source}")
@@ -331,10 +387,13 @@ def import_group(
                 stats.transfers_matched += 1
             elif can_pay and paid_from is not None:
                 record(h, e, book(e, net, account, others, transfer=paid_from.id), account)
+                planned(h, e, "paid_from", Decimal(0))
             else:
+                planned(h, e, "missing", Decimal(0))
                 stats.not_found.append(_missing(e, -net))
         elif e.kind == INCOME or net < 0:
             other = others if e.kind == INCOME or group.anonymous else e.payer
+            planned(h, e, "income" if e.kind == INCOME else "share", -net)
             tx = book(e, net, account, other)
             fresh.append(tx)
             record(h, e, tx, account)
@@ -344,9 +403,12 @@ def import_group(
                 tx = book(e, -paid, paid_from, e.title or group.name)
                 fresh.append(tx)
                 record(h, e, tx, paid_from)
+                planned(h, e, "paid_from", paid - net)
             elif tx is not None:
                 stats.linked += 1
+                planned(h, e, "linked", (paid or net) - net, tx)
             if tx is None:
+                planned(h, e, "missing", (paid - net) if paid else Decimal(0))
                 stats.not_found.append(_missing(e, -(paid or e.cost)))
                 continue
             back = book(e, net, account, others)
@@ -355,13 +417,13 @@ def import_group(
             ledger.check_refunds(db, back)
             record(h, e, back, account)
     db.flush()
-    process_new(db, user_id, fresh)
+    process_new(db, user_id, fresh, notify=notify)
     batch.status = "done"
     # source_account and me: what to suggest next time.
     batch.stats = {**stats.as_dict(), "source_account": group.key, "me": me}
     batch.finished_at = datetime.now(UTC)
     db.flush()
-    return batch, stats
+    return batch, stats, plan
 
 
 def _missing(e: SharedEntry, amount: Decimal) -> dict[str, str]:

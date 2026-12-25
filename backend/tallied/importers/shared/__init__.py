@@ -64,6 +64,8 @@ class SharedFile:
     people: list[str]
     groups: list[SharedGroup]
     errors: list[str] = field(default_factory=list)
+    # Whether everyone's entries are in it, so that the balances can be trusted.
+    complete: bool = True
 
 
 def by_currency(key: str, title: str, entries: list[SharedEntry]) -> list[SharedGroup]:

@@ -10,6 +10,8 @@ export type Detect = {
   /** Shared expenses: who is in the group, and which of them the user is (null: ask). */
   people?: string[];
   me?: string | null;
+  /** false: the file lacks what the others added. */
+  complete?: boolean;
   /** Firefly III: own account ID → first day its bank sync covers. */
   synced_from?: Record<string, string>;
   split_bookings?: number;

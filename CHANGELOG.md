@@ -90,7 +90,10 @@ First version.
   personal data download, all groups at once) and Tricount (a sharing link). A group
   becomes an account whose balance is what the others owe you. What others paid counts with
   your share; what you paid is matched with the bank's booking, of which only your share
-  counts as spent; paying each other back is a transfer. Payments the bank doesn't show are
+  counts as spent; paying each other back is a transfer. Before importing you see what will
+  happen to each entry and which bank payment it matched, and can reject a wrong match.
+  Finanzguru Split's file only has the entries you added yourself, so its groups that don't end
+  at zero aren't imported unless you pick them. Payments the bank doesn't show are
   listed and left out, or booked in an account you choose (cash). Importing a group again
   follows what was changed or deleted in the app, and an import can be undone. Tricount has no
   official way to read a group, so this may stop working.
