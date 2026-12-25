@@ -66,6 +66,7 @@ CSV_COLUMNS = [
     "id",
     "transaction",
     "refund_of",
+    "linked_to",
 ]
 
 
@@ -115,7 +116,7 @@ def transactions_csv(
         for tx in db.scalars(stmt):
             own_dst = tx.destination.type in OWN_ACCOUNT_TYPES
             own_src = tx.source.type in OWN_ACCOUNT_TYPES
-            if own_src and own_dst:  # transfer: from the source account's side
+            if own_src and own_dst and tx.side != "destination":  # transfer: from the paying side
                 account, other, amount = tx.source, tx.destination, -tx.amount
             elif own_dst:
                 account, other, amount = tx.destination, tx.source, tx.amount
@@ -140,6 +141,7 @@ def transactions_csv(
                     tx.id,
                     tx.group_id,
                     tx.refund_of_id or "",
+                    tx.linked_id or "",
                 ]
             )
         return buf.getvalue()

@@ -456,11 +456,7 @@ def _align_opening_balance(db: Session, acct: Account, balance: Decimal) -> None
         acct.id, Decimal(0)
     )
     acct.opening_balance = balance - ours
-    first = db.scalar(
-        select(func.min(Transaction.date)).where(
-            (Transaction.source_id == acct.id) | (Transaction.destination_id == acct.id)
-        )
-    )
+    first = db.scalar(select(func.min(Transaction.date)).where(ledger.touching(acct.id)))
     acct.opening_date = (first - timedelta(days=1)) if first else date.today()
     db.flush()
 

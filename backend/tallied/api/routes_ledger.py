@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -25,6 +25,7 @@ from tallied.api.schemas import (
     GroupOut,
     HoldingsIn,
     HoldingsOut,
+    LinkIn,
     PartsIn,
     SplitOut,
     SplitUpdate,
@@ -177,6 +178,10 @@ def delete_account(
         raise HTTPException(
             409, f"account has {used} transactions; deactivate it or merge it instead"
         )
+    # Other accounts' own bookings of transfers with it: ordinary payments from now on.
+    for tx in db.scalars(select(Transaction).where(ledger.naming(acct.id))).all():
+        transfers.to_payment(db, tx)
+    db.flush()
     db.delete(acct)
     audit.record(
         db,
@@ -196,9 +201,9 @@ def reset_account(
     caller: Caller = Depends(require("write:transactions")),
     db: Session = Depends(get_db),
 ):
-    """Empty an account: delete every transaction touching it (whole bookings, so a transfer
-    also disappears from the other account), forget its imported rows so the same files can
-    be imported again, and clear its opening balance. The account itself stays."""
+    """Empty an account: delete all its transactions, forget its imported rows so the same
+    files can be imported again, and clear its opening balance. A transfer stays in the other
+    account if that has its own booking of it. The account itself stays."""
     from sqlalchemy import delete, update
 
     from tallied.db.models import ImportBatch, RawRecord
@@ -657,6 +662,91 @@ def refund_candidates(
     ).all()
 
 
+@router.get("/transactions/{split_id}/link-candidates", response_model=list[SplitOut])
+def link_candidates(
+    split_id: int,
+    q: str = "",
+    limit: int = Query(20, ge=1, le=100),
+    caller: Caller = Depends(require("read")),
+    db: Session = Depends(get_db),
+):
+    """What could be the other side of this transfer: money that arrived in another of your
+    accounts, or left one. Same amount first, then the nearest date."""
+    tx = _own_transaction(db, caller, split_id)
+    try:
+        conds = [Transaction.user_id == caller.user.id, build_filter(q, caller.user.id)]
+    except (SearchError, ValueError) as e:
+        raise _422(e) from e
+    return db.scalars(
+        select(Transaction)
+        .where(*conds, *transfers.candidates(tx))
+        .options(*_SPLIT_LOAD)
+        .order_by(
+            and_(Transaction.amount == tx.amount, Transaction.currency == tx.currency).desc(),
+            func.abs(Transaction.date - tx.date),
+            Transaction.id.desc(),
+        )
+        .limit(limit)
+    ).all()
+
+
+@router.put("/transactions/{split_id}/link", response_model=GroupOut)
+def link_transactions(
+    split_id: int,
+    body: LinkIn,
+    caller: Caller = Depends(require("write:transactions")),
+    db: Session = Depends(get_db),
+):
+    """Make two transactions the two sides of one transfer. Both stay, each in its account."""
+    tx, other = _own_transaction(db, caller, split_id), _own_transaction(db, caller, body.other_id)
+    try:
+        transfers.link(db, tx, other, "user" if caller.acts_as_owner else caller.actor)
+    except LedgerError as e:
+        raise _422(e) from e
+    _audit_link(db, caller, "link", tx, other.id)
+    db.commit()
+    return ledger.load_group(db, caller.user.id, tx.group_id)
+
+
+@router.delete("/transactions/{split_id}/link", response_model=GroupOut)
+def unlink_transactions(
+    split_id: int,
+    caller: Caller = Depends(require("write:transactions")),
+    db: Session = Depends(get_db),
+):
+    """Undo a link: the two become ordinary spending and income, and stay that way."""
+    tx = _own_transaction(db, caller, split_id)
+    other_id = tx.linked_id
+    try:
+        transfers.unlink(db, tx, "user" if caller.acts_as_owner else caller.actor)
+    except LedgerError as e:
+        raise _422(e) from e
+    _audit_link(db, caller, "unlink", tx, other_id)
+    db.commit()
+    return ledger.load_group(db, caller.user.id, tx.group_id)
+
+
+def _own_transaction(db: Session, caller: Caller, split_id: int) -> Transaction:
+    tx = db.get(Transaction, split_id)
+    if not tx or tx.user_id != caller.user.id:
+        raise HTTPException(404, "transaction not found")
+    return tx
+
+
+def _audit_link(
+    db: Session, caller: Caller, action: str, tx: Transaction, other_id: int | None
+) -> None:
+    audit.record(
+        db,
+        user_id=caller.user.id,
+        actor=caller.actor,
+        action=action,
+        object_type="transaction",
+        object_id=tx.id,
+        after={"other": other_id},
+    )
+
+
 ANNOTATION_FIELDS = {"description", "category_id", "budget_id", "tags", "notes", "reviewed"}
 LEDGER_FIELDS = {"date", "amount", "source_id", "destination_id", "pending"}
 
@@ -826,6 +916,11 @@ def update_transaction(
                 else tx.destination
             )
             new_type = ledger.infer_type(src, dst)
+            if (src.id, dst.id) != (tx.source_id, tx.destination_id) and tx.side:
+                # Not that transfer any more; the other account keeps its own booking.
+                if tx.linked_id and (other := db.get(Transaction, tx.linked_id)):
+                    other.linked_id = None
+                tx.side = tx.linked_id = None
             if len(whole) > 1 and new_type != tx.type:
                 raise LedgerError("only income and expenses can be split; undo the split first")
             for part in whole:

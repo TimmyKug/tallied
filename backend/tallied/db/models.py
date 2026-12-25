@@ -301,6 +301,7 @@ class Transaction(Timestamped, Base):
         Index("ix_tx_external", "user_id", "external_id"),
         Index("ix_tx_group", "group_id"),
         Index("ix_tx_refund_of", "refund_of_id"),
+        Index("ix_tx_linked", "linked_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -328,6 +329,14 @@ class Transaction(Timestamped, Base):
     # Money that came back for an expense (a friend paying their share, a returned order):
     # this deposit then isn't income, it lowers what the expense counts as spent.
     refund_of_id: Mapped[int | None] = mapped_column(
+        ForeignKey("transactions.id", ondelete="SET NULL")
+    )
+    # A transfer that both accounts' statements list is two bookings, one per account, linked
+    # to each other. `side` is the account a booking belongs to ("source" or "destination")
+    # and the only one whose balance it changes; NULL: the one record of the transfer there
+    # is (cash withdrawn, entered by hand), which counts for both accounts.
+    side: Mapped[str | None] = mapped_column(String(16))
+    linked_id: Mapped[int | None] = mapped_column(
         ForeignKey("transactions.id", ondelete="SET NULL")
     )
     pending: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -359,6 +368,9 @@ class Transaction(Timestamped, Base):
         passive_deletes=True,
         order_by="Transaction.date",
     )
+    linked: Mapped[Transaction | None] = relationship(
+        foreign_keys=[linked_id], remote_side=[id], viewonly=True
+    )
     raw_records: Mapped[list[RawRecord]] = relationship(viewonly=True, order_by="RawRecord.id")
 
     @property
@@ -382,6 +394,17 @@ class Transaction(Timestamped, Base):
     @property
     def refunded(self) -> Decimal:
         return sum((Decimal(r.amount) for r in self.refunds), Decimal(0))
+
+    @property
+    def own_account(self) -> Account:
+        """The account whose booking this is; a transfer's only record: the paying one."""
+        if self.side == "destination" or self.source.type not in OWN_ACCOUNT_TYPES:
+            return self.destination
+        return self.source
+
+    @property
+    def account(self) -> str:
+        return self.own_account.name
 
     @property
     def payee(self) -> str:

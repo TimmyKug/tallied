@@ -12,6 +12,7 @@ Examples::
     after:2026-01-01 before:2026-02-01
     type:withdrawal|deposit|transfer
     is:pending is:reviewed is:uncategorized is:split is:refund is:refunded
+    is:linked                    a transfer whose other booking is known too
     has:notes has:tags has:attachment
     origin:connection origin:file origin:manual
                                  synced, imported from a file, or neither; also a kind of
@@ -226,11 +227,17 @@ def _condition(term: Term, user_id: int) -> ColumnElement[bool]:
             cond = or_(cond, src.id == int(v))
         own_types = ("asset", "liability", "cash")
         type_cond = src.type.in_(own_types) if key == "account" else src.type.notin_(own_types)
+        sides = [src.id == Transaction.source_id, src.id == Transaction.destination_id]
+        if key == "account":  # not the other account's own booking of a transfer
+            sides = [
+                and_(c, or_(Transaction.side.is_(None), Transaction.side == side))
+                for c, side in zip(sides, ("source", "destination"), strict=True)
+            ]
         return exists(
             select(1)
             .select_from(src)
             .where(
-                or_(src.id == Transaction.source_id, src.id == Transaction.destination_id),
+                or_(*sides),
                 type_cond,
                 cond,
             )
@@ -245,6 +252,7 @@ def _condition(term: Term, user_id: int) -> ColumnElement[bool]:
         no_category = and_(Transaction.category_id.is_(None), Transaction.refund_of_id.is_(None))
         flags: dict[str, Any] = {
             "refund": Transaction.refund_of_id.is_not(None),
+            "linked": Transaction.linked_id.is_not(None),
             "pending": Transaction.pending.is_(True),
             "reviewed": Transaction.reviewed.is_(True),
             "uncategorized": no_category,

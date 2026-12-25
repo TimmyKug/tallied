@@ -69,7 +69,10 @@ def _split_brief(s: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": s["id"],
         "date": s["date"],
-        "amount": ("-" if own_out and s["type"] != "transfer" else "") + s["amount"],
+        "amount": (
+            "-" if s.get("side") == "source" or (own_out and s["type"] != "transfer") else ""
+        )
+        + s["amount"],
         "currency": s["currency"],
         "type": s["type"],
         "from": s["source"]["name"],
@@ -83,6 +86,7 @@ def _split_brief(s: dict[str, Any]) -> dict[str, Any]:
             else {}
         ),
         **({"refund_of": s["refund_of"]["id"]} if s.get("refund_of") else {}),
+        **({"linked_to": s["linked"]["id"]} if s.get("linked") else {}),
         **({"refunded": s["refunded"]} if s.get("refunds") else {}),
         **({"pending": True} if s.get("pending") else {}),
         **({"notes": s["notes"][:200]} if s.get("notes") else {}),

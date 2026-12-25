@@ -529,9 +529,9 @@ def _net(g: TransactionGroup) -> dict[int, Decimal]:
     """What the booking does to each own account."""
     out: dict[int, Decimal] = defaultdict(Decimal)
     for t in g.splits:
-        if ledger.is_own(t.source):
+        if ledger.is_own(t.source) and t.side != "destination":
             out[t.source_id] -= t.amount
-        if ledger.is_own(t.destination):
+        if ledger.is_own(t.destination) and t.side != "source":
             out[t.destination_id] += t.amount
     return dict(out)
 
@@ -626,6 +626,13 @@ def merge_groups(
         raw.transaction_id = target.id
     if keep.title is None:
         keep.title = drop.title
+    theirs = drop.splits[0]
+    if target.linked_id is None and target.type == theirs.type == TransactionType.TRANSFER:
+        # The transfer's other booking stays linked.
+        other = db.get(Transaction, theirs.linked_id) if theirs.linked_id else None
+        if other is not None:
+            target.side, target.linked_id = theirs.side, other.id
+            other.linked_id = target.id
     db.flush()
     for t in drop.splits:
         db.expire(t, ["refunds"])
@@ -640,6 +647,7 @@ def merge_groups(
         before={"merged": before},
     )
     db.flush()
+    transfers.separate(db, target)
     return kept_id, dropped_id
 
 
@@ -926,7 +934,7 @@ def merge_accounts(
     between = db.scalar(
         select(func.count())
         .select_from(Transaction)
-        .where(ledger.touching(src.id), ledger.touching(dst.id))
+        .where(ledger.naming(src.id), ledger.naming(dst.id))
     )
     if between:
         raise LedgerError(
@@ -953,7 +961,7 @@ def merge_accounts(
         for p in _list_pairs(dst_id, _bookings(db, user_id, src_id), _bookings(db, user_id, dst_id))
         if p.sure
     ]
-    for t in db.scalars(select(Transaction).where(ledger.touching(src_id))).all():
+    for t in db.scalars(select(Transaction).where(ledger.naming(src_id))).all():
         if t.source_id == src_id:
             t.source = dst
         if t.destination_id == src_id:
