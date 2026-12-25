@@ -54,6 +54,11 @@ First version.
   accounts is sent, and only if you have more than one currency; `TALLIED_EXCHANGE_RATES_URL`
   names another server or turns it off. New in the API: `GET /api/insights/currencies`,
   `unconverted` and `currency` next to totals.
+- Pending payments that are never booked (a released hotel deposit, or a payment booked at
+  another amount) are removed once the bank has stopped listing them for three days, unless
+  you wrote a note on them or linked them yourself.
+- Pending payments over FinTS: ones the bank dates after today (card payments on a weekend)
+  and ones from banks that only send MT940 are imported too.
 - Bank sync over FinTS (German banks), read-only by construction, with app approval
   (decoupled TAN) and reminders before the 90-day approval runs out.
 - Trade Republic sync through pytr (optional `traderepublic` extra; unofficial API):

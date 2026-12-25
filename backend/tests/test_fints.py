@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 import inspect
 import pkgutil
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +14,7 @@ import fints.segments
 import pytest
 from fints.client import NeedTANResponse
 from fints.segments.base import FinTS3Segment
+from sqlalchemy import select
 
 from tallied.importers.fints import guard
 from tallied.importers.fints import sync as fsync
@@ -94,7 +95,7 @@ class FakeBank:
             )
         ]
 
-    def get_transactions_xml(self, account, start, end):
+    def get_transactions_xml(self, account, start, end=None):
         return [(DATA / "camt052.xml").read_bytes()], []
 
     def get_balance(self, account):
@@ -236,7 +237,7 @@ class PagedCamtBank(FakeBank):
         super().__exit__(*exc)
         self._standing_dialog = None
 
-    def get_transactions_xml(self, account, start, end):
+    def get_transactions_xml(self, account, start, end=None):
         self._touchdown_dialog = self._standing_dialog
         return FakeTan()
 
@@ -271,7 +272,7 @@ def test_statement_pages_after_approval_use_the_resumed_dialog(client, fints_on,
 def test_pages_without_pending_entries(client, fints_on, monkeypatch):
     # python-fints adds None to the pending list for a page without pending entries.
     class NoPending(FakeBank):
-        def get_transactions_xml(self, account, start, end):
+        def get_transactions_xml(self, account, start, end=None):
             return [(DATA / "camt052.xml").read_bytes()], [None, None]
 
     monkeypatch.setattr(fsync, "make_client", lambda conn: NoPending())
@@ -279,6 +280,82 @@ def test_pages_without_pending_entries(client, fints_on, monkeypatch):
     r = client.post(f"/api/bank-connections/{conn['id']}/sync")
     assert r.status_code == 200, r.text
     assert r.json()["accounts"][0]["imported"] == 4
+
+
+def test_pending_payments_dated_after_today_are_asked_for(client, fints_on, monkeypatch, db):
+    """Banks date weekend card payments on Monday: an end date of today would hide them."""
+
+    class Weekend(FakeBank):
+        def get_transactions_xml(self, account, start, end=None):
+            assert end is None
+            return super().get_transactions_xml(account, start)
+
+    monkeypatch.setattr(fsync, "make_client", lambda conn: Weekend())
+    conn = _connect(client)
+    assert client.post(f"/api/bank-connections/{conn['id']}/sync").status_code == 200
+
+
+def _mt940(day: str, amount: str, name: str, *, pending: bool = False) -> bytes:
+    head = ":34F:EUR0,\r\n" if pending else ":60F:C260301EUR100,00\r\n"
+    foot = ":90D:1EUR25,50\r\n-" if pending else ":62F:C260301EUR90,00\r\n-"
+    return (
+        f"\r\n:20:STARTUMS\r\n:25:12345678/0532013000\r\n:28C:0\r\n{head}"
+        f":61:{day}{day[2:]}D{amount}NMSCNONREF\r\n:86:105?00KARTENZAHLUNG?20{name}?32{name}\r\n"
+        f"{foot}"
+    ).encode("iso-8859-1")
+
+
+@pytest.mark.parametrize("unreadable", [False, True])
+def test_pending_payments_of_a_bank_without_camt(client, fints_on, monkeypatch, db, unreadable):
+    from fints.exceptions import FinTSUnsupportedOperation
+
+    from tallied.db.models import Transaction
+    from tallied.importers.fints.client import TalliedFinTSClient
+
+    sent = []
+
+    class Mt940Bank(FakeBank):
+        get_transactions_mt940 = TalliedFinTSClient.get_transactions_mt940
+
+        def get_transactions_xml(self, account, start, end=None):
+            raise FinTSUnsupportedOperation("no camt")
+
+        def _get_dialog(self):
+            return nullcontext()
+
+        def _find_highest_supported_command(self, *commands):
+            return commands[-1]
+
+        def _fetch_with_touchdowns(self, dialog, command, processor, kind):
+            sent.append(command(None))
+            waiting = _mt940("260330", "25,50", "Shop B", pending=True)
+            if unreadable:
+                waiting = b":61:garbage"
+            return processor(
+                [
+                    SimpleNamespace(
+                        statement_booked=_mt940("260301", "10,00", "Shop A"),
+                        statement_pending=None,
+                    ),
+                    SimpleNamespace(statement_booked=b"", statement_pending=waiting),
+                ]
+            )
+
+        def get_sepa_accounts(self):
+            from fints.models import SEPAAccount
+
+            return [
+                SEPAAccount("DE89370400440532013000", "TESTDEFFXXX", "0532013000", "", "12345678")
+            ]
+
+    monkeypatch.setattr(fsync, "make_client", lambda conn: Mt940Bank())
+    conn = _connect(client)
+    r = client.post(f"/api/bank-connections/{conn['id']}/sync")
+    assert r.status_code == 200, r.text
+    assert sent[0].date_start and sent[0].date_end is None
+    rows = db.execute(select(Transaction.amount, Transaction.pending)).all()
+    expected = [(Decimal("10.00"), False)] + ([] if unreadable else [(Decimal("25.50"), True)])
+    assert sorted(tuple(r) for r in rows) == expected
 
 
 def test_python_fints_still_pages_on_the_remembered_dialog():
@@ -520,11 +597,10 @@ class _MechClient:
 def test_choosing_a_tan_method_keeps_the_banks_parameters(client, fints_on, db, monkeypatch):
     """Choosing SecureGo (946) used to drop the saved client state, so the next step looked
     the method up in an empty list and failed with KeyError '946'."""
-    import fints.client
-
+    import tallied.importers.fints.client
     from tallied.db.models import BankConnection
 
-    monkeypatch.setattr(fints.client, "FinTS3PinTanClient", _MechClient)
+    monkeypatch.setattr(tallied.importers.fints.client, "TalliedFinTSClient", _MechClient)
     conn = _connect(client)
     row = db.get(BankConnection, conn["id"])
     row.client_state = fsync._box().encrypt(b"state")
@@ -540,11 +616,10 @@ def test_choosing_a_tan_method_keeps_the_banks_parameters(client, fints_on, db, 
 def test_tan_method_without_saved_state_fetches_the_banks_parameters_first(
     client, fints_on, db, monkeypatch
 ):
-    import fints.client
-
+    import tallied.importers.fints.client
     from tallied.db.models import BankConnection
 
-    monkeypatch.setattr(fints.client, "FinTS3PinTanClient", _MechClient)
+    monkeypatch.setattr(tallied.importers.fints.client, "TalliedFinTSClient", _MechClient)
     conn = _connect(client)
     row = db.get(BankConnection, conn["id"])
     row.tan_mechanism, row.client_state = "946", None

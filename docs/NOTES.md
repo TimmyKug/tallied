@@ -299,6 +299,17 @@ UI that is pleasant to use. Records *and* budgeting.
   in euros, so the currency can be edited; bookings in the account's old currency follow. Known
   gap: a balance still adds up bookings in another currency than its account's as they are
   (converting them would shift opening balances aligned with the bank); the pages point such
-  accounts out. Savings goals have no currency of their own: they are in the main one, and
-  changing it leaves their numbers as they are (Phoenix's choice). App 0.2.15.
+  accounts out. Savings goals have no currency of their own, Phoenix wants them in the main
+  one; changing it leaves their numbers as they are. App 0.2.15.
+- 2026-12-25: pending bookings a connection stops listing are removed (`importers/unlisted.py`).
+  Only a complete fetch that covers the booking's day counts, and only after three days,
+  because banks drop a pending booking over a weekend before they list the booked one. Syncs
+  reach back to the oldest pending booking (at most 80 days) for this; bookings the user
+  deleted in that stretch stay deleted. Kept: ones entered by hand or from a file, and ones
+  with the user's notes, a refund or a transfer link made by hand. A category or tags don't
+  keep one. Removals are in the audit log, and a booking the bank lists again comes back.
+- 2026-12-25: FinTS fetches have no end date any more: banks date weekend card payments on the
+  next banking day, so "until today" hid them. The MT940 fallback now reads the pending part
+  (MT942) too, through our own `fints/client.py`, since python-fints leaves it out or mixes it
+  with the booked ones.
 - Next: YNAB import, OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

@@ -74,6 +74,8 @@ to be sure, it asks under **Duplicates** (linked from Accounts); you can also me
 accounts yourself (account → Edit → "Same bank account as").
 
 Pending card payments appear as pending and turn into booked ones when the bank books them.
+One the bank stops listing without booking it (a released hotel deposit) is removed after
+three days, unless you wrote a note on it or linked it to something yourself.
 
 ### PayPal
 
