@@ -8,6 +8,10 @@ export class SearchError extends Error {}
 type Lookup = { categories: Category[]; subscriptions: Subscription[]; budgets: { id: number; name: string }[] };
 type Test = (s: Split) => boolean;
 
+/** The accounts whose balance this booking changes: not the other one of a transfer that is
+ *  one account's own booking (`side`). */
+const sides = (s: Split) => (s.side ? [s[s.side]] : [s.source, s.destination]);
+
 const OWN = ["asset", "liability", "cash"];
 const KEYS = ["amount", "date", "after", "before", "category", "tag", "payee", "account", "type", "is", "has", "origin", "subscription", "budget", "id"];
 const TYPES = ["withdrawal", "deposit", "transfer", "opening", "reconciliation"];
@@ -101,13 +105,14 @@ function condition(key: string | null, op: string, v: string, { categories, subs
     case "payee":
       return (s) => [s.source, s.destination].some((a) => !OWN.includes(a.type) && has(a.name));
     case "account":
-      return (s) => [s.source, s.destination].some((a) => OWN.includes(a.type) && (has(a.name) || String(a.id) === v));
+      return (s) => sides(s).some((a) => OWN.includes(a.type) && (has(a.name) || String(a.id) === v));
     case "type":
       if (!TYPES.includes(low)) throw new SearchError(`unknown type '${v}'`);
       return (s) => s.type === low;
     case "is":
       if (low === "refund") return (s) => s.refund_of !== null;
       if (low === "refunded") return (s) => s.refunds.length > 0;
+      if (low === "linked") return (s) => !!s.linked;
       if (low === "pending") return (s) => s.pending;
       if (low === "reviewed") return (s) => s.reviewed;
       if (low === "split") return (s) => s.group_parts > 1;
@@ -151,13 +156,13 @@ export function filter(query: string, lookup: Lookup): Test {
 export function page(all: Split[], q: string, lookup: Lookup, opts: { accountId?: number; limit: number; offset: number }): TxPage {
   const id = opts.accountId;
   const test = filter(q, lookup);
-  const found = all.filter((s) => (id === undefined || s.source.id === id || s.destination.id === id) && test(s));
+  const found = all.filter((s) => (id === undefined || sides(s).some((a) => a.id === id)) && test(s));
   const mine = (a: Split["source"]) => (id === undefined ? OWN.includes(a.type) : a.id === id);
   let sumIn = 0;
   let sumOut = 0;
   for (const s of found) {
-    if (mine(s.destination)) sumIn += units(s.amount);
-    else if (mine(s.source)) sumOut += units(s.amount);
+    if (s.side !== "source" && mine(s.destination)) sumIn += units(s.amount);
+    else if (s.side !== "destination" && mine(s.source)) sumOut += units(s.amount);
   }
   return {
     items: found.slice(opts.offset, opts.offset + opts.limit),
@@ -180,5 +185,27 @@ export function refundCandidates(all: Split[], tx: Split, q: string, lookup: Loo
   return all
     .filter((s) => s.currency === tx.currency && fits(s) && test(s))
     .sort((a, b) => Number(units(b.amount) === room) - Number(units(a.amount) === room) || days(a) - days(b) || b.id - a.id)
+    .slice(0, 20);
+}
+
+/** GET /transactions/{id}/link-candidates: same amount first, then the nearest date. */
+export function linkCandidates(all: Split[], tx: Split, q: string, lookup: Lookup): Split[] {
+  const test = filter(q, lookup);
+  const free = (s: Split) => !s.linked && s.group_parts === 1 && !s.refund_of && !s.refunds.length;
+  const can = (s: Split, side: "source" | "destination") =>
+    s.type === "transfer" ? !s.side || s.side === side : s.type === (side === "source" ? "withdrawal" : "deposit");
+  // The only record of a transfer with some other account can't be a side of this one.
+  const pair = (out: Split, into: Split) =>
+    can(out, "source") &&
+    can(into, "destination") &&
+    out.source.id !== into.destination.id &&
+    (out.type !== "transfer" || out.destination.id === into.destination.id) &&
+    (into.type !== "transfer" || into.source.id === out.source.id);
+  const same = (s: Split) => Number(s.currency === tx.currency && units(s.amount) === units(tx.amount));
+  const days = (s: Split) => Math.abs(Date.parse(s.date) - Date.parse(tx.date));
+  if (!free(tx)) return [];
+  return all
+    .filter((s) => s.id !== tx.id && free(s) && (pair(tx, s) || pair(s, tx)) && test(s))
+    .sort((a, b) => same(b) - same(a) || days(a) - days(b) || b.id - a.id)
     .slice(0, 20);
 }

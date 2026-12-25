@@ -2,14 +2,14 @@ import { Clock, Lock, Split as SplitIcon } from "lucide-react";
 import { useMemo } from "react";
 import { counterparty, cx, money, signedAmount, toNum, transferSide } from "@/lib/format";
 import { categoryIndex, useCategories } from "@/lib/queries";
-import { partText, startsGroup } from "@/lib/splits";
+import { ownAccount, partText, startsGroup } from "@/lib/splits";
 import type { Split } from "@/lib/types";
 import { OriginMarks } from "./Origins";
 import { CategoryDot, Initials, Money } from "./ui";
 
 /** One transaction in a list, or one part of a split below the transaction it belongs to
  *  (shown above the first part; `previous` is the row before this one). In the list of one
- *  account, `account` gives transfers their direction. */
+ *  account, `account` gives a transfer that stands for both accounts its direction. */
 export function TxRow({
   s,
   previous,
@@ -36,7 +36,6 @@ export function TxRow({
   const isPart = s.group_parts > 1;
   const text = partText(s);
   const name = isPart ? text || s.category?.name || "Part" : counterparty(s);
-  const ownAccount = s.type === "deposit" ? s.destination.name : s.source.name;
   const row = (
     <div
       role="button"
@@ -88,7 +87,7 @@ export function TxRow({
           className={cx("text-sm font-semibold", transfer ? (side > 0 ? "text-pos-dim" : side < 0 ? "text-neg-dim" : "text-muted") : amount > 0 ? "text-pos" : amount < 0 && "text-neg")}
         />
         {toNum(s.refunded) > 0 && <div className="text-[11px] text-pos">{money(s.refunded, s.currency)} refunded</div>}
-        {showAccount && !isPart && !transfer && <div className="max-w-[9rem] truncate text-[11px] text-faint">{ownAccount}</div>}
+        {showAccount && !isPart && (!transfer || s.side) && <div className="max-w-[9rem] truncate text-[11px] text-faint">{ownAccount(s)}</div>}
         {s.tags.length > 0 && (
           <div className="mt-0.5 flex justify-end gap-1">
             {s.tags.slice(0, 2).map((t) => (
@@ -126,7 +125,7 @@ export function TxRow({
         </div>
         <div className="shrink-0 text-right">
           <Money value={total} currency={s.currency} signed className={cx("text-sm font-semibold", total > 0 ? "text-pos" : total < 0 && "text-neg")} />
-          {showAccount && <div className="max-w-[9rem] truncate text-[11px] text-faint">{ownAccount}</div>}
+          {showAccount && <div className="max-w-[9rem] truncate text-[11px] text-faint">{ownAccount(s)}</div>}
         </div>
       </div>
       {row}

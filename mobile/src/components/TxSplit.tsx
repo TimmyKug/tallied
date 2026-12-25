@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Split as SplitIcon, Undo2, X } from "lucide-react-native";
+import { ArrowLeftRight, Plus, Split as SplitIcon, Undo2, Unlink, X } from "lucide-react-native";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { get } from "@/lib/api";
-import { amountInput, counterparty, date, money, parseAmount, toNum } from "@/lib/format";
-import { categoryIndex, useCategories, useSplit, useUpdateSplit } from "@/lib/queries";
-import { complete, counterpart, left, partText } from "@/lib/splits";
+import { amountInput, counterparty, date, money, parseAmount, signedAmount, toNum } from "@/lib/format";
+import { categoryIndex, useCategories, useLink, useSplit, useUpdateSplit } from "@/lib/queries";
+import { complete, counterpart, left, linkable, ownAccount, partText } from "@/lib/splits";
 import { useTheme } from "@/lib/theme";
 import type { Group, Split } from "@/lib/types";
 import { type CategoryPick, CategoryPicker } from "./CategoryPicker";
@@ -283,6 +283,96 @@ export function Refunds({ s }: { s: Split }) {
             {expense
               ? `Payments up to ${money(open, s.currency)}. If you got more than that, split the incoming payment first.`
               : `Expenses with at least ${money(s.amount, s.currency)} left. If this payment covers several, split it first.`}
+          </T>
+        </SheetBody>
+      </Sheet>
+    </View>
+  );
+}
+
+/** The two sides of a transfer, each a booking of its own account: open the other one, undo
+ *  the link, or choose the other one by hand. */
+export function LinkedBooking({ s, onOpen }: { s: Split; onOpen: (id: number) => void }) {
+  const { c } = useTheme();
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [q, setQ] = useState("");
+  const link = useLink();
+  const toast = useToast();
+  const candidates = useQuery({
+    queryKey: ["transactions", "link-candidates", s.id, q],
+    queryFn: () => get<Split[]>(`/transactions/${s.id}/link-candidates`, { q }),
+    enabled: adding,
+  });
+  const other = s.linked;
+  if (!linkable(s)) return null;
+  const save = (id: number | null, msg: string) =>
+    link.mutate(
+      { id: s.id, other: id },
+      {
+        onSuccess: () => {
+          toast(msg);
+          setAdding(false);
+        },
+        onError: (e) => toast((e as Error).message, { tone: "neg" }),
+      },
+    );
+  return (
+    <View style={{ marginTop: 18 }}>
+      <T v="label" tone="muted" style={{ marginBottom: 6 }}>
+        {s.type === "transfer" ? "Other side of this transfer" : "Transfer"}
+      </T>
+      {other ? (
+        <>
+          <Card onPress={() => onOpen(other.id)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 16, paddingRight: 4, paddingVertical: 8 }}>
+            <View style={{ flex: 1 }}>
+              <T weight="medium" numberOfLines={1}>
+                {other.account}
+              </T>
+              <T v="small" tone="muted" numberOfLines={1}>
+                {[date(other.date), other.description].filter(Boolean).join(" · ")}
+              </T>
+            </View>
+            <T num weight="medium" tone={s.side === "source" ? "posDim" : "negDim"}>
+              {money(s.side === "source" ? Number(other.amount) : -Number(other.amount), other.currency, { sign: true })}
+            </T>
+            <IconButton icon={Unlink} label="Unlink" onPress={() => !link.isPending && save(null, "Unlinked")} />
+          </Card>
+          <T v="caption" tone="faint" style={{ marginTop: 6 }}>
+            Neither counts as income or spending. Unlinked, both do.
+          </T>
+        </>
+      ) : (
+        <Button title={s.type === "transfer" ? "Link the other booking" : "Link as a transfer"} icon={ArrowLeftRight} onPress={() => setAdding(true)} />
+      )}
+      <Sheet open={adding} onClose={() => setAdding(false)} title="The other side of the transfer" fill>
+        <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+          <SearchInput value={draft} onChangeText={setDraft} placeholder="Search" onSubmitEditing={() => setQ(draft.trim())} />
+        </View>
+        <SheetBody>
+          <ErrorNote error={candidates.error} />
+          {candidates.isPending && <ActivityIndicator color={c.accent} style={{ marginVertical: 20 }} />}
+          {candidates.data?.map((x) => (
+            <Pressable
+              key={x.id}
+              accessibilityRole="button"
+              onPress={() => !link.isPending && save(x.id, "Linked as a transfer")}
+              style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 }}
+            >
+              <View style={{ flex: 1 }}>
+                <T numberOfLines={1}>{counterparty(x)}</T>
+                <T v="small" tone="muted" numberOfLines={1}>
+                  {[date(x.date), ownAccount(x), x.description].filter(Boolean).join(" · ")}
+                </T>
+              </View>
+              <T num weight="medium">
+                {money(signedAmount(x), x.currency, { sign: x.type !== "transfer" || !!x.side })}
+              </T>
+            </Pressable>
+          ))}
+          {candidates.data && !candidates.data.length && <T tone="muted">Nothing fits.</T>}
+          <T v="caption" tone="faint" style={{ marginTop: 12 }}>
+            Both transactions stay, each in its own account, and no longer count as income or spending.
           </T>
         </SheetBody>
       </Sheet>

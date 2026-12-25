@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Category, Split } from "../lib/types.ts";
-import { page, refundCandidates, SearchError } from "./search.ts";
+import { linkCandidates, page, refundCandidates, SearchError } from "./search.ts";
 
 const everyday = { id: 1, name: "Everyday", type: "asset" };
 const savings = { id: 2, name: "Rainy Day", type: "asset" };
@@ -70,4 +70,22 @@ test("refund candidates fit the expense", () => {
   assert.deepEqual(refundCandidates(all, all[4]!, "", lookup).map((s) => s.id), [3]);
   assert.deepEqual(refundCandidates(all, all[2]!, "", lookup).map((s) => s.id), [1]);
   assert.deepEqual(refundCandidates(all, all[1]!, "", lookup), []);
+});
+
+test("each side of a linked transfer belongs to its own account", () => {
+  const move = { type: "transfer", source: everyday, destination: savings };
+  const out = tx(12, "2026-03-05", "70.0000", "", { ...move, side: "source", linked: { id: 13 } });
+  const into = tx(13, "2026-03-06", "70.0000", "", { ...move, side: "destination", linked: { id: 12 } });
+  const see = (q: string, accountId?: number) => page([into, out, ...all], q, lookup, { limit: 50, offset: 0, accountId });
+  assert.deepEqual(see("is:linked", 1).items.map((s) => s.id), [12]);
+  assert.deepEqual(see("account:2").items.map((s) => s.id), [13, 4]);
+  assert.deepEqual([see("is:linked").sum_in, see("is:linked").sum_out], ["70.0000", "70.0000"]);
+});
+
+test("link candidates are the other direction in another account", () => {
+  const back = tx(20, "2026-02-12", "0.2000", "", { type: "deposit", source: { id: 9, name: "Me", type: "revenue" }, destination: savings });
+  const list = [back, ...all];
+  assert.deepEqual(linkCandidates(list, all[3]!, "", lookup).map((s) => s.id), [20, 4]);
+  assert.deepEqual(linkCandidates(list, back, "", lookup).map((s) => s.id), [2, 4, 5, 1]);
+  assert.deepEqual(linkCandidates(list, all[2]!, "", lookup), []);
 });

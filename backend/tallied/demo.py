@@ -15,6 +15,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from tallied.automation import transfers
 from tallied.automation.pipeline import process_new
 from tallied.automation.subscriptions import detect_and_store
 from tallied.db.models import (
@@ -361,6 +362,11 @@ def create_demo(db: Session, months: int = 14, seed: int = 7) -> User:
     )
 
     txs = []
+    # What the other bank's statement says about a transfer, a day later; cash has none.
+    theirs: dict[int | None, str] = {
+        savings.id: "Gutschrift Sparrate",
+        card.id: "Zahlung erhalten, danke",
+    }
     # The bank account is synced, the card comes from a file, and cash is entered by hand.
     feeds = {
         a.id: ImportBatch(
@@ -368,6 +374,7 @@ def create_demo(db: Session, months: int = 14, seed: int = 7) -> User:
         )
         for a, source, name in (
             (checking, "enablebanking", f"Example Bank {start}–{today}"),
+            (savings, "csv", "rainy-day.csv"),
             (card, "csv", "travel-card.csv"),
         )
     }
@@ -385,6 +392,8 @@ def create_demo(db: Session, months: int = 14, seed: int = 7) -> User:
         )
         txs.extend(g.splits)
         for b in batches:
+            into = b.account_id == spec.destination_id and spec.source_id is not None
+            day = min(spec.date + timedelta(days=1), today) if into else spec.date
             db.add(
                 RawRecord(
                     user_id=uid,
@@ -392,10 +401,14 @@ def create_demo(db: Session, months: int = 14, seed: int = 7) -> User:
                     account_id=b.account_id,
                     source=b.importer,
                     content_hash=f"demo-{b.id}-{g.id}",
-                    payload={"booking_date": spec.date.isoformat()},
+                    payload={
+                        "booking_date": day.isoformat(),
+                        **({"purpose": theirs[b.account_id]} if into else {}),
+                    },
                     transaction_id=g.splits[0].id,
                 )
             )
+        transfers.separate(db, g.splits[0])
     # Leave the newest few uncategorised so the inbox has something in it.
     for tx in txs[-4:]:
         if tx.type.value == "withdrawal" and "Groceries" not in (tx.description or ""):

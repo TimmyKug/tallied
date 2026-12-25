@@ -3,7 +3,7 @@ import { memo, useMemo } from "react";
 import { Pressable, View } from "react-native";
 import { counterparty, money, signedAmount, toNum, transferSide } from "@/lib/format";
 import { categoryIndex, useCategories } from "@/lib/queries";
-import { partText, startsGroup } from "@/lib/splits";
+import { ownAccount, partText, startsGroup } from "@/lib/splits";
 import { useTheme } from "@/lib/theme";
 import type { Split } from "@/lib/types";
 import { OriginMarks } from "./Origins";
@@ -11,7 +11,7 @@ import { CategoryDot, Initials, Money, T } from "./ui";
 
 /** One transaction in a list, or one part of a split below the transaction it belongs to
  *  (shown above the first part; `previous` is the row before this one). In the list of one
- *  account, `account` gives transfers their direction. */
+ *  account, `account` gives a transfer that stands for both accounts its direction. */
 export const TxRow = memo(function TxRow({
   s,
   previous,
@@ -40,7 +40,6 @@ export const TxRow = memo(function TxRow({
   const isPart = s.group_parts > 1;
   const text = partText(s);
   const name = isPart ? text || s.category?.name || "Part" : counterparty(s);
-  const own = s.type === "deposit" ? s.destination.name : s.source.name;
   const transfer = s.type === "transfer";
   const row = (
     <Pressable
@@ -97,9 +96,9 @@ export const TxRow = memo(function TxRow({
             {money(s.refunded, s.currency)} refunded
           </T>
         )}
-        {showAccount && !isPart && !transfer && (
+        {showAccount && !isPart && (!transfer || s.side) && (
           <T v="caption" tone="faint" numberOfLines={1}>
-            {own}
+            {ownAccount(s)}
           </T>
         )}
         {s.tags.length > 0 && (
@@ -145,7 +144,7 @@ export const TxRow = memo(function TxRow({
           <Money value={total} currency={s.currency} signed weight="semibold" tone={total > 0 ? "pos" : total < 0 ? "neg" : "text"} />
           {showAccount && (
             <T v="caption" tone="faint" numberOfLines={1}>
-              {own}
+              {ownAccount(s)}
             </T>
           )}
         </View>

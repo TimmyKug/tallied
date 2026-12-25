@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Search, Split as SplitIcon, Trash2, Undo2, X } from "lucide-react";
+import { ArrowLeftRight, Plus, Search, Split as SplitIcon, Trash2, Undo2, Unlink, X } from "lucide-react";
 import { useState } from "react";
 import { get } from "@/lib/api";
-import { amountInput, counterparty, cx, date, money, parseAmount, toNum } from "@/lib/format";
-import { categoryIndex, useCategories, useSplit, useUpdateSplit } from "@/lib/queries";
-import { complete, counterpart, left, partText } from "@/lib/splits";
+import { amountInput, counterparty, cx, date, money, parseAmount, signedAmount, toNum } from "@/lib/format";
+import { categoryIndex, useCategories, useLink, useSplit, useUpdateSplit } from "@/lib/queries";
+import { complete, counterpart, left, linkable, ownAccount, partText } from "@/lib/splits";
 import type { Group, RefundRef, Split } from "@/lib/types";
 import { useToast } from "./toast";
 import { CategoryPicker, TagEditor } from "./TxFields";
@@ -267,6 +267,81 @@ export function Refunds({ s }: { s: Split }) {
               : `Expenses with at least ${money(s.amount, s.currency)} left. If this payment covers several, split it first.`}
           </p>
         </div>
+      )}
+    </div>
+  );
+}
+
+/** The two sides of a transfer, each a booking of its own account: open the other one, undo
+ *  the link, or choose the other one by hand. */
+export function LinkedBooking({ s, onOpen }: { s: Split; onOpen: (id: number) => void }) {
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [q, setQ] = useState("");
+  const link = useLink();
+  const toast = useToast();
+  const candidates = useQuery({
+    queryKey: ["transactions", "link-candidates", s.id, q],
+    queryFn: () => get<Split[]>(`/transactions/${s.id}/link-candidates`, { q }),
+    enabled: adding,
+  });
+  const other = s.linked;
+  if (!linkable(s)) return null;
+  const save = (id: number | null, msg: string) =>
+    link.mutate({ id: s.id, other: id }, { onSuccess: () => (toast.ok(msg), setAdding(false)), onError: toast.error });
+  return (
+    <div>
+      <span className="mb-1.5 block text-[13px] font-medium text-muted">{s.type === "transfer" ? "Other side of this transfer" : "Transfer"}</span>
+      {other ? (
+        <>
+          <div className="flex items-center gap-1 rounded-2xl border border-line pr-2">
+            <button onClick={() => onOpen(other.id)} className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl px-3 py-2 text-left text-sm hover:bg-surface-2">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{other.account}</span>
+                <span className="block truncate text-xs text-faint">{[date(other.date), other.description].filter(Boolean).join(" · ")}</span>
+              </span>
+              <span className={cx("num font-medium", s.side === "source" ? "text-pos-dim" : "text-neg-dim")}>
+                {money(s.side === "source" ? Number(other.amount) : -Number(other.amount), other.currency, { sign: true })}
+              </span>
+            </button>
+            <Button size="sm" variant="ghost" icon={Unlink} loading={link.isPending} onClick={() => save(null, "Unlinked")}>
+              Unlink
+            </Button>
+          </div>
+          <p className="mt-1 text-xs text-faint">Neither counts as income or spending. Unlinked, both do.</p>
+        </>
+      ) : adding ? (
+        <div className="rounded-2xl border border-line p-2">
+          <form className="mb-1 flex gap-2" onSubmit={(e) => (e.preventDefault(), setQ(draft.trim()))}>
+            <Input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Search the other account's transactions" />
+            <Button type="submit" icon={Search} aria-label="Search" />
+            <Button variant="ghost" type="button" icon={X} aria-label="Cancel" onClick={() => setAdding(false)} />
+          </form>
+          <ErrorNote error={candidates.error} />
+          {candidates.isPending ? (
+            <div className="flex justify-center py-4">
+              <Spinner />
+            </div>
+          ) : (
+            <div className="max-h-64 overflow-y-auto">
+              {candidates.data?.map((c) => (
+                <button key={c.id} onClick={() => save(c.id, "Linked as a transfer")} className="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left text-sm hover:bg-surface-2">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{counterparty(c)}</span>
+                    <span className="block truncate text-xs text-faint">{[date(c.date), ownAccount(c), c.description].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <span className="num font-medium">{money(signedAmount(c), c.currency, { sign: c.type !== "transfer" || !!c.side })}</span>
+                </button>
+              ))}
+              {candidates.data && !candidates.data.length && <p className="p-2 text-sm text-muted">Nothing fits.</p>}
+            </div>
+          )}
+          <p className="px-2 pt-1 text-xs text-faint">Both transactions stay, each in its own account, and no longer count as income or spending.</p>
+        </div>
+      ) : (
+        <Button size="sm" icon={ArrowLeftRight} onClick={() => setAdding(true)}>
+          {s.type === "transfer" ? "Link the other booking" : "Link as a transfer"}
+        </Button>
       )}
     </div>
   );

@@ -8,7 +8,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { TagEditor } from "@/components/TagEditor";
 import { useToast } from "@/components/toast";
-import { PartList, Refunds, SplitEditor } from "@/components/TxSplit";
+import { LinkedBooking, PartList, Refunds, SplitEditor } from "@/components/TxSplit";
 import {
   Badge,
   Button,
@@ -255,6 +255,8 @@ export default function TransactionScreen() {
 
         <Refunds key={s.id} s={s} />
 
+        <LinkedBooking key={`link-${s.id}`} s={s} onOpen={(other) => router.push(`/tx/${other}`)} />
+
         <Field label="Tags" style={{ marginTop: 18 }}>
           <TagEditor tags={s.tags.map((t) => t.name)} onChange={(tags) => save({ tags })} />
         </Field>
@@ -343,7 +345,7 @@ export default function TransactionScreen() {
           variant="danger"
           style={{ marginTop: 10 }}
           onPress={async () => {
-            if (await confirm(isSplit ? "Delete the whole transaction with all its parts?" : "Delete this transaction?", "This can't be undone.")) {
+            if (await confirm(isSplit ? "Delete the whole transaction with all its parts?" : s.linked ? `Delete this transaction? The one in ${s.linked.account} stays.` : "Delete this transaction?", "This can't be undone.")) {
               del.mutate(s.id, {
                 onSuccess: () => {
                   toast("Deleted");

@@ -35,3 +35,23 @@ export function startsGroup(s: Part, previous: Part | undefined): boolean {
 export function partText(s: Part): string {
   return s.group_parts > 1 && s.description === s.group_title ? "" : s.description;
 }
+
+type Booking = {
+  type: string;
+  side?: string | null;
+  group_parts: number;
+  refund_of: unknown;
+  refunds: unknown[];
+  source: { name: string };
+  destination: { name: string };
+};
+
+/** The own account a booking belongs to. */
+export function ownAccount(s: Pick<Booking, "type" | "side" | "source" | "destination">): string {
+  return s.type === "deposit" || s.side === "destination" ? s.destination.name : s.source.name;
+}
+
+/** Can be one side of a transfer. Older servers send no `side` and can't link. */
+export function linkable(s: Booking): boolean {
+  return s.side !== undefined && s.group_parts === 1 && !s.refund_of && !s.refunds.length && ["withdrawal", "deposit", "transfer"].includes(s.type);
+}

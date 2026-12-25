@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { complete, counterpart, left, partText, startsGroup } from "./splits.ts";
+import { complete, counterpart, left, linkable, ownAccount, partText, startsGroup } from "./splits.ts";
 
 test("parts must be the whole transaction, without rounding errors", () => {
   assert.equal(left("10.0000", ["7", "3"]), 0);
@@ -32,4 +32,12 @@ test("the whole transaction is shown once, above its parts", () => {
   assert.equal(partText(p(1, 2)), "");
   assert.equal(partText({ ...p(1, 2), description: "Ride" }), "Ride");
   assert.equal(partText(p(1, 1)), "CARD");
+});
+
+test("which bookings can be a side of a transfer, and whose they are", () => {
+  const [source, destination] = [{ name: "Giro" }, { name: "Savings" }];
+  const s = { type: "transfer", side: null as string | null | undefined, group_parts: 1, refund_of: null, refunds: [], source, destination };
+  assert.ok(linkable(s));
+  for (const no of [{ side: undefined }, { group_parts: 2 }, { refund_of: {} }, { refunds: [{}] }, { type: "opening" }]) assert.ok(!linkable({ ...s, ...no }));
+  assert.deepEqual([ownAccount(s), ownAccount({ ...s, side: "destination" }), ownAccount({ ...s, type: "deposit" })], ["Giro", "Savings", "Savings"]);
 });

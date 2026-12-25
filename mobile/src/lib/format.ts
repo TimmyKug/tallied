@@ -152,17 +152,20 @@ export function isOwn(t: string) {
   return t === "asset" || t === "liability" || t === "cash";
 }
 
-/** Which way a transfer went for `account`: 1 into it, -1 out of it, 0 if it is neither side (or
- *  no single account is being looked at, where a transfer is both at once), or no transfer. */
-export function transferSide(s: { type: string; source: { id: number }; destination: { id: number } }, account?: number): -1 | 0 | 1 {
+type Side = "source" | "destination" | null;
+
+/** Which way a transfer went: 1 in, -1 out. A booking of one account only (`side`) has its own
+ *  direction; one that stands for both accounts has it only as seen from `account`, else 0. */
+export function transferSide(s: { type: string; side?: Side; source: { id: number }; destination: { id: number } }, account?: number): -1 | 0 | 1 {
+  if (s.type === "transfer" && s.side) return s.side === "source" ? -1 : 1;
   if (s.type !== "transfer" || account === undefined || s.source.id === s.destination.id) return 0;
   return s.destination.id === account ? 1 : s.source.id === account ? -1 : 0;
 }
 
-/** Signed amount from the user's perspective: money out of own accounts is negative. A transfer
- *  has a direction only from one account's side: pass `account` where only that one is shown. */
+/** Signed amount from the user's perspective: money out of own accounts is negative. Pass
+ *  `account` where only that one is shown, for the direction of transfers (see `transferSide`). */
 export function signedAmount(
-  s: { type: string; amount: string; source: { id: number; type: string }; destination: { id: number } },
+  s: { type: string; amount: string; side?: Side; source: { id: number; type: string }; destination: { id: number } },
   account?: number,
 ) {
   const n = Number(s.amount);
@@ -170,9 +173,9 @@ export function signedAmount(
   return isOwn(s.source.type) ? -n : n;
 }
 
-/** What a list's bookings add up to. Transfers count only from one account's side. */
+/** What a list's bookings add up to. Transfers count only in the list of one account. */
 export function netAmount(splits: Parameters<typeof signedAmount>[0][], account?: number) {
-  const sum = splits.reduce((a, s) => (s.type === "transfer" && !transferSide(s, account) ? a : a + signedAmount(s, account)), 0);
+  const sum = splits.reduce((a, s) => (s.type === "transfer" && (account === undefined || !transferSide(s, account)) ? a : a + signedAmount(s, account)), 0);
   return Math.round(sum * 10000) / 10000; // no leftovers of binary fractions where it adds up to 0
 }
 
