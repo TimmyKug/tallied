@@ -113,7 +113,7 @@ export default function Transactions() {
             In <Money value={totals.sum_in} v="small" weight="medium" tone="pos" />
           </T>
           <T v="small" tone="muted">
-            Out <Money value={totals.sum_out} v="small" weight="medium" />
+            Out <Money value={totals.sum_out} v="small" weight="medium" tone="neg" />
           </T>
         </View>
       ) : null}

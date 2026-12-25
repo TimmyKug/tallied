@@ -126,7 +126,7 @@ export function TxSheet({ id: opened, onClose, account }: { id: number | null; o
       ) : (
         <div className="space-y-6">
           <div className="text-center">
-            <div className={cx("font-display num text-5xl", side > 0 ? "text-pos-dim" : side < 0 ? "text-neg-dim" : amount > 0 && s.type !== "transfer" && "text-pos")}>
+            <div className={cx("font-display num text-5xl", side > 0 ? "text-pos-dim" : side < 0 ? "text-neg-dim" : s.type !== "transfer" && (amount > 0 ? "text-pos" : amount < 0 && "text-neg"))}>
               {money(amount, s.currency, { sign: s.type !== "transfer" || side !== 0 })}
             </div>
             <div className="mt-2 text-base font-medium">{counterparty(s)}</div>
@@ -158,7 +158,7 @@ export function TxSheet({ id: opened, onClose, account }: { id: number | null; o
           {isSplit && !splitting && (
             <div className="flex items-baseline justify-between border-b border-line pb-2">
               <span className="font-medium">{partText(s) || s.category?.name || "This part"}</span>
-              <span className="num font-semibold">{money(signedAmount(s), s.currency, { sign: true })}</span>
+              <span className={cx("num font-semibold", signedAmount(s) < 0 ? "text-neg" : "text-pos")}>{money(signedAmount(s), s.currency, { sign: true })}</span>
             </div>
           )}
 

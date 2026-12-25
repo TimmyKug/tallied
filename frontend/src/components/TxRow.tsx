@@ -85,7 +85,7 @@ export function TxRow({
           value={amount}
           currency={s.currency}
           signed={!transfer || side !== 0}
-          className={cx("text-sm font-semibold", transfer ? (side > 0 ? "text-pos-dim" : side < 0 ? "text-neg-dim" : "text-muted") : amount > 0 && "text-pos")}
+          className={cx("text-sm font-semibold", transfer ? (side > 0 ? "text-pos-dim" : side < 0 ? "text-neg-dim" : "text-muted") : amount > 0 ? "text-pos" : amount < 0 && "text-neg")}
         />
         {toNum(s.refunded) > 0 && <div className="text-[11px] text-pos">{money(s.refunded, s.currency)} refunded</div>}
         {showAccount && !isPart && !transfer && <div className="max-w-[9rem] truncate text-[11px] text-faint">{ownAccount}</div>}
@@ -125,7 +125,7 @@ export function TxRow({
           </div>
         </div>
         <div className="shrink-0 text-right">
-          <Money value={total} currency={s.currency} signed className={cx("text-sm font-semibold", total > 0 && "text-pos")} />
+          <Money value={total} currency={s.currency} signed className={cx("text-sm font-semibold", total > 0 ? "text-pos" : total < 0 && "text-neg")} />
           {showAccount && <div className="max-w-[9rem] truncate text-[11px] text-faint">{ownAccount}</div>}
         </div>
       </div>
