@@ -438,7 +438,7 @@ def _richness(g: TransactionGroup) -> tuple:
     )
 
 
-def _snapshot(g: TransactionGroup) -> dict[str, Any]:
+def snapshot(g: TransactionGroup) -> dict[str, Any]:
     return {
         "group_id": g.id,
         "created_by": g.created_by,
@@ -612,7 +612,7 @@ def merge_groups(
     pairs = _part_pairs(keep, drop)
     refunds = _refund_moves(keep, pairs)
     kept_id, dropped_id = keep.id, drop.id
-    before = _snapshot(drop)
+    before = snapshot(drop)
     target = keep.splits[0]
     if target.type == drop.splits[0].type == TransactionType.TRANSFER:
         transfers.merge_transfers(target, drop.splits[0])

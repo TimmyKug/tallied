@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import delete, exists, func, or_, select
@@ -23,6 +23,7 @@ from tallied.db.models import (
 from tallied.domain import duplicates, ledger
 from tallied.domain.duplicates import family as _family
 from tallied.domain.ledger import SplitSpec
+from tallied.importers import unlisted
 from tallied.importers.base import Entry, content_hashes
 
 
@@ -33,6 +34,7 @@ class ImportStats:
     duplicates: int = 0
     transfers_matched: int = 0
     pending_replaced: int = 0
+    pending_removed: int = 0  # never booked, and the bank stopped listing them
     split: int = 0  # bookings divided into the parts the source had
     annotated: int = 0  # known bookings that got tags or a note from this import
     # Bookings known twice (from before, or dated differently) that this import merged.
@@ -48,6 +50,7 @@ class ImportStats:
             "duplicates": self.duplicates,
             "transfers_matched": self.transfers_matched,
             "pending_replaced": self.pending_replaced,
+            "pending_removed": self.pending_removed,
             "split": self.split,
             "annotated": self.annotated,
             "merged": self.merged,
@@ -62,8 +65,9 @@ def _description(e: Entry) -> str:
     return text[:1000]
 
 
-def _find_pending(db: Session, account: Account, e: Entry) -> Transaction | None:
-    """A pending booking that this booked entry replaces (same amount, ±5 days)."""
+def _find_pending(db: Session, account: Account, e: Entry, listed: set[int]) -> Transaction | None:
+    """A pending booking that this booked entry replaces (same amount, ±5 days): rather one
+    the source has stopped listing as pending (not in ``listed``), then the nearest day."""
     amount = abs(Decimal(e.amount))
     side = ledger.leaves if e.amount < 0 else ledger.enters
     # A transfer only the other account's statement lists isn't this account's booking.
@@ -83,6 +87,11 @@ def _find_pending(db: Session, account: Account, e: Entry) -> Transaction | None
             Transaction.amount == amount,
             Transaction.date >= e.booking_date - timedelta(days=5),
             Transaction.date <= e.booking_date + timedelta(days=5),
+        )
+        .order_by(
+            Transaction.id.in_(listed),
+            func.abs(Transaction.date - e.booking_date),
+            Transaction.id,
         )
         .limit(1)
     )
@@ -320,10 +329,16 @@ def import_entries(
     filename: str | None = None,
     notify: bool = True,
     absorb: bool = False,
+    complete_since: date | None = None,
+    settled_before: date | None = None,
 ) -> tuple[ImportBatch, ImportStats]:
     """Import one account's entries. Bookings that end up there twice, because two sources
     describe them differently, are merged. With `absorb`, so is another
-    account that turns out to be the same one: ``stats.account_id`` is the account left."""
+    account that turns out to be the same one: ``stats.account_id`` is the account left.
+
+    ``complete_since``: the entries are all the bank lists since that day, booked and
+    pending, so pending bookings that are gone from it can be cleared. ``settled_before``:
+    bookings before that day which the user deleted stay deleted."""
     batch = ImportBatch(user_id=user_id, importer=source, account_id=account.id, filename=filename)
     db.add(batch)
     db.flush()
@@ -334,7 +349,13 @@ def import_entries(
     db.execute(
         delete(RawRecord).where(
             RawRecord.user_id == user_id,
-            RawRecord.content_hash.in_(hashes),
+            RawRecord.content_hash.in_(
+                [
+                    h
+                    for e, h in zip(entries, hashes, strict=True)
+                    if e.pending or settled_before is None or e.booking_date >= settled_before
+                ]
+            ),
             RawRecord.transaction_id.is_(None),
         )
     )
@@ -347,6 +368,11 @@ def import_entries(
         )
     }
     existing = set(known)
+    still_pending = {
+        tid
+        for e, h in zip(entries, hashes, strict=True)
+        if e.pending and (tid := known.get(h)) is not None
+    }
     by_ref = _by_reference(db, account, entries)
     new_txs: list[Transaction] = []
     taken: set[int] = set()
@@ -435,7 +461,7 @@ def import_entries(
             if Decimal(e.amount) == 0:
                 continue
             if not e.pending:
-                pending = _find_pending(db, account, e)
+                pending = _find_pending(db, account, e, still_pending)
                 if pending is not None:
                     pending.pending = False
                     pending.date = e.booking_date
@@ -558,6 +584,8 @@ def import_entries(
         except (ledger.LedgerError, IntegrityError) as err:
             stats.errors.append(f"{e.booking_date} {e.amount}: {err}")
     db.flush()
+    if complete_since is not None:
+        stats.pending_removed = unlisted.clear(db, account, source, hashes, complete_since)
     batch.stats = stats.as_dict()  # tells whether the source repeated known texts
     left = duplicates.absorb(db, user_id, account) if absorb else account
     stats.account_id = left.id

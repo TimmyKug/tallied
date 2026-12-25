@@ -48,6 +48,7 @@ from tallied.db.models import (
     Transaction,
 )
 from tallied.domain import holdings, ledger
+from tallied.importers import unlisted
 from tallied.importers.base import Entry
 from tallied.importers.camt import parse_camt
 from tallied.importers.fints import guard
@@ -224,14 +225,14 @@ def make_client(conn: BankConnection) -> Any:
             "See docs/fints.md for how to register one."
         )
     guard.install()
-    from fints.client import FinTS3PinTanClient
+    from tallied.importers.fints.client import TalliedFinTSClient
 
     box = _box()
     if not conn.pin_encrypted:
         raise FintsError("This connection has no PIN stored.")
     pin = box.decrypt(conn.pin_encrypted).decode()
     state = box.decrypt(conn.client_state) if conn.client_state else None
-    client = FinTS3PinTanClient(
+    client = TalliedFinTSClient(
         conn.blz,
         conn.login,
         pin,
@@ -406,15 +407,29 @@ def _account_for(db: Session, conn: BankConnection, sepa: Any) -> tuple[Account 
 
 
 def _statement_entries(
-    runner: _Runner, client: Any, sepa: Any, start: date, end: date, iban: str
-) -> tuple[list[Entry], str]:
+    runner: _Runner, client: Any, sepa: Any, start: date, iban: str
+) -> tuple[list[Entry], str, bool]:
+    """Booked and pending entries since ``start``, the source they came from, and whether
+    the pending ones could be read.
+
+    There is no end date: banks date pending card payments on the next banking day, so over a
+    weekend or a holiday asking for "until today" leaves them out."""
     from fints.exceptions import FinTSUnsupportedOperation
 
     try:
-        booked, pending = runner.call(f"camt:{iban}", client.get_transactions_xml, sepa, start, end)
+        booked, pending = runner.call(f"camt:{iban}", client.get_transactions_xml, sepa, start)
     except FinTSUnsupportedOperation:
-        txs = runner.call(f"mt940:{iban}", client.get_transactions, sepa, start, end)
-        return entries_from_transactions(txs or []), "fints-mt940"
+        booked, pending = runner.call(f"mt940:{iban}", client.get_transactions_mt940, sepa, start)
+        entries = _mt940_entries(booked)
+        readable = True
+        try:
+            waiting = _mt940_entries(pending)
+        except Exception:  # an unusual text here mustn't cost the booked ones
+            log.warning("couldn't read the pending bookings (MT940)", exc_info=True)
+            waiting, readable = [], False
+        for e in waiting:
+            e.pending = True
+        return *_counted(entries + waiting, "fints-mt940"), readable
     entries: list[Entry] = []
     # python-fints lists one "pending" entry per response page, None when a page has none.
     booked = [doc for doc in booked or [] if doc]
@@ -427,7 +442,19 @@ def _statement_entries(
             for e in st.entries:
                 e.pending = True
                 entries.append(e)
-    return entries, "fints-camt"
+    return *_counted(entries, "fints-camt"), True
+
+
+def _mt940_entries(text: str) -> list[Entry]:
+    from fints.utils import mt940_to_array
+
+    return entries_from_transactions(mt940_to_array(text)) if text.strip() else []
+
+
+def _counted(entries: list[Entry], source: str) -> tuple[list[Entry], str]:
+    waiting = sum(e.pending for e in entries)
+    log.info("%s: %s booked, %s pending", source, len(entries) - waiting, waiting)
+    return entries, source
 
 
 def _run(
@@ -460,15 +487,18 @@ def _run(
                 ledger.touching(acct.id),
             )
         )
-        entries, source = _statement_entries(runner, client, sepa, start, today, iban)
+        since = start if history_days else unlisted.fetch_start(db, acct, "fints", start)
+        entries, source, readable = _statement_entries(runner, client, sepa, since, iban)
         _batch, stats = import_entries(
             db,
             conn.user_id,
             acct,
             entries,
             source=source,
-            filename=f"{conn.name} {start}–{today}",
+            filename=f"{conn.name} {since}–{today}",
             absorb=True,
+            complete_since=since if readable else None,
+            settled_before=None if history_days else start,
         )
         acct = ledger.get_account(db, conn.user_id, stats.account_id or acct.id)
         for k in (
@@ -477,6 +507,7 @@ def _run(
             "duplicates",
             "transfers_matched",
             "pending_replaced",
+            "pending_removed",
             "merged",
         ):
             setattr(totals, k, getattr(totals, k) + getattr(stats, k))
