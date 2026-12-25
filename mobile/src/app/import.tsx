@@ -9,7 +9,7 @@ import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardHeader, Divider, ErrorNote, Field, Input, Money, Screen, Select, T, ToggleRow } from "@/components/ui";
 import { api, del, get } from "@/lib/api";
 import { confirm } from "@/lib/confirm";
-import { date, isOwn, timeAgo } from "@/lib/format";
+import { date, isOwn, money, timeAgo } from "@/lib/format";
 import { type CsvConfig, DATE_FORMATS, type Detect, FORMAT_LABEL, groupBatches, type Batch, type ImportResult, MAPPABLE, type Preview } from "@/lib/imports";
 import { useAccounts, useLedgerRefresh } from "@/lib/queries";
 import { alpha, useTheme } from "@/lib/theme";
@@ -17,9 +17,11 @@ import { alpha, useTheme } from "@/lib/theme";
 const PREVIEW_ROWS = 15;
 type Picked = DocumentPicker.DocumentPickerAsset;
 
-function formFor(f: Picked, extra: Record<string, string> = {}) {
+function formFor(f: Picked | null, extra: Record<string, string> = {}) {
   const form = new FormData();
-  if (Platform.OS === "web" && f.file) form.append("file", f.file);
+  if (!f) {
+    // A Tricount link instead: it is in `extra`.
+  } else if (Platform.OS === "web" && f.file) form.append("file", f.file);
   // React Native's FormData takes a file as {uri, name, type}.
   else form.append("file", { uri: f.uri, name: f.name, type: f.mimeType ?? "application/octet-stream" } as unknown as Blob);
   for (const [k, v] of Object.entries(extra)) form.append(k, v);
@@ -29,6 +31,10 @@ function formFor(f: Picked, extra: Record<string, string> = {}) {
 export default function Import() {
   const { c } = useTheme();
   const [file, setFile] = useState<Picked | null>(null);
+  // A Tricount sharing link instead of a file.
+  const [link, setLink] = useState("");
+  // Shared expenses paid in cash (or from an account without a sync): book them there.
+  const [paidFrom, setPaidFrom] = useState("");
   const [detect, setDetect] = useState<Detect | null>(null);
   const [config, setConfig] = useState<CsvConfig | null>(null);
   const [preview, setPreview] = useState<{ count: number; errors: string[]; preview: Preview[] } | null>(null);
@@ -41,13 +47,15 @@ export default function Import() {
   const [newAccount, setNewAccount] = useState(false);
   const { data: accounts } = useAccounts();
   const own = (accounts ?? []).filter((a) => isOwn(a.type) && a.active);
-  const multi = detect?.format === "finanzguru" || detect?.format === "firefly";
+  const shared = detect?.format === "splitwise" || detect?.format === "tricount";
+  const multi = shared || detect?.format === "finanzguru" || detect?.format === "firefly";
   // Servers before Firefly III support don't send `source`.
   const source = detect ? (detect.source ?? (detect.format === "csv" ? null : FORMAT_LABEL[detect.format])) : null;
   const refresh = useLedgerRefresh();
 
   const detectM = useMutation({
-    mutationFn: ({ file, byHand }: { file: Picked; byHand?: boolean }) => api<Detect>("POST", "/imports/detect", { form: formFor(file, byHand ? { format: "csv" } : {}) }),
+    mutationFn: ({ file, byHand, me }: { file: Picked | null; byHand?: boolean; me?: string }) =>
+      api<Detect>("POST", "/imports/detect", { form: formFor(file, { ...(file ? {} : { link: link.trim() }), ...(byHand ? { format: "csv" } : {}), ...(me ? { me } : {}) }) }),
     onSuccess: (d, { byHand }) => {
       setDetect(d);
       setManual(!!byHand);
@@ -80,7 +88,11 @@ export default function Import() {
 
   const run = useMutation({
     mutationFn: () => {
-      if (!file || !detect) throw new Error("No file");
+      if (!detect || (!file && !link)) throw new Error("No file");
+      if (shared) {
+        const extra = { format: detect.format, accounts: JSON.stringify(fgMap), me: detect.me ?? "", ...(file ? {} : { link: link.trim() }), ...(paidFrom ? { paid_from: paidFrom } : {}) };
+        return api<ImportResult>("POST", "/imports", { form: formFor(file, extra) });
+      }
       if (multi) return api<ImportResult>("POST", "/imports", { form: formFor(file, { format: detect.format, accounts: JSON.stringify(fgMap) }) });
       const extra: Record<string, string> = { format: detect.format, account_id: accountId ?? String(own[0]?.id ?? "") };
       if (config) extra.config = JSON.stringify({ ...config, header_key: detect.header_key });
@@ -95,6 +107,8 @@ export default function Import() {
 
   const reset = () => {
     setFile(null);
+    setLink("");
+    setPaidFrom("");
     setDetect(null);
     setConfig(null);
     setResult(null);
@@ -113,7 +127,7 @@ export default function Import() {
   return (
     <>
       <Stack.Screen options={{ title: "" }} />
-      <Screen title="Import" subtitle="Statements from any bank or app: CSV, Excel, Finanzguru and Firefly III exports, camt.052/053 or MT940. Re-importing overlapping files is safe.">
+      <Screen title="Import" subtitle="Statements from any bank or app: CSV, Excel, Finanzguru and Firefly III exports, camt.052/053 or MT940, and shared expenses from Splitwise or Tricount. Re-importing overlapping files is safe.">
         {result ? (
           <Card style={{ padding: 24, alignItems: "center" }}>
             <CheckCircle2 size={44} color={c.accent} />
@@ -123,6 +137,8 @@ export default function Import() {
             <T v="small" tone="muted" style={{ marginTop: 6, textAlign: "center" }}>
               {result.duplicates > 0 && `${result.duplicates} already known · `}
               {(result.split ?? 0) > 0 && `${result.split} split into parts · `}
+              {(result.linked ?? 0) > 0 && `${result.linked} of your payments reduced to your share · `}
+              {(result.removed ?? 0) > 0 && `${result.removed} changed or deleted in the app since last time · `}
               {result.transfers_matched > 0 && `${result.transfers_matched} matched as transfers · `}
               {result.pending_replaced > 0 && `${result.pending_replaced} pending bookings settled · `}
               categorised automatically where possible.
@@ -132,6 +148,43 @@ export default function Import() {
                 {result.transfers_unpaired} transfer{result.transfers_unpaired === 1 ? "" : "s"} from {source} could not be linked to the other account, so they count as income or spending.
               </T>
             ) : null}
+            {result.not_found?.length ? (
+              <View style={{ marginTop: 14, alignSelf: "stretch", gap: 4 }}>
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <AlertTriangle size={16} color={c.warn} />
+                  <T v="small" style={{ flex: 1 }}>
+                    Left out, because your bank bookings don't show them: {result.not_found.length} payment{result.not_found.length === 1 ? "" : "s"}. Import the group again once your bank has {result.not_found.length === 1 ? "it" : "them"}, or choose the account you paid from.
+                  </T>
+                </View>
+                {result.not_found.slice(0, 8).map((m, i) => (
+                  <View key={i} style={{ flexDirection: "row", gap: 8, paddingLeft: 24 }}>
+                    <T v="caption" tone="muted" numberOfLines={1} style={{ flex: 1 }}>
+                      {date(m.date)} · {m.description}
+                    </T>
+                    <Money value={m.amount} currency={m.currency} signed />
+                  </View>
+                ))}
+                {result.not_found.length > 8 ? (
+                  <T v="caption" tone="muted" style={{ paddingLeft: 24 }}>
+                    and {result.not_found.length - 8} more
+                  </T>
+                ) : null}
+              </View>
+            ) : null}
+            {result.group_balances?.map((b) => (
+              <T key={b.account_id} v="small" style={{ marginTop: 12, textAlign: "center" }}>
+                {b.account}:{" "}
+                {Number(b.app) === Number(b.tallied) ? (
+                  <>
+                    balance <Money value={b.tallied} currency={b.currency} signed /> matches {source}.
+                  </>
+                ) : (
+                  <>
+                    Tallied has <Money value={b.tallied} currency={b.currency} signed />, {source} <Money value={b.app} currency={b.currency} signed />.
+                  </>
+                )}
+              </T>
+            ))}
             {result.already_synced ? (
               <T v="caption" tone="muted" style={{ marginTop: 6, textAlign: "center" }}>
                 {result.already_synced} left out: your bank sync already covers those days.
@@ -165,6 +218,7 @@ export default function Import() {
             </View>
           </Card>
         ) : !detect ? (
+          <View style={{ gap: 16 }}>
           <Pressable
             onPress={choose}
             disabled={detectM.isPending}
@@ -186,8 +240,25 @@ export default function Import() {
             <T v="small" tone="muted" style={{ marginTop: 4 }}>
               CSV, XLSX, XML, ZIP or MT940 · up to 25 MB
             </T>
-            <ErrorNote error={detectM.error} />
+            {file ? <ErrorNote error={detectM.error} /> : null}
           </Pressable>
+          <Card style={{ padding: 16 }}>
+            <Field label="Or a Tricount sharing link" hint="In Tricount, open the group and share it. Tallied only reads the group and doesn't keep the link. Tricount offers no official way to do this, so it may stop working.">
+              <Input value={link} onChangeText={setLink} placeholder="https://tricount.com/…" autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+            </Field>
+            {file ? null : <ErrorNote error={detectM.error} />}
+            <Button
+              title="Read group"
+              disabled={!link.trim()}
+              loading={detectM.isPending && !file}
+              onPress={() => {
+                setFile(null);
+                setResult(null);
+                detectM.mutate({ file: null });
+              }}
+            />
+          </Card>
+          </View>
         ) : (
           <View style={{ gap: 16 }}>
             <Card style={{ padding: 14, flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -216,7 +287,7 @@ export default function Import() {
                   {source && !manual ? `Automatically recognised as ${source}.` : manual ? "Map the columns below." : "Not recognised. Check the columns below, then import."}
                 </T>
               </View>
-              {source && !manual && (detect.format === "csv" || multi) ? (
+              {source && !manual && (detect.format === "csv" || (multi && file)) ? (
                 <Button title="Not right? Map columns yourself" size="sm" variant="ghost" icon={Columns3} loading={detectM.isPending} onPress={mapByHand} />
               ) : null}
               {manual ? <Button title="Recognise automatically" size="sm" variant="ghost" loading={detectM.isPending} onPress={() => file && detectM.mutate({ file })} /> : null}
@@ -226,11 +297,28 @@ export default function Import() {
             <Card style={{ padding: 16 }}>
               {multi ? (
                 <>
+                  {shared && (
+                    <>
+                      <Field label="You are" hint="Only your share counts as spending.">
+                        <Select value={detect.me ?? null} options={(detect.people ?? []).map((p) => ({ value: p, label: p }))} onChange={(me) => me && detectM.mutate({ file, me })} placeholder="Choose…" title="You are" />
+                      </Field>
+                      <Field label="Payments your bank doesn't show" hint="Payments you made for the group are matched with your bank bookings, so nothing counts twice.">
+                        <Select
+                          value={paidFrom}
+                          options={[{ value: "", label: "Leave out and list them" }, ...own.map((o) => ({ value: String(o.id), label: `Book in ${o.name}` }))]}
+                          onChange={(v) => setPaidFrom(v ?? "")}
+                          title="Payments your bank doesn't show"
+                        />
+                      </Field>
+                    </>
+                  )}
                   <T v="small" tone="muted" style={{ marginBottom: 12 }}>
-                    This file has {detect.accounts?.length} account{detect.accounts?.length === 1 ? "" : "s"}. Choose where each one goes; categories, tags and notes from {source} come along.
+                    {shared
+                      ? "The group gets an account of its own. Its balance is what the others owe you, or what you owe them."
+                      : `This file has ${detect.accounts?.length} account${detect.accounts?.length === 1 ? "" : "s"}. Choose where each one goes; categories, tags and notes from ${source} come along.`}
                   </T>
                   {detect.accounts?.map((a) => (
-                    <Field key={a.key} label={a.name} hint={`${a.count} transactions · ${date(a.first_date)} – ${date(a.last_date)}${a.iban_last4 ? ` · IBAN ending ${a.iban_last4}` : ""}${detect.synced_from?.[fgMap[a.key]] ? ` · Your bank sync covers this account from ${date(detect.synced_from[fgMap[a.key]])}; only older transactions are imported.` : ""}`}>
+                    <Field key={a.key} label={a.name} hint={`${a.count} transactions · ${date(a.first_date)} – ${date(a.last_date)}${a.iban_last4 ? ` · IBAN ending ${a.iban_last4}` : ""}${detect.synced_from?.[fgMap[a.key]] ? ` · Your bank sync covers this account from ${date(detect.synced_from[fgMap[a.key]])}; only older transactions are imported.` : ""}${a.balance ? ` · Balance in ${source}: ${money(a.balance, a.currency)}` : ""}`}>
                       <Select
                         value={fgMap[a.key] ?? "new"}
                         options={[{ value: "new", label: `+ New account “${a.name}”` }, ...own.map((o) => ({ value: String(o.id), label: o.name })), { value: "skip", label: "Don't import" }]}
@@ -265,12 +353,12 @@ export default function Import() {
                 title={`Import ${multi ? fgCount : (shown?.count ?? 0)} transactions`}
                 variant="primary"
                 size="lg"
-                disabled={multi ? !fgCount : !accountId || !shown?.count}
+                disabled={multi ? !fgCount || (shared && !detect.me) : !accountId || !shown?.count}
                 loading={run.isPending}
                 onPress={() => run.mutate()}
               />
               <T v="caption" tone="faint" style={{ marginTop: 10 }}>
-                Duplicates are skipped, transfers between your accounts are matched, and your rules run on everything new.
+                {shared ? "Import the group again at any time: what changed in the app is updated here." : "Duplicates are skipped, transfers between your accounts are matched, and your rules run on everything new."}
               </T>
             </Card>
 
@@ -316,7 +404,7 @@ export default function Import() {
             )}
 
             <Card>
-              <CardHeader title="Preview" subtitle={shown?.errors?.length ? `${shown.errors.length} rows can't be read` : "First rows as Tallied will see them"} />
+              <CardHeader title="Preview" subtitle={shown?.errors?.length ? `${shown.errors.length} rows can't be read` : shared ? "What each entry changes between you and the others" : "First rows as Tallied will see them"} />
               {shown?.preview.slice(0, PREVIEW_ROWS).map((p, i) => (
                 <View key={i}>
                   {i > 0 && <Divider inset={16} />}

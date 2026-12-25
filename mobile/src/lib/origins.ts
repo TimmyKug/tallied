@@ -9,6 +9,8 @@ const FORMATS: Record<string, string> = {
   mt940: "MT940 file",
   finanzguru: "Finanzguru export",
   firefly: "Firefly III export",
+  splitwise: "Splitwise export",
+  tricount: "Tricount link",
   fints: "Bank connection (FinTS)",
   enablebanking: "Bank connection (Enable Banking)",
   traderepublic: "Trade Republic connection",

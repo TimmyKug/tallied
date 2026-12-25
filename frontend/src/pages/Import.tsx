@@ -5,19 +5,22 @@ import { Link } from "react-router";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardHeader, ErrorNote, Field, Input, Money, PageHeader, Select, Spinner } from "@/components/ui";
 import { api, del, get } from "@/lib/api";
-import { cx, date, isOwn, timeAgo } from "@/lib/format";
+import { cx, date, isOwn, money, timeAgo } from "@/lib/format";
 import { useAccounts, useLedgerRefresh } from "@/lib/queries";
 import { AccountDialog } from "./Accounts";
 
 type Preview = { date: string; amount: string; currency: string; counterparty: string | null; description: string; pending: boolean };
 type CsvConfig = { delimiter: string; encoding: string; skip_rows: number; decimal: string; date_format: string; columns: Record<string, number>; description_columns: number[]; invert_amount: boolean };
-type FgAccount = { key: string; name: string; iban_last4: string | null; count: number; first_date: string; last_date: string; account_id: number | null };
+type FgAccount = { key: string; name: string; iban_last4: string | null; count: number; first_date: string; last_date: string; account_id: number | null; balance?: string | null; currency?: string };
 type Detect = {
-  format: "csv" | "camt" | "mt940" | "finanzguru" | "firefly";
+  format: "csv" | "camt" | "mt940" | "finanzguru" | "firefly" | "splitwise" | "tricount";
   /** The app or bank it was recognised as; null means the user has to check the columns. */
   source: string | null;
   accounts?: FgAccount[];
   split_parts_skipped?: number;
+  /** Shared expenses: who is in the group, and which of them the user is (null: ask). */
+  people?: string[];
+  me?: string | null;
   /** Firefly III: own account ID → first day its bank sync covers. */
   synced_from?: Record<string, string>;
   split_bookings?: number;
@@ -36,7 +39,14 @@ type Detect = {
   profile_id?: number;
 };
 type BalanceCheck = { account_id: number; account: string; date?: string; finanzguru?: string; tallied?: string; matches?: boolean; opening_set?: { from: string; to: string } };
-type Result = { batch_id: number; total: number; created: number; duplicates: number; transfers_matched: number; pending_replaced: number; annotated?: number; split?: number; errors: string[]; balances?: BalanceCheck[]; transfers_unpaired?: number; already_synced?: number };
+type SharedResult = {
+  /** Shared expenses: payments the bank bookings don't show, so they were left out. */
+  not_found?: { date: string; description: string; amount: string; currency: string }[];
+  linked?: number;
+  removed?: number;
+  group_balances?: { account_id: number; account: string; currency: string; app: string; tallied: string }[];
+};
+type Result = SharedResult & { batch_id: number; total: number; created: number; duplicates: number; transfers_matched: number; pending_replaced: number; annotated?: number; split?: number; errors: string[]; balances?: BalanceCheck[]; transfers_unpaired?: number; already_synced?: number };
 type Batch = { id: number; importer: string; filename: string | null; started_at: string; status: string; stats: Partial<Result> };
 
 const MAPPABLE: [string, string][] = [
@@ -57,10 +67,14 @@ const MAPPABLE: [string, string][] = [
   ["own_iban", "Your account's IBAN"],
 ];
 const PREVIEW_ROWS = 15;
-const FORMAT_LABEL = { csv: "CSV", camt: "camt (ISO 20022)", mt940: "MT940", finanzguru: "Finanzguru export", firefly: "Firefly III export" };
+const FORMAT_LABEL = { csv: "CSV", camt: "camt (ISO 20022)", mt940: "MT940", finanzguru: "Finanzguru export", firefly: "Firefly III export", splitwise: "Splitwise export", tricount: "Tricount group" };
 
 export default function Import() {
   const [file, setFile] = useState<File | null>(null);
+  // A Tricount sharing link instead of a file.
+  const [link, setLink] = useState("");
+  // Shared expenses paid in cash (or from an account without a sync): book them there.
+  const [paidFrom, setPaidFrom] = useState("");
   const [detect, setDetect] = useState<Detect | null>(null);
   const [config, setConfig] = useState<CsvConfig | null>(null);
   const [preview, setPreview] = useState<{ count: number; errors: string[]; preview: Preview[] } | null>(null);
@@ -75,14 +89,17 @@ export default function Import() {
   const [drag, setDrag] = useState(false);
   const { data: accounts } = useAccounts();
   const own = (accounts ?? []).filter((a) => isOwn(a.type));
-  const multi = detect?.format === "finanzguru" || detect?.format === "firefly";
+  const shared = detect?.format === "splitwise" || detect?.format === "tricount";
+  const multi = shared || detect?.format === "finanzguru" || detect?.format === "firefly";
   const refresh = useLedgerRefresh();
   const toast = useToast();
 
   const detectM = useMutation({
-    mutationFn: ({ file, byHand }: { file: File; byHand?: boolean }) => {
+    mutationFn: ({ file, byHand, me }: { file: File | null; byHand?: boolean; me?: string }) => {
       const form = new FormData();
-      form.append("file", file);
+      if (file) form.append("file", file);
+      else form.append("link", link.trim());
+      if (me) form.append("me", me);
       if (byHand) form.append("format", "csv");
       return api<Detect>("POST", "/imports/detect", { form });
     },
@@ -124,8 +141,13 @@ export default function Import() {
   const run = useMutation({
     mutationFn: () => {
       const form = new FormData();
-      form.append("file", file!);
+      if (file) form.append("file", file);
+      else form.append("link", link.trim());
       form.append("format", detect!.format);
+      if (shared) {
+        form.append("me", detect!.me ?? "");
+        if (paidFrom) form.append("paid_from", paidFrom);
+      }
       if (multi) {
         form.append("accounts", JSON.stringify(fgMap));
         return api<Result>("POST", "/imports", { form });
@@ -143,6 +165,8 @@ export default function Import() {
 
   const reset = () => {
     setFile(null);
+    setLink("");
+    setPaidFrom("");
     setDetect(null);
     setConfig(null);
     setResult(null);
@@ -158,7 +182,7 @@ export default function Import() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Import" subtitle="Bring in statements from any bank or app: CSV, Excel, Finanzguru and Firefly III exports, camt.052/053 or MT940. Category columns carry over, and re-importing overlapping files is safe." />
+      <PageHeader title="Import" subtitle="Bring in statements from any bank or app: CSV, Excel, Finanzguru and Firefly III exports, camt.052/053 or MT940, and shared expenses from Splitwise or Tricount. Category columns carry over, and re-importing overlapping files is safe." />
 
       {result ? (
         <Card className="animate-in p-8 text-center">
@@ -168,6 +192,8 @@ export default function Import() {
             {result.duplicates > 0 && <>{result.duplicates} already known · </>}
             {(result.annotated ?? 0) > 0 && <>{result.annotated} known ones got tags or a note · </>}
             {(result.split ?? 0) > 0 && <>{result.split} split into parts · </>}
+            {(result.linked ?? 0) > 0 && <>{result.linked} of your payments reduced to your share · </>}
+            {(result.removed ?? 0) > 0 && <>{result.removed} changed or deleted in the app since last time · </>}
             {result.transfers_matched > 0 && <>{result.transfers_matched} matched as transfers · </>}
             {result.pending_replaced > 0 && <>{result.pending_replaced} pending bookings settled · </>}
             categorised automatically where possible.
@@ -177,6 +203,36 @@ export default function Import() {
               {result.transfers_unpaired} transfer{result.transfers_unpaired === 1 ? "" : "s"} from {detect?.source} could not be linked to the other account{detect?.format === "firefly" ? " (not imported, already synced or in another currency)" : " (you didn't import it or didn't link it in Finanzguru)"}, so they count as income or spending.
             </p>
           ) : null}
+          {result.not_found?.length ? (
+            <div className="mx-auto mt-5 max-w-md text-left text-sm">
+              <p className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn" />
+                <span>
+                  {result.not_found.length} payment{result.not_found.length === 1 ? " wasn't" : "s weren't"} found among your bank bookings and {result.not_found.length === 1 ? "was" : "were"} left out. Import the group again once your bank has {result.not_found.length === 1 ? "it" : "them"}, or choose the account you paid from.
+                </span>
+              </p>
+              <ul className="mt-2 space-y-1 pl-6 text-xs text-muted">
+                {result.not_found.slice(0, 8).map((m, i) => (
+                  <li key={i} className="flex gap-2">
+                    <span className="whitespace-nowrap">{date(m.date)}</span>
+                    <span className="min-w-0 flex-1 truncate">{m.description}</span>
+                    <Money value={m.amount} currency={m.currency} signed />
+                  </li>
+                ))}
+                {result.not_found.length > 8 && <li>and {result.not_found.length - 8} more</li>}
+              </ul>
+            </div>
+          ) : null}
+          {result.group_balances?.map((b) => (
+            <p key={b.account_id} className="mx-auto mt-3 max-w-md text-sm">
+              <span className="font-medium">{b.account}</span>:{" "}
+              {Number(b.app) === Number(b.tallied) ? (
+                <>balance <Money value={b.tallied} currency={b.currency} signed /> matches {detect?.source}.</>
+              ) : (
+                <>Tallied has <Money value={b.tallied} currency={b.currency} signed />, {detect?.source} <Money value={b.app} currency={b.currency} signed />.</>
+              )}
+            </p>
+          ))}
           {result.already_synced ? (
             <p className="mx-auto mt-2 max-w-md text-xs text-muted">{result.already_synced} left out: your bank sync already covers those days.</p>
           ) : null}
@@ -212,6 +268,7 @@ export default function Import() {
           </div>
         </Card>
       ) : !detect ? (
+        <div className="space-y-4">
         <label
           onDragOver={(e) => (e.preventDefault(), setDrag(true))}
           onDragLeave={() => setDrag(false)}
@@ -229,8 +286,28 @@ export default function Import() {
           {detectM.isPending ? <Spinner className="size-8" /> : <Upload className="size-10 text-accent" />}
           <span className="font-display mt-4 text-3xl">Drop a statement here</span>
           <span className="mt-2 text-sm text-muted">or click to choose a file · up to 25 MB</span>
-          <ErrorNote error={detectM.error} />
+          {file && <ErrorNote error={detectM.error} />}
         </label>
+        <Card className="p-5">
+          <form
+            className="flex flex-wrap items-end gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setFile(null);
+              setResult(null);
+              detectM.mutate({ file: null });
+            }}
+          >
+            <div className="min-w-60 flex-1">
+              <Field label="Or a Tricount sharing link" hint="In Tricount, open the group and share it. Tallied only reads the group and doesn't keep the link. Tricount offers no official way to do this, so it may stop working.">
+                <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://tricount.com/…" />
+              </Field>
+            </div>
+            <Button type="submit" disabled={!link.trim()} loading={detectM.isPending && !file}>Read group</Button>
+          </form>
+          {!file && <ErrorNote error={detectM.error} />}
+        </Card>
+        </div>
       ) : (
         <div className="animate-in grid gap-6 lg:grid-cols-[1fr_340px]">
           <div className="min-w-0 space-y-6">
@@ -254,7 +331,7 @@ export default function Import() {
                   <p className="min-w-0 flex-1 text-sm">
                     Automatically recognised as <span className="font-medium">{detect.source}</span>.
                   </p>
-                  {(detect.format === "csv" || multi) && (
+                  {(detect.format === "csv" || (multi && file)) && (
                     <Button size="sm" variant="ghost" icon={Columns3} loading={detectM.isPending} onClick={mapByHand}>Not right? Map columns yourself</Button>
                   )}
                 </>
@@ -310,7 +387,7 @@ export default function Import() {
             )}
 
             <Card>
-              <CardHeader title="Preview" subtitle={shown?.errors?.length ? `${shown.errors.length} rows can't be read` : "First rows as Tallied will see them"} />
+              <CardHeader title="Preview" subtitle={shown?.errors?.length ? `${shown.errors.length} rows can't be read` : shared ? "What each entry changes between you and the others" : "First rows as Tallied will see them"} />
               <div className="overflow-x-auto pb-2">
                 <table className="w-full table-fixed text-sm">
                   <colgroup>
@@ -345,14 +422,30 @@ export default function Import() {
             <Card className="space-y-4 p-5">
               {multi ? (
                 <div className="space-y-3">
+                  {shared && (
+                    <>
+                      <Field label="You are" hint="Only your share counts as spending.">
+                        <Select value={detect.me ?? ""} disabled={detectM.isPending} onChange={(e) => e.target.value && detectM.mutate({ file, me: e.target.value })}>
+                          <option value="">Choose…</option>
+                          {detect.people!.map((p) => <option key={p} value={p}>{p}</option>)}
+                        </Select>
+                      </Field>
+                      <Field label="Payments your bank doesn't show" hint="Payments you made for the group are matched with your bank bookings, so nothing counts twice.">
+                        <Select value={paidFrom} onChange={(e) => setPaidFrom(e.target.value)}>
+                          <option value="">Leave out and list them</option>
+                          {own.map((o) => <option key={o.id} value={o.id}>Book in {o.name}</option>)}
+                        </Select>
+                      </Field>
+                    </>
+                  )}
                   <p className="text-sm text-muted">
-                    This file has {detect.accounts!.length} account{detect.accounts!.length === 1 ? "" : "s"}. Choose where each one goes; categories, tags and notes from {detect.source} come along.
+                    {shared ? <>The group gets an account of its own. Its balance is what the others owe you, or what you owe them.</> : <>This file has {detect.accounts!.length} account{detect.accounts!.length === 1 ? "" : "s"}. Choose where each one goes; categories, tags and notes from {detect.source} come along.</>}
                   </p>
                   {detect.accounts!.map((a) => (
                     <Field
                       key={a.key}
                       label={a.name}
-                      hint={`${a.count} transactions · ${date(a.first_date)} – ${date(a.last_date)}${a.iban_last4 ? ` · IBAN ending ${a.iban_last4}` : ""}${detect.synced_from?.[fgMap[a.key]] ? ` · Your bank sync covers this account from ${date(detect.synced_from[fgMap[a.key]])}; only older transactions are imported.` : ""}`}
+                      hint={`${a.count} transactions · ${date(a.first_date)} – ${date(a.last_date)}${a.iban_last4 ? ` · IBAN ending ${a.iban_last4}` : ""}${detect.synced_from?.[fgMap[a.key]] ? ` · Your bank sync covers this account from ${date(detect.synced_from[fgMap[a.key]])}; only older transactions are imported.` : ""}${a.balance ? ` · Balance in ${detect.source}: ${money(a.balance, a.currency)}` : ""}`}
                     >
                       <Select value={fgMap[a.key] ?? "new"} onChange={(e) => setFgMap({ ...fgMap, [a.key]: e.target.value })}>
                         <option value="new">+ New account “{a.name}”</option>
@@ -386,13 +479,13 @@ export default function Import() {
               <Button
                 variant="primary"
                 className="w-full"
-                disabled={multi ? !fgCount : !accountId || !shown?.count}
+                disabled={multi ? !fgCount || (shared && !detect.me) : !accountId || !shown?.count}
                 loading={run.isPending}
                 onClick={() => run.mutate()}
               >
                 Import {multi ? fgCount : (shown?.count ?? 0)} transactions
               </Button>
-              <p className="text-xs text-faint">Duplicates are skipped, transfers between your accounts are matched, and your rules run on everything new.</p>
+              <p className="text-xs text-faint">{shared ? "Import the group again at any time: what changed in the app is updated here." : "Duplicates are skipped, transfers between your accounts are matched, and your rules run on everything new."}</p>
             </Card>
           </div>
         </div>

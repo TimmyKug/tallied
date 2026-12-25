@@ -83,6 +83,19 @@ UI that is pleasant to use. Records *and* budgeting.
   expense's date, and leave the refund out of income; balances and the bookings themselves
   don't change. One incoming part belongs to one expense and can't exceed it: a payment that
   covers several is split first.
+- **Shared expenses are an account per group** (2026-12-25; `importers/shared/`): Splitwise's
+  CSV and Tricount's sharing link give the same entries. The group's account gets only what an
+  entry changes between the user and the others, so its balance is the app's. The others' part
+  of what the user paid is a refund of the bank's booking (nothing is booked twice), and
+  settling up is linked to the bank's booking as a transfer. A bank booking has to agree on the
+  exact amount, from 3 days before to 7 after; the closest wins, one sharing a word with the
+  entry first, and several payees fitting equally means none is taken. Payments not found are
+  reported, not booked: the refund alone would be income that never was. A file is the whole
+  group, so entries missing from a later one are taken back. In a Splitwise file with two
+  payers it isn't known who paid what; such an entry of the user's is reported too. Tricount
+  dropped its file export, and its service (`api.tricount.bunq.com`) is undocumented: requests
+  are allowlisted to starting a session and reading one group, and the link, which also allows
+  editing, isn't stored. Finanzguru Split has no export (checked 2026-12-25).
 - **Assistant API**: an AI assistant may read everything and write categories, tags,
   notes, payee names, rules and contracts. It may not delete transactions or change
   amounts/dates. The user's own edits always win over automatic ones.

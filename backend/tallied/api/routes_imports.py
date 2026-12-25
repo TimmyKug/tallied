@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
@@ -44,6 +45,10 @@ from tallied.importers.finanzguru import FinanzguruFile, is_finanzguru, parse_fi
 from tallied.importers.firefly import FireflyAccount, FireflyFile, is_firefly, parse_firefly
 from tallied.importers.mt940_import import parse_mt940
 from tallied.importers.pipeline import ImportStats, import_entries
+from tallied.importers.shared import SOURCES, SharedFile
+from tallied.importers.shared.booking import import_group, undo_records
+from tallied.importers.shared.splitwise import is_splitwise, parse_splitwise
+from tallied.importers.shared.tricount import fetch_registry, parse_registry
 
 router = APIRouter(prefix="/api", tags=["imports"])
 
@@ -281,17 +286,215 @@ def _detect_firefly(
     }
 
 
+def _parse_shared(data: bytes | None, filename: str | None, link: str | None) -> SharedFile:
+    try:
+        if link:
+            return parse_registry(fetch_registry(link))
+        return parse_splitwise(data or b"", filename)
+    except ImportErrorMessage as e:
+        raise HTTPException(422, str(e)) from e
+
+
+def _shared_before(db: Session, user_id: int, source: str) -> dict[str, tuple[Account, str]]:
+    """Per group: the account it went into last time, and who the user is in it."""
+    out: dict[str, tuple[Account, str]] = {}
+    for b in db.scalars(
+        select(ImportBatch)
+        .where(ImportBatch.user_id == user_id, ImportBatch.importer == source)
+        .order_by(ImportBatch.id)
+    ):
+        acct = db.get(Account, b.account_id) if b.account_id else None
+        stats = b.stats or {}
+        if acct is not None and stats.get("source_account"):
+            out[stats["source_account"]] = (acct, stats.get("me", ""))
+    return out
+
+
+def _detect_shared(db: Session, caller: Caller, sf: SharedFile, me: str | None) -> dict[str, Any]:
+    before = _shared_before(db, caller.user.id, sf.source)
+    if me not in sf.people:
+        last = {before[g.key][1] for g in sf.groups if g.key in before}
+        name = (caller.user.name or "").casefold()
+        named = [
+            p
+            for p in sf.people
+            if name and (p.casefold() == name or p.casefold().split()[0] == name.split()[0])
+        ]
+        me = next((p for p in sf.people if p in last), named[0] if len(named) == 1 else None)
+    rows = [(g, e) for g in sf.groups for e in g.entries if me is None or e.net.get(me)]
+    rows.sort(key=lambda r: r[1].day, reverse=True)
+    days = [e.day for _, e in rows]
+    accounts = []
+    for g in sf.groups:
+        mine = [e.day for x, e in rows if x is g]
+        if not mine:
+            continue
+        accounts.append(
+            {
+                "key": g.key,
+                "name": g.name,
+                "iban_last4": None,
+                "count": len(mine),
+                "first_date": min(mine),
+                "last_date": max(mine),
+                "account_id": before[g.key][0].id if g.key in before else None,
+                "balance": str(g.balance(me)) if me else None,
+                "currency": g.currency,
+            }
+        )
+    return {
+        "format": sf.source,
+        "source": SOURCES[sf.source],
+        "filename": sf.title,
+        "count": len(rows),
+        "errors": sf.errors[:20],
+        "preview": [
+            {
+                "date": e.day.isoformat(),
+                "amount": str(e.net[me] if me else -e.cost),
+                "currency": e.currency,
+                "counterparty": e.payer or None,
+                "description": e.title[:200],
+                "pending": False,
+            }
+            for _, e in rows[:20]
+        ],
+        "accounts": accounts,
+        "people": sf.people,
+        "me": me,
+        "account_id": None,
+        "iban_last4": None,
+        "first_date": min(days, default=None),
+        "last_date": max(days, default=None),
+    }
+
+
+def _new_group_account(db: Session, user_id: int, name: str, currency: str) -> Account:
+    taken = set(
+        db.scalars(
+            select(Account.name).where(
+                Account.user_id == user_id, Account.type == AccountType.ASSET
+            )
+        )
+    )
+    free, n = name, 2
+    while free in taken:
+        free, n = f"{name} {n}", n + 1
+    acct = Account(user_id=user_id, type=AccountType.ASSET, name=free, currency=currency)
+    db.add(acct)
+    db.flush()
+    return acct
+
+
+def _import_shared(
+    db: Session,
+    caller: Caller,
+    sf: SharedFile,
+    mapping: dict[str, Any],
+    me: str | None,
+    paid_from: int | None,
+) -> dict[str, Any]:
+    """Import a group of shared expenses, one account per currency.
+
+    mapping: group key → Tallied account ID, "new" (create one) or "skip"."""
+    uid = caller.user.id
+    if me not in sf.people:
+        raise HTTPException(422, "choose who you are in this group")
+    chosen = [(g, mapping[g.key]) for g in sf.groups if mapping.get(g.key, "skip") != "skip"]
+    if not chosen:
+        raise HTTPException(422, "choose an account for at least one group")
+    before = _shared_before(db, uid, sf.source)
+    groups_only = {acct.id for s in SOURCES for acct, _ in _shared_before(db, uid, s).values()}
+    cash = _account(db, caller, paid_from) if paid_from is not None else None
+    targets: list[Account] = []
+    for g, choice in chosen:
+        if choice == "new":
+            acct = before[g.key][0] if g.key in before else None
+            acct = acct or _new_group_account(db, uid, g.name[:190], g.currency)
+        else:
+            try:
+                acct = _account(db, caller, int(choice))
+            except (TypeError, ValueError) as e:
+                raise HTTPException(422, f"bad account choice for {g.name!r}") from e
+            has_bank = db.scalar(
+                select(RawRecord.id)
+                .where(RawRecord.account_id == acct.id, RawRecord.source.not_in(SOURCES))
+                .limit(1)
+            )
+            if acct.id not in groups_only and has_bank is not None:
+                raise HTTPException(
+                    422, f"{acct.name} has bank bookings; a group needs an account of its own"
+                )
+        if acct.currency != g.currency:
+            raise HTTPException(422, f"{acct.name} is in {acct.currency}, not {g.currency}")
+        targets.append(acct)
+    if len({a.id for a in targets}) < len(targets):
+        raise HTTPException(422, "two groups can't go into the same account")
+    if cash is not None and cash.id in groups_only | {a.id for a in targets}:
+        raise HTTPException(422, "choose the account you paid from, not a group's")
+    totals: dict[str, Any] = {}
+    batches, balances = [], []
+    for (g, _), acct in zip(chosen, targets, strict=True):
+        try:
+            batch, stats = import_group(
+                db, uid, acct, g, me, source=sf.source, filename=sf.title, paid_from=cash
+            )
+        except (ImportErrorMessage, ledger.LedgerError) as e:
+            db.rollback()
+            raise HTTPException(422, str(e)) from e
+        audit.record(
+            db,
+            user_id=uid,
+            actor=caller.actor,
+            action="import",
+            object_type="import_batch",
+            object_id=batch.id,
+            before=None,
+            after={"account_id": acct.id, "format": sf.source, **stats.as_dict()},
+        )
+        batches.append({"batch_id": batch.id, "account_id": acct.id, "account": acct.name})
+        balances.append(
+            {
+                "account_id": acct.id,
+                "account": acct.name,
+                "currency": acct.currency,
+                "app": str(g.balance(me)),
+                "tallied": str(ledger.balances(db, uid, [acct.id])[acct.id]),
+            }
+        )
+        for k, v in stats.as_dict().items():
+            totals[k] = totals[k] + v if k in totals else v
+    totals["errors"] = sf.errors + totals["errors"]
+    db.commit()
+    return {
+        "batch_id": batches[0]["batch_id"],
+        "batches": batches,
+        "group_balances": balances,
+        **totals,
+    }
+
+
 @router.post("/imports/detect")
 async def detect(
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
     format: str | None = Form(None),
+    link: str | None = Form(None),
+    me: str | None = Form(None),
     caller: Caller = Depends(require("read")),
     db: Session = Depends(get_db),
 ):
     """Look at a file: format, guessed CSV mapping, a preview and the matching account.
 
     `source` names the app or bank it was recognised as, or is null: then the user has to
-    check the columns. format=csv skips recognition, for mapping the columns by hand."""
+    check the columns. format=csv skips recognition, for mapping the columns by hand.
+
+    Instead of a file, `link` takes a Tricount sharing link. For shared expenses `me` is the
+    user's name in the group; without it the answer suggests one, or null."""
+    if link:
+        sf = await run_in_threadpool(_parse_shared, None, None, link)
+        return _detect_shared(db, caller, sf, me)
+    if file is None:
+        raise HTTPException(422, "a file or a link is required")
     data = await _read(file)
     if format not in (None, "csv"):
         raise HTTPException(422, "only csv can be forced")
@@ -299,6 +502,8 @@ async def detect(
         return _detect_finanzguru(db, caller, data, file.filename)
     if format is None and is_firefly(data):
         return _detect_firefly(db, caller, data, file.filename)
+    if format is None and is_splitwise(data):
+        return _detect_shared(db, caller, _parse_shared(data, file.filename, None), me)
     fmt = format or detect_format(data, file.filename)
     source = {"camt": "camt (ISO 20022)", "mt940": "MT940"}.get(fmt)
     out: dict[str, Any] = {"format": fmt, "filename": file.filename}
@@ -365,28 +570,37 @@ async def preview(
 
 @router.post("/imports")
 async def run_import(
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
     account_id: int | None = Form(None),
     format: str | None = Form(None),
     config: str = Form("{}"),
     save_profile: str | None = Form(None),
     accounts: str = Form("{}"),
+    link: str | None = Form(None),
+    me: str | None = Form(None),
+    paid_from: int | None = Form(None),
     caller: Caller = Depends(require("write:transactions")),
     db: Session = Depends(get_db),
 ):
-    data = await _read(file)
-    if format in ("finanzguru", "firefly"):
+    if file is None and not link:
+        raise HTTPException(422, "a file or a link is required")
+    data = await _read(file) if file is not None and not link else b""
+    filename = file.filename if file is not None else None
+    if link or format in ("finanzguru", "firefly", "splitwise"):
         try:
             mapping = json.loads(accounts)
         except json.JSONDecodeError as e:
             raise HTTPException(422, "accounts is not valid JSON") from e
         if not isinstance(mapping, dict):
             raise HTTPException(422, "accounts must be an object")
+        if link or format == "splitwise":
+            sf = await run_in_threadpool(_parse_shared, data, filename, link)
+            return _import_shared(db, caller, sf, mapping, me, paid_from)
         run = _import_finanzguru if format == "finanzguru" else _import_firefly
-        return run(db, caller, data, mapping, file.filename)
+        return run(db, caller, data, mapping, filename)
     if account_id is None:
         raise HTTPException(422, "account_id is required")
-    fmt = format or detect_format(data, file.filename)
+    fmt = format or detect_format(data, filename)
     try:
         cfg = json.loads(config) or None
     except json.JSONDecodeError as e:
@@ -400,7 +614,7 @@ async def run_import(
     if iban and not acct.iban:
         acct.iban = ledger.normalize_iban(iban)
     batch, stats = import_entries(
-        db, caller.user.id, acct, entries, source=fmt, filename=file.filename, absorb=True
+        db, caller.user.id, acct, entries, source=fmt, filename=filename, absorb=True
     )
     acct = ledger.get_account(db, caller.user.id, stats.account_id or acct.id)
     stats.errors = errors + stats.errors
@@ -853,6 +1067,11 @@ def undo_batch(
     batch = db.get(ImportBatch, batch_id)
     if not batch or batch.user_id != caller.user.id:
         raise HTTPException(404, "import not found")
+    if batch.importer in SOURCES:
+        records = db.scalars(select(RawRecord).where(RawRecord.batch_id == batch.id)).all()
+        deleted = undo_records(db, caller.user.id, list(records))
+        db.flush()
+        return _undone(db, caller, batch, deleted, 0)
     groups = db.scalars(
         select(TransactionGroup).where(TransactionGroup.import_batch_id == batch.id)
     ).all()
@@ -886,6 +1105,12 @@ def undo_batch(
             acct.opening_balance = was
             d = opening["from_date"]
             acct.opening_date = date.fromisoformat(d) if d else None
+    return _undone(db, caller, batch, deleted, len(groups) - deleted)
+
+
+def _undone(
+    db: Session, caller: Caller, batch: ImportBatch, deleted: int, kept: int
+) -> dict[str, int]:
     batch.status = "undone"
     audit.record(
         db,
@@ -895,10 +1120,10 @@ def undo_batch(
         object_type="import_batch",
         object_id=batch.id,
         before=None,
-        after={"deleted_groups": deleted, "kept_groups": len(groups) - deleted},
+        after={"deleted_groups": deleted, "kept_groups": kept},
     )
     db.commit()
-    return {"deleted": deleted, "kept": len(groups) - deleted}
+    return {"deleted": deleted, "kept": kept}
 
 
 # --- CSV profiles -----------------------------------------------------------------------------
