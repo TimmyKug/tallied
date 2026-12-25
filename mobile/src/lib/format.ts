@@ -18,6 +18,13 @@ export function setNumberLocale(l: string | null) {
 }
 export const getNumberLocale = () => numberLocale;
 
+let main = "EUR";
+/** The user's main currency, which totals are in: for amounts that don't come with their own. */
+export const mainCurrency = () => main;
+export function setMainCurrency(c: string | undefined) {
+  main = c || "EUR";
+}
+
 const moneyFmt = new Map<string, Intl.NumberFormat>();
 function fmt(currency: string, compact: boolean) {
   const key = `${currency}:${compact}`;
@@ -27,9 +34,8 @@ function fmt(currency: string, compact: boolean) {
       f = new Intl.NumberFormat(numberLocale, {
         style: "currency",
         currency,
-        ...(compact
-          ? { notation: "compact", maximumFractionDigits: 1 }
-          : { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        // Otherwise as many decimals as the currency has: none for the dong or yen.
+      ...(compact ? { notation: "compact", maximumFractionDigits: 1 } : {}),
       });
     } catch {
       f = new Intl.NumberFormat("en", { style: "currency", currency: "EUR" });
@@ -41,13 +47,13 @@ function fmt(currency: string, compact: boolean) {
 
 export function money(
   value: string | number | null | undefined,
-  currency = "EUR",
+  currency?: string | null,
   opts: { compact?: boolean; sign?: boolean } = {},
 ): string {
   if (value === null || value === undefined || value === "") return "–";
   const n = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(n)) return "–";
-  const s = fmt(currency || "EUR", !!opts.compact).format(n);
+  const s = fmt(currency || main, !!opts.compact).format(n);
   return opts.sign && n > 0 ? `+${s}` : s;
 }
 
@@ -177,6 +183,13 @@ export function signedAmount(
 export function netAmount(splits: Parameters<typeof signedAmount>[0][], account?: number) {
   const sum = splits.reduce((a, s) => (s.type === "transfer" && (account === undefined || !transferSide(s, account)) ? a : a + signedAmount(s, account)), 0);
   return Math.round(sum * 10000) / 10000; // no leftovers of binary fractions where it adds up to 0
+}
+
+/** The same for bookings in several currencies: one sum for each, without those that add up to 0. */
+export function netAmounts(splits: (Parameters<typeof signedAmount>[0] & { currency: string })[], account?: number) {
+  return [...new Set(splits.map((s) => s.currency))]
+    .map((currency) => ({ currency, amount: netAmount(splits.filter((s) => s.currency === currency), account) }))
+    .filter((x) => x.amount !== 0);
 }
 
 /** The account a search is limited to by its ID ("account:12", as the account page links to).

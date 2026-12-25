@@ -24,11 +24,13 @@ export function ChartTooltip({
   payload,
   label,
   labelFormat,
+  currency,
 }: {
   active?: boolean;
   payload?: TipItem[];
   label?: string | number;
   labelFormat?: (l: string) => string;
+  currency?: string;
 }) {
   if (!active || !payload?.length) return null;
   return (
@@ -38,7 +40,7 @@ export function ChartTooltip({
         <div key={String(p.dataKey ?? p.name)} className="flex items-center gap-2">
           <span className="size-2 rounded-full" style={{ background: p.color }} />
           <span className="text-muted">{p.name}</span>
-          <span className="num ml-auto pl-3 font-medium">{money(Number(p.value))}</span>
+          <span className="num ml-auto pl-3 font-medium">{money(Number(p.value), currency)}</span>
         </div>
       ))}
     </div>
@@ -55,6 +57,7 @@ export function BalanceArea({
   color = "var(--accent)",
   showAxis = true,
   id = "bal",
+  currency,
 }: {
   data: { date: string; value: number; low?: number; high?: number }[];
   height?: number;
@@ -62,6 +65,7 @@ export function BalanceArea({
   color?: string;
   showAxis?: boolean;
   id?: string;
+  currency?: string;
 }) {
   const values = data.flatMap((d) => [d.value, d.low ?? d.value, d.high ?? d.value]);
   const min = Math.min(...values);
@@ -78,11 +82,11 @@ export function BalanceArea({
         </defs>
         {showAxis && <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 6" />}
         <XAxis dataKey="date" hide={!showAxis} {...axis} tickFormatter={(d) => date(d)} minTickGap={40} />
-        <YAxis hide={!showAxis} domain={[min - pad, max + pad]} {...axis} width={56} tickFormatter={(v) => money(v, "EUR", { compact: true })} />
+        <YAxis hide={!showAxis} domain={[min - pad, max + pad]} {...axis} width={56} tickFormatter={(v) => money(v, currency, { compact: true })} />
         <Tooltip
           cursor={{ stroke: "var(--faint)", strokeDasharray: "3 3" }}
           content={({ active, payload, label }) => (
-            <ChartTooltip active={active} label={label} labelFormat={(l) => date(l, "long")} payload={(payload as unknown as TipItem[] | undefined)?.filter((p) => p.dataKey === "value").map((p) => ({ ...p, name: "Balance" }))} />
+            <ChartTooltip currency={currency} active={active} label={label} labelFormat={(l) => date(l, "long")} payload={(payload as unknown as TipItem[] | undefined)?.filter((p) => p.dataKey === "value").map((p) => ({ ...p, name: "Balance" }))} />
           )}
         />
         {band && <Area type="monotone" dataKey="range" stroke="none" fill={color} fillOpacity={0.1} isAnimationActive={false} />}
@@ -99,7 +103,7 @@ export function CashFlowBars({ data, height = 240 }: { data: CashFlowPoint[]; he
       <BarChart data={rows} barGap={3} margin={{ top: 8, right: 4, bottom: 0, left: 4 }}>
         <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 6" />
         <XAxis dataKey="period" {...axis} tickFormatter={(p) => monthLabel(p)} />
-        <YAxis {...axis} width={52} tickFormatter={(v) => money(v, "EUR", { compact: true })} />
+        <YAxis {...axis} width={52} tickFormatter={(v) => money(v, null, { compact: true })} />
         <Tooltip cursor={{ fill: "var(--surface-2)" }} content={<ChartTooltip labelFormat={(l) => monthLabel(l, true)} />} />
         <Bar dataKey="Income" fill="var(--accent)" radius={[6, 6, 2, 2]} maxBarSize={18} />
         <Bar dataKey="Spending" fill="var(--faint)" radius={[6, 6, 2, 2]} maxBarSize={18} />

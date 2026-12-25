@@ -288,6 +288,19 @@ UI that is pleasant to use. Records *and* budgeting.
   booking counting for both accounts; deleting one, or resetting an account, leaves it
   counting for its own only. Firefly's transfers stay one entry, as Firefly has them.
   App 0.2.13.
+- 2026-12-25: totals across currencies (`domain/currencies.py`): amounts stay in their own
+  currency, and only sums are converted, in Python, grouped by currency and day. Income and
+  spending use the rate of the booking's day; balances that of the day shown; what is still to
+  come today's. No rate: the amount is left out and its currency named in `unconverted`, never
+  added as it is. The clients add up a few totals themselves (accounts, budgets, subscriptions)
+  with the factors from `/insights/currencies`. Rates (`tallied/rates.py`) come from Frankfurter,
+  as the ECB's own list lacks the dong; every request asks for all currencies and a fixed
+  10 years (weekly, then daily), which says nothing about the user. Accounts by hand were always
+  in euros, so the currency can be edited; bookings in the account's old currency follow. Known
+  gap: a balance still adds up bookings in another currency than its account's as they are
+  (converting them would shift opening balances aligned with the bank); the pages point such
+  accounts out. Savings goals have no currency of their own, Phoenix wants them in the main
+  one; changing it leaves their numbers as they are. App 0.2.15.
 - 2026-12-25: pending bookings a connection stops listing are removed (`importers/unlisted.py`).
   Only a complete fetch that covers the booking's day counts, and only after three days,
   because banks drop a pending booking over a weekend before they list the booked one. Syncs

@@ -3,9 +3,11 @@ import { router, Stack } from "expo-router";
 import { BellRing, Check, Plus, Repeat, ScanSearch, X } from "lucide-react-native";
 import { useState } from "react";
 import { View } from "react-native";
+import { CurrencyNote } from "@/components/CurrencyNote";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardHeader, DateField, Divider, Empty, ErrorNote, ErrorState, Field, IconButton, Initials, Input, LoadingList, Money, Row, Screen, Select, Sheet, SheetBody, T } from "@/components/ui";
 import { patch, post } from "@/lib/api";
+import { useTotal } from "@/lib/currencies";
 import { date, money, parseAmount, relDays, toNum } from "@/lib/format";
 import { useLedgerRefresh, useSubscriptions } from "@/lib/queries";
 import { INTERVAL, INTERVAL_OPTIONS } from "@/lib/subscriptions";
@@ -36,7 +38,7 @@ export default function Subscriptions() {
   const active = data.filter((s) => s.status === "active");
   const detected = data.filter((s) => s.status === "detected");
   const past = data.filter((s) => s.status === "cancelled");
-  const monthly = active.reduce((a, s) => a + toNum(s.monthly_cost), 0);
+  const { sum: monthly, missing } = useTotal(active.map((s) => [s.monthly_cost, s.currency]));
 
   return (
     <>
@@ -64,6 +66,7 @@ export default function Subscriptions() {
         }
         onRefresh={() => q.refetch()}
       >
+        <CurrencyNote missing={missing} style={{ marginBottom: 12 }} />
         {detect.isPending && (
           <T v="small" tone="muted" style={{ marginBottom: 12 }}>
             Scanning your transactions…
@@ -90,7 +93,7 @@ export default function Subscriptions() {
                     <Row
                       leading={<Initials name={s.name} />}
                       title={s.name}
-                      subtitle={`${money(s.amount_max)} ${INTERVAL[s.interval] ?? s.interval} · ${s.evidence.count ?? "?"} payments`}
+                      subtitle={`${money(s.amount_max, s.currency)} ${INTERVAL[s.interval] ?? s.interval} · ${s.evidence.count ?? "?"} payments`}
                       onPress={() => router.push(`/subscriptions/${s.id}`)}
                       trailing={
                         <View style={{ flexDirection: "row", gap: 4 }}>
@@ -147,10 +150,10 @@ function SubList({ title, subs, muted }: { title: string; subs: Subscription[]; 
               onPress={() => router.push(`/subscriptions/${s.id}`)}
               trailing={
                 <View style={{ alignItems: "flex-end" }}>
-                  <Money value={s.amount_max} weight="semibold" />
+                  <Money value={s.amount_max} currency={s.currency} weight="semibold" />
                   {s.interval !== "month" && s.monthly_cost && (
                     <T v="caption" tone="faint">
-                      {money(s.monthly_cost)}/mo
+                      {money(s.monthly_cost, s.currency)}/mo
                     </T>
                   )}
                 </View>

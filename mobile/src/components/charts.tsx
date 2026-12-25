@@ -82,7 +82,7 @@ export function BalanceArea({
   color,
   showAxis = true,
   id = "bal",
-  currency = "EUR",
+  currency,
   label = "Balance",
 }: {
   data: { date: string; value: number; low?: number; high?: number }[];
@@ -203,7 +203,7 @@ export function CashFlowBars({ data, height = 220 }: { data: CashFlowPoint[]; he
             <G key={t}>
               <Line x1={axisW} x2={width} y1={geo.y(t)} y2={geo.y(t)} stroke={c.border} strokeDasharray="3 6" />
               <SvgText fontFamily={SVG_FONT} x={axisW - 6} y={geo.y(t) + 4} fontSize={10} fill={c.faint} textAnchor="end">
-                {money(t, "EUR", { compact: true })}
+                {money(t, null, { compact: true })}
               </SvgText>
             </G>
           ))}
@@ -228,7 +228,7 @@ export function CashFlowBars({ data, height = 220 }: { data: CashFlowPoint[]; he
           </T>
           <TipLine color={c.accent} label="Income" value={money(data[idx].income)} />
           <TipLine color={c.faint} label="Spending" value={money(data[idx].expense)} />
-          <TipLine color="transparent" label="Net" value={money(data[idx].net, "EUR", { sign: true })} />
+          <TipLine color="transparent" label="Net" value={money(data[idx].net, null, { sign: true })} />
         </Tip>
       )}
     </View>
@@ -296,7 +296,7 @@ export function Delta({ now, before, invert }: { now: number; before: number; in
 }
 
 /** Horizontal bar list (payees, categories): label, bar and amount. */
-export function BarList({ rows, currency = "EUR", onPress }: { rows: { key: string | number; label: string; value: number; color?: string | null; sub?: string; leading?: ReactNode }[]; currency?: string; onPress?: (key: string | number) => void }) {
+export function BarList({ rows, currency, onPress }: { rows: { key: string | number; label: string; value: number; color?: string | null; sub?: string; leading?: ReactNode }[]; currency?: string; onPress?: (key: string | number) => void }) {
   const { c } = useTheme();
   const max = Math.max(1, ...rows.map((r) => Math.abs(r.value)));
   return (
@@ -403,7 +403,7 @@ export function MoneyFlow({ data }: { data: FlowData }) {
                 <SvgText fontFamily={SVG_FONT} x={geo.x0 + geo.nw + 6} y={geo.left[i].y + geo.left[i].h / 2 + 4} fontSize={11} fill={c.text} fontWeight="500">
                   {node(l.source).name.slice(0, 16)}
                   <TSpan fontFamily={SVG_FONT} fill={c.muted}>
-                    {` ${money(l.value, "EUR", { compact: true })}`}
+                    {` ${money(l.value, null, { compact: true })}`}
                   </TSpan>
                 </SvgText>
               )}
@@ -416,7 +416,7 @@ export function MoneyFlow({ data }: { data: FlowData }) {
               <SvgText fontFamily={SVG_FONT} x={geo.x2 + geo.nw + 6} y={geo.right[i].y + geo.right[i].h / 2 + 4} fontSize={11} fill={c.text} fontWeight="500">
                 {node(l.target).name.slice(0, 14)}
                 <TSpan fontFamily={SVG_FONT} fill={c.muted}>
-                  {` ${money(l.value, "EUR", { compact: true })}`}
+                  {` ${money(l.value, null, { compact: true })}`}
                 </TSpan>
               </SvgText>
             </G>

@@ -3,9 +3,11 @@ import { BellRing, Check, FileText, Repeat, ScanSearch, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { CancelLetter } from "@/components/CancelLetter";
+import { CurrencyNote } from "@/components/CurrencyNote";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardHeader, Empty, ErrorNote, Field, Initials, Input, Money, PageHeader, Sheet, Skeleton } from "@/components/ui";
 import { patch, post } from "@/lib/api";
+import { useTotal } from "@/lib/currencies";
 import { cx, date, money, relDays, toNum } from "@/lib/format";
 import { useLedgerRefresh, useSubscriptions } from "@/lib/queries";
 import type { Subscription } from "@/lib/types";
@@ -35,7 +37,7 @@ export default function Subscriptions() {
   const active = (data ?? []).filter((s) => s.status === "active");
   const detected = (data ?? []).filter((s) => s.status === "detected");
   const past = (data ?? []).filter((s) => s.status === "cancelled");
-  const monthly = active.reduce((a, s) => a + toNum(s.monthly_cost), 0);
+  const { sum: monthly, missing } = useTotal(active.map((s) => [s.monthly_cost, s.currency]));
   const open = data?.find((s) => s.id === openId) ?? null;
 
   return (
@@ -45,6 +47,7 @@ export default function Subscriptions() {
         subtitle={active.length ? <>Recurring payments cost you about <Money value={monthly} className="font-medium text-ink" /> a month, <Money value={monthly * 12} className="font-medium text-ink" /> a year.</> : "Contracts and recurring payments, found automatically."}
         actions={<Button icon={ScanSearch} loading={detect.isPending} onClick={() => detect.mutate()}>Scan again</Button>}
       />
+      <CurrencyNote missing={missing} className="-mt-3 mb-5" />
       {isPending ? (
         <Skeleton className="h-64" />
       ) : !data?.length ? (
@@ -65,7 +68,7 @@ export default function Subscriptions() {
                     <button className="min-w-0 flex-1 text-left" onClick={() => navigate(`/subscriptions/${s.id}`)}>
                       <span className="block truncate text-sm font-medium">{s.name}</span>
                       <span className="block text-xs text-muted">
-                        {money(s.amount_max)} {INTERVAL[s.interval] ?? s.interval} · {s.evidence.count ?? "?"} payments
+                        {money(s.amount_max, s.currency)} {INTERVAL[s.interval] ?? s.interval} · {s.evidence.count ?? "?"} payments
                       </span>
                     </button>
                     <Button size="sm" variant="ghost" icon={X} aria-label="Not a subscription" onClick={() => setStatus.mutate({ id: s.id, status: "dismissed" })} />
@@ -110,8 +113,8 @@ function SubList({ title, subs, onOpen, muted }: { title: string; subs: Subscrip
                   </span>
                 </span>
                 <span className="text-right">
-                  <Money value={s.amount_max} className="block text-sm font-semibold" />
-                  {s.interval !== "month" && s.monthly_cost && <span className="text-[11px] text-faint">{money(s.monthly_cost)}/mo</span>}
+                  <Money value={s.amount_max} currency={s.currency} className="block text-sm font-semibold" />
+                  {s.interval !== "month" && s.monthly_cost && <span className="text-[11px] text-faint">{money(s.monthly_cost, s.currency)}/mo</span>}
                 </span>
               </button>
             </li>
@@ -139,14 +142,14 @@ function SubSheet({ sub, onClose }: { sub: Subscription | null; onClose: () => v
       {sub && (
         <div className="space-y-6">
           <div className="text-center">
-            <Money value={sub.amount_max} className="font-display text-5xl" />
-            <p className="mt-1 text-sm text-muted">{INTERVAL[sub.interval] ?? sub.interval}{sub.monthly_cost && sub.interval !== "month" && <> · {money(sub.monthly_cost)} a month</>}</p>
+            <Money value={sub.amount_max} currency={sub.currency} className="font-display text-5xl" />
+            <p className="mt-1 text-sm text-muted">{INTERVAL[sub.interval] ?? sub.interval}{sub.monthly_cost && sub.interval !== "month" && <> · {money(sub.monthly_cost, sub.currency)} a month</>}</p>
           </div>
           <div className="grid grid-cols-2 gap-3 text-sm">
             <div className="rounded-2xl bg-surface-2 p-3"><div className="text-xs text-muted">Last paid</div>{date(sub.last_date, "long")}</div>
             <div className="rounded-2xl bg-surface-2 p-3"><div className="text-xs text-muted">Next expected</div>{date(sub.next_date, "long")}</div>
             <div className="rounded-2xl bg-surface-2 p-3"><div className="text-xs text-muted">Payments seen</div>{sub.evidence.count ?? "–"} since {date(sub.evidence.first_date, "short")}</div>
-            <div className="rounded-2xl bg-surface-2 p-3"><div className="text-xs text-muted">Price range</div>{money(sub.amount_min)} – {money(sub.amount_max)}</div>
+            <div className="rounded-2xl bg-surface-2 p-3"><div className="text-xs text-muted">Price range</div>{money(sub.amount_min, sub.currency)} – {money(sub.amount_max, sub.currency)}</div>
           </div>
           {sub.evidence.last_amounts && (
             <div>
@@ -154,7 +157,7 @@ function SubSheet({ sub, onClose }: { sub: Subscription | null; onClose: () => v
               <div className="flex h-16 items-end gap-1">
                 {sub.evidence.last_amounts.map((a, i) => {
                   const max = Math.max(...sub.evidence.last_amounts!.map(Number));
-                  return <div key={i} className="flex-1 rounded-t bg-accent/60" style={{ height: `${(Number(a) / max) * 100}%` }} title={money(a)} />;
+                  return <div key={i} className="flex-1 rounded-t bg-accent/60" style={{ height: `${(Number(a) / max) * 100}%` }} title={money(a, sub.currency)} />;
                 })}
               </div>
             </div>

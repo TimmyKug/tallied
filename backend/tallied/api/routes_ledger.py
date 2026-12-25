@@ -46,6 +46,7 @@ from tallied.db.models import (
     TransactionType,
 )
 from tallied.domain import duplicates, holdings, ledger
+from tallied.domain.currencies import Rates, Total
 from tallied.domain.ledger import LedgerError, SplitSpec
 from tallied.domain.search import SearchError, build_filter
 
@@ -96,7 +97,8 @@ def create_account(
     caller: Caller = Depends(require("write:transactions")),
     db: Session = Depends(get_db),
 ):
-    acct = Account(user_id=caller.user.id, **body.model_dump(), aliases=[])
+    values = {**body.model_dump(), "currency": body.currency or caller.user.currency}
+    acct = Account(user_id=caller.user.id, **values, aliases=[])
     acct.iban = ledger.normalize_iban(acct.iban)
     db.add(acct)
     try:
@@ -110,7 +112,7 @@ def create_account(
         action="create",
         object_type="account",
         object_id=acct.id,
-        after=body.model_dump(),
+        after=values,
     )
     db.commit()
     bal = holdings.values(db, caller.user.id, [acct.id]).get(acct.id)
@@ -146,7 +148,11 @@ def update_account(
 ):
     acct = _get_account(db, caller, account_id)
     changes = body.model_dump(exclude_unset=True)
+    if changes.get("currency") is None:
+        changes.pop("currency", None)
     before = {k: getattr(acct, k) for k in changes}
+    if "currency" in changes:
+        ledger.change_currency(db, acct, changes["currency"])
     for k, v in changes.items():
         setattr(acct, k, ledger.normalize_iban(v) if k == "iban" else v)
     audit.record(
@@ -510,15 +516,27 @@ def list_transactions(
     whole = db.scalar(select(func.count(Transaction.group_id.distinct())).where(*base)) or 0
     own = [account_id] if account_id is not None else ledger.own_account_ids(db, caller.user.id)
     signed = ledger.signed_amount_for(own) if own else None
-    sum_in = sum_out = Decimal(0)
-    if signed is not None:
-        row = db.execute(
+    rows = (
+        db.execute(
             select(
-                func.coalesce(func.sum(func.greatest(signed, 0)), 0),
-                func.coalesce(func.sum(func.least(signed, 0)), 0),
-            ).where(*base)
-        ).one()
-        sum_in, sum_out = Decimal(row[0]), -Decimal(row[1])
+                Transaction.currency,
+                Transaction.date,
+                func.sum(func.greatest(signed, 0)),
+                func.sum(func.least(signed, 0)),
+            )
+            .where(*base)
+            .group_by(Transaction.currency, Transaction.date)
+        ).all()
+        if signed is not None
+        else []
+    )
+    found = {r[0] for r in rows}
+    currency = found.pop() if len(found) == 1 else caller.user.currency
+    rates = Rates(db, currency)
+    sum_in, sum_out = Total(rates), Total(rates)
+    for booked_in, day, plus, minus in rows:
+        sum_in.add(Decimal(plus), booked_in, day)
+        sum_out.add(-Decimal(minus), booked_in, day)
     items = db.scalars(
         select(Transaction)
         .where(*base)
@@ -534,8 +552,10 @@ def list_transactions(
         items=items,  # pyright: ignore[reportArgumentType] - validated from ORM objects
         total=total,
         transactions=whole,
-        sum_in=sum_in,
-        sum_out=sum_out,
+        sum_in=sum_in.value,
+        sum_out=sum_out.value,
+        currency=currency,
+        unconverted=sorted({*sum_in.unconverted, *sum_out.unconverted}),
     )
 
 

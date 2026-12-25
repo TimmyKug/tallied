@@ -2,11 +2,13 @@ import { useMutation } from "@tanstack/react-query";
 import { CreditCard, Landmark, PiggyBank, Plus, Wallet } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
+import { CurrencyNote } from "@/components/CurrencyNote";
 import { DuplicatesBanner } from "@/components/DuplicatesBanner";
 import { useToast } from "@/components/toast";
 import { Button, Card, Dialog, Empty, ErrorNote, Field, Input, Money, PageHeader, Select, Skeleton } from "@/components/ui";
 import { post } from "@/lib/api";
-import { cx, date, isOwn, parseAmount, toNum } from "@/lib/format";
+import { useTotal } from "@/lib/currencies";
+import { cx, date, isOwn, mainCurrency, parseAmount, toNum } from "@/lib/format";
 import { useAccounts, useLedgerRefresh } from "@/lib/queries";
 import type { Account } from "@/lib/types";
 
@@ -45,15 +47,16 @@ export default function Accounts() {
   const { data, isPending } = useAccounts();
   const [adding, setAdding] = useState(false);
   const own = (data ?? []).filter((a) => isOwn(a.type));
-  const total = own.filter((a) => a.include_in_net_worth).reduce((s, a) => s + toNum(a.balance), 0);
+  const total = useTotal(own.filter((a) => a.include_in_net_worth).map((a) => [a.balance, a.currency]));
 
   return (
     <div>
       <PageHeader
         title="Accounts"
-        subtitle={own.length ? <>Together <Money value={total} className="font-medium text-ink" /></> : undefined}
+        subtitle={own.length ? <>Together <Money value={total.sum} className="font-medium text-ink" /></> : undefined}
         actions={<Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add account</Button>}
       />
+      <CurrencyNote missing={total.missing} className="-mt-3 mb-5" />
       <DuplicatesBanner />
       {isPending ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-36" />)}</div>
@@ -101,7 +104,7 @@ export default function Accounts() {
 }
 
 export function AccountDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [f, setF] = useState({ name: "", kind: "checking", iban: "", opening_balance: "0", opening_date: "", color: COLORS[0] });
+  const [f, setF] = useState({ name: "", kind: "checking", iban: "", currency: mainCurrency(), opening_balance: "0", opening_date: "", color: COLORS[0] });
   const refresh = useLedgerRefresh();
   const toast = useToast();
   const create = useMutation({
@@ -112,6 +115,7 @@ export function AccountDialog({ open, onClose }: { open: boolean; onClose: () =>
         type,
         role: f.kind,
         iban: f.iban || null,
+        currency: f.currency,
         opening_balance: parseAmount(f.opening_balance) || "0",
         opening_date: f.opening_date || null,
         color: f.color,
@@ -140,7 +144,10 @@ export function AccountDialog({ open, onClose }: { open: boolean; onClose: () =>
         <Field label="IBAN" hint="Lets imports and transfers find this account.">
           <Input value={f.iban} onChange={set("iban")} placeholder="Optional" className="font-mono" />
         </Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-[1fr_1.4fr_1.4fr] gap-3">
+          <Field label="Currency">
+            <Input required minLength={3} maxLength={3} value={f.currency} onChange={(e) => setF((x) => ({ ...x, currency: e.target.value.toUpperCase() }))} />
+          </Field>
           <Field label="Opening balance">
             <Input inputMode="decimal" value={f.opening_balance} onChange={set("opening_balance")} />
           </Field>

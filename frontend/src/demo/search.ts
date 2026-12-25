@@ -170,6 +170,8 @@ export function page(all: Split[], q: string, lookup: Lookup, opts: { accountId?
     transactions: new Set(found.map((s) => s.group_id)).size,
     sum_in: money(sumIn),
     sum_out: money(sumOut),
+    currency: "EUR", // all there is in the demo
+    unconverted: [],
   };
 }
 

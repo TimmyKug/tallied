@@ -84,7 +84,7 @@ export default function SubscriptionScreen() {
           <Money value={sub.amount_max} currency={sub.currency} v="hero" />
           <T v="small" tone="muted" style={{ marginTop: 4 }}>
             {INTERVAL[sub.interval] ?? sub.interval}
-            {sub.monthly_cost && sub.interval !== "month" ? ` · ${money(sub.monthly_cost)} a month` : ""}
+            {sub.monthly_cost && sub.interval !== "month" ? ` · ${money(sub.monthly_cost, sub.currency)} a month` : ""}
           </T>
           <View style={{ marginTop: 8 }}>
             <Badge tone={tone}>{label}</Badge>
@@ -105,7 +105,7 @@ export default function SubscriptionScreen() {
           </View>
           <View style={{ flexDirection: "row", gap: 10 }}>
             {stat("Payments seen", `${sub.evidence.count ?? "–"}${sub.evidence.first_date ? ` since ${date(sub.evidence.first_date)}` : ""}`)}
-            {stat("Price range", `${money(sub.amount_min)} – ${money(sub.amount_max)}`)}
+            {stat("Price range", `${money(sub.amount_min, sub.currency)} – ${money(sub.amount_max, sub.currency)}`)}
           </View>
         </View>
 

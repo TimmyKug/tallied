@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     # day per account (a sync fetches balances and transactions), so this is less often.
     open_banking_sync_interval_minutes: int = 720
 
+    # Where exchange rates come from (a Frankfurter server, see tallied/rates.py), for totals
+    # across currencies. Only asked if somebody has money in a currency other than their main
+    # one, and never told which. Empty: off; other currencies are then left out of totals.
+    exchange_rates_url: str = "https://api.frankfurter.dev/v2"
+
     # Paperless-ngx: show matching documents (invoices, receipts) on a transaction. API base
     # as Tallied reaches it, and optionally the address your browser uses for links.
     paperless_url: str | None = None

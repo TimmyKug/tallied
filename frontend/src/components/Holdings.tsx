@@ -36,7 +36,7 @@ export function Holdings({ account }: { account: Account }) {
         subtitle={
           totalGain != null ? (
             <>
-              <span className={cx("num font-medium", totalGain >= 0 ? "text-pos" : "text-neg")}>{money(totalGain, "EUR", { sign: true })}</span> on the purchase price
+              <span className={cx("num font-medium", totalGain >= 0 ? "text-pos" : "text-neg")}>{money(totalGain, account.currency, { sign: true })}</span> on the purchase price
             </>
           ) : data?.valuation_date ? (
             `Valued ${date(data.valuation_date, "long")}`
@@ -74,9 +74,9 @@ export function Holdings({ account }: { account: Account }) {
                     </div>
                   </div>
                   <div className="text-right">
-                    <Money value={p.market_value} className="font-medium" />
+                    <Money value={p.market_value} currency={account.currency} className="font-medium" />
                     <div className="mt-0.5 flex items-center justify-end gap-2 text-xs">
-                      {g != null && <span className={cx("num", g >= 0 ? "text-pos" : "text-neg")}>{money(g, "EUR", { sign: true })}</span>}
+                      {g != null && <span className={cx("num", g >= 0 ? "text-pos" : "text-neg")}>{money(g, account.currency, { sign: true })}</span>}
                       <span className="num text-faint">{share.toFixed(share < 10 ? 1 : 0)} %</span>
                     </div>
                   </div>
@@ -89,7 +89,7 @@ export function Holdings({ account }: { account: Account }) {
               {data.positions.length} {data.positions.length === 1 ? "position" : "positions"}
               {data.positions[0]?.source === "fints" && <Badge className="ml-2">from the bank</Badge>}
             </span>
-            <Money value={total} className="font-semibold" />
+            <Money value={total} currency={account.currency} className="font-semibold" />
           </div>
         </>
       )}

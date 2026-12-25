@@ -1,5 +1,6 @@
 """Job handlers."""
 
+from datetime import date
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -16,6 +17,13 @@ def deliver_event(db: Session, payload: dict[str, Any]) -> None:
 @handler("cleanup")
 def cleanup_jobs(db: Session, payload: dict[str, Any]) -> None:
     cleanup(db)
+
+
+@handler("exchange_rates")
+def exchange_rates(db: Session, payload: dict[str, Any]) -> None:
+    from tallied import rates
+
+    rates.update(db, date.today())
 
 
 @handler("fints_sync")

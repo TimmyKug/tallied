@@ -10,6 +10,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from tallied.db.models import Budget, PiggyBank, Transaction, TransactionType
+from tallied.domain.currencies import Total, for_user
 from tallied.domain.ledger import net_amount
 
 INTERVAL_DAYS = {
@@ -58,31 +59,41 @@ def period_bounds(period: str, today: date) -> tuple[date, date]:
     raise ValueError(period)
 
 
-def _spent(db: Session, budget: Budget, start: date, end: date) -> Decimal:
+def _spent(db: Session, budget: Budget, start: date, end: date) -> Total:
+    """In the budget's currency."""
     conds = [Transaction.budget_id == budget.id]
     if budget.category_ids:
         conds.append(Transaction.category_id.in_(budget.category_ids))
-    total = db.scalar(
-        select(func.coalesce(func.sum(net_amount()), 0)).where(
+    rows = db.execute(
+        select(Transaction.currency, Transaction.date, func.sum(net_amount()))
+        .where(
             Transaction.user_id == budget.user_id,
             Transaction.type == TransactionType.WITHDRAWAL,
             Transaction.date >= start,
             Transaction.date <= end,
             or_(*conds),
         )
-    )
-    return Decimal(total or 0)
+        .group_by(Transaction.currency, Transaction.date)
+    ).all()
+    total = Total(for_user(db, budget.user_id), to=budget.currency)
+    for currency, day, amount in rows:
+        total.add(Decimal(amount), currency, day)
+    return total
 
 
 def budget_status(db: Session, budget: Budget, today: date) -> dict:
     start, end = period_bounds(budget.period, today)
     available = Decimal(budget.amount)
+    unconverted: set[str] = set()
     if budget.auto_budget == "rollover":
         # Carry over what was left (or overspent) in the previous period.
         prev_start, prev_end = period_bounds(budget.period, start - timedelta(days=1))
-        leftover = Decimal(budget.amount) - _spent(db, budget, prev_start, prev_end)
-        available += leftover
-    spent = _spent(db, budget, start, end)
+        before = _spent(db, budget, prev_start, prev_end)
+        available += Decimal(budget.amount) - before.value
+        unconverted.update(before.unconverted)
+    total = _spent(db, budget, start, end)
+    unconverted.update(total.unconverted)
+    spent = total.value
     remaining = available - spent
     days_left = (end - today).days + 1
     return {
@@ -95,6 +106,7 @@ def budget_status(db: Session, budget: Budget, today: date) -> dict:
         "per_day_left": (remaining / days_left).quantize(Decimal("0.01"))
         if remaining > 0 and days_left > 0
         else None,
+        "unconverted": sorted(unconverted),
     }
 
 

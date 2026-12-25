@@ -3,6 +3,7 @@ import { ArrowRight, CalendarClock, Inbox, Sparkles, TrendingDown, TrendingUp, U
 import { useState } from "react";
 import { Link } from "react-router";
 import { BalanceArea, CashFlowBars, CategoryDonut, Delta } from "@/components/charts";
+import { CurrencyNote } from "@/components/CurrencyNote";
 import { RuleSuggestions } from "@/components/RuleSuggestions";
 import { TxRow } from "@/components/TxRow";
 import { TxSheet } from "@/components/TxSheet";
@@ -62,11 +63,12 @@ export default function Dashboard() {
             <p className="mt-3 flex items-center gap-2 text-sm">
               <span className={cx("num inline-flex items-center gap-1 font-medium", nwChange >= 0 ? "text-pos" : "text-neg")}>
                 {nwChange >= 0 ? <TrendingUp className="size-4" /> : <TrendingDown className="size-4" />}
-                {money(nwChange, "EUR", { sign: true })}
+                {money(nwChange, null, { sign: true })}
               </span>
               <span className="text-muted">since last month</span>
             </p>
           )}
+          <CurrencyNote className="mt-2" />
         </div>
         <div className="-mx-1 h-[150px]">
           {nw.length > 1 && (
@@ -117,7 +119,7 @@ export default function Dashboard() {
           </div>
           <Money value={lowest} className={cx("font-display mt-2 block text-4xl", lowest < 0 && "text-neg")} />
           <p className="mt-1 text-xs text-faint">
-            around {date(d.forecast.lowest.date)} · ends near {money(d.forecast.end.balance, "EUR", { compact: true })}
+            around {date(d.forecast.lowest.date)} · ends near {money(d.forecast.end.balance, null, { compact: true })}
           </p>
         </Card>
       </section>
@@ -171,12 +173,12 @@ export default function Dashboard() {
                 <div className="mb-1.5 flex items-baseline justify-between gap-2 text-sm">
                   <span className="font-medium">{b.name}</span>
                   <span className="num text-xs text-muted">
-                    <span className={cx(toNum(b.remaining) < 0 && "text-neg")}>{money(b.remaining)}</span> left
+                    <span className={cx(toNum(b.remaining) < 0 && "text-neg")}>{money(b.remaining, b.currency)}</span> left
                   </span>
                 </div>
                 <Progress value={b.percent} color={b.color} />
                 {b.per_day_left && toNum(b.remaining) > 0 && (
-                  <p className="mt-1 text-[11px] text-faint">{money(b.per_day_left)} a day until {date(b.period_end)}</p>
+                  <p className="mt-1 text-[11px] text-faint">{money(b.per_day_left, b.currency)} a day until {date(b.period_end)}</p>
                 )}
               </div>
             ))}
@@ -200,7 +202,7 @@ export default function Dashboard() {
                     {u.status === "detected" && " · unconfirmed"}
                   </span>
                 </span>
-                <Money value={-toNum(u.amount)} className="text-sm" />
+                <Money value={-toNum(u.amount)} currency={u.currency} className="text-sm" />
               </li>
             ))}
           </ul>
