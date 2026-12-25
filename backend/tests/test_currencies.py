@@ -86,23 +86,6 @@ def test_other_main_currency(client, db, dong):
     assert _account(client, "New", None)["currency"] == "USD"
 
 
-def test_goals_keep_their_currency(client):
-    def goal(**more):
-        r = client.post("/api/piggy-banks", json={"name": "Trip", "target_amount": "1000", **more})
-        assert r.status_code == 201, r.text
-        return r.json()
-
-    old = goal()
-    client.patch("/api/auth/me", json={"currency": "USD"})
-    assert (goal()["currency"], goal(currency="vnd")["currency"]) == ("USD", "VND")
-    goals = client.get("/api/piggy-banks").json()
-    assert next(g for g in goals if g["id"] == old["id"])["currency"] == "EUR"
-    path = f"/api/piggy-banks/{old['id']}"
-    assert client.patch(path, json={"currency": None}).json()["currency"] == "EUR"
-    assert client.patch(path, json={"currency": "chf"}).json()["currency"] == "CHF"
-    assert client.patch(path, json={"currency": "francs"}).status_code == 422
-
-
 def test_reports_budgets_and_search(client, db, dong):
     earlier = TODAY.replace(day=1) - timedelta(days=1)
     _rates(db, (earlier, {"VND": "20000"}), (TODAY, {"VND": "25000"}))

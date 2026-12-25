@@ -299,5 +299,6 @@ UI that is pleasant to use. Records *and* budgeting.
   in euros, so the currency can be edited; bookings in the account's old currency follow. Known
   gap: a balance still adds up bookings in another currency than its account's as they are
   (converting them would shift opening balances aligned with the bank); the pages point such
-  accounts out. Budgets and savings goals keep the currency they were made in. App 0.2.15.
+  accounts out. Savings goals have no currency of their own: they are in the main one, and
+  changing it leaves their numbers as they are (Phoenix's choice). App 0.2.15.
 - Next: YNAB import, OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

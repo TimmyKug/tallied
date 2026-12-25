@@ -515,7 +515,6 @@ class PiggyBankIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     target_amount: Decimal = Field(gt=0)
     saved_amount: Decimal = Decimal(0)
-    currency: CurrencyCode | None = None  # default: the user's main currency
     target_date: date | None = None
     account_id: int | None = None
     color: str | None = None
@@ -526,7 +525,6 @@ class PiggyBankUpdate(BaseModel):
     name: str | None = None
     target_amount: Decimal | None = Field(None, gt=0)
     saved_amount: Decimal | None = None
-    currency: CurrencyCode | None = None
     target_date: date | None = None
     account_id: int | None = None
     color: str | None = None
@@ -538,7 +536,6 @@ class PiggyBankOut(Orm):
     name: str
     target_amount: Decimal
     saved_amount: Decimal
-    currency: str
     target_date: date | None
     account_id: int | None
     color: str | None

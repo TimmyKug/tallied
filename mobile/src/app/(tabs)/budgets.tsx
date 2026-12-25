@@ -34,7 +34,7 @@ import { del, patch, post, put } from "@/lib/api";
 import { ACCOUNT_COLORS } from "@/lib/accounts";
 import { confirm } from "@/lib/confirm";
 import { useTotal } from "@/lib/currencies";
-import { amountInput, date, mainCurrency, money, parseAmount, relDays, toNum } from "@/lib/format";
+import { amountInput, date, money, parseAmount, relDays, toNum } from "@/lib/format";
 import { categoryIndex, useBudgets, useCategories, useGoals, useLedgerRefresh } from "@/lib/queries";
 import { useTheme } from "@/lib/theme";
 import type { Budget, BudgetStatus, Category, Goal } from "@/lib/types";
@@ -322,16 +322,16 @@ function GoalCard({ g, onEdit }: { g: Goal; onEdit: () => void }) {
           {done ? <Badge tone="pos">reached</Badge> : g.target_date ? <Badge>{relDays(g.target_date)}</Badge> : null}
         </View>
         <View style={{ flexDirection: "row", alignItems: "baseline", marginTop: 12 }}>
-          <Money value={saved} currency={g.currency} v="display" style={{ flex: 1 }} />
+          <Money value={saved} v="display" style={{ flex: 1 }} />
           <T v="small" tone="muted">
-            of <Money value={target} currency={g.currency} v="small" tone="muted" />
+            of <Money value={target} v="small" tone="muted" />
           </T>
         </View>
         <View style={{ marginTop: 10 }}>
           <Progress value={pct} color={g.color ?? c.accent} height={10} />
         </View>
         <T v="caption" tone="muted" style={{ marginTop: 8 }}>
-          {done ? "Done. Well saved." : g.monthly_needed && g.target_date ? `${money(g.monthly_needed, g.currency)} a month to reach it by ${date(g.target_date)}` : `${money(target - saved, g.currency)} to go`}
+          {done ? "Done. Well saved." : g.monthly_needed && g.target_date ? `${money(g.monthly_needed)} a month to reach it by ${date(g.target_date)}` : `${money(target - saved)} to go`}
         </T>
       </Pressable>
       {!done && (
@@ -358,14 +358,14 @@ function GoalEditor({ goal, onClose }: { goal: Goal | "new"; onClose: () => void
   const g = goal === "new" ? null : goal;
   const [f, setF] = useState(
     g
-      ? { name: g.name, target_amount: amountInput(g.target_amount), saved_amount: amountInput(g.saved_amount), currency: g.currency, target_date: g.target_date, color: g.color ?? ACCOUNT_COLORS[1] }
-      : { name: "", target_amount: "", saved_amount: "", currency: mainCurrency(), target_date: null as string | null, color: ACCOUNT_COLORS[1] },
+      ? { name: g.name, target_amount: amountInput(g.target_amount), saved_amount: amountInput(g.saved_amount), target_date: g.target_date, color: g.color ?? ACCOUNT_COLORS[1] }
+      : { name: "", target_amount: "", saved_amount: "", target_date: null as string | null, color: ACCOUNT_COLORS[1] },
   );
   const toast = useToast();
   const refresh = useLedgerRefresh();
   const save = useMutation({
     mutationFn: () => {
-      const body = { name: f.name.trim(), target_amount: parseAmount(f.target_amount), saved_amount: parseAmount(f.saved_amount || "0"), currency: f.currency, target_date: f.target_date, color: f.color };
+      const body = { name: f.name.trim(), target_amount: parseAmount(f.target_amount), saved_amount: parseAmount(f.saved_amount || "0"), target_date: f.target_date, color: f.color };
       return g ? patch(`/piggy-banks/${g.id}`, body) : post("/piggy-banks", body);
     },
     onSuccess: () => {
@@ -396,9 +396,6 @@ function GoalEditor({ goal, onClose }: { goal: Goal | "new"; onClose: () => void
             <Input value={f.saved_amount} onChangeText={(saved_amount) => setF({ ...f, saved_amount })} keyboardType="decimal-pad" placeholder="0" />
           </Field>
         </View>
-        <Field label="Currency">
-          <Input value={f.currency} onChangeText={(currency) => setF({ ...f, currency: currency.toUpperCase() })} maxLength={3} autoCapitalize="characters" autoCorrect={false} />
-        </Field>
         <Field label="By when" hint="Optional. Tallied works out the monthly amount.">
           <DateField value={f.target_date} onChange={(target_date) => setF({ ...f, target_date })} placeholder="No deadline" clearable />
         </Field>
@@ -417,7 +414,7 @@ function GoalEditor({ goal, onClose }: { goal: Goal | "new"; onClose: () => void
               }}
             />
           )}
-          <Button title="Save" variant="primary" flex loading={save.isPending} disabled={!f.name.trim() || !f.target_amount || f.currency.length !== 3} onPress={() => save.mutate()} />
+          <Button title="Save" variant="primary" flex loading={save.isPending} disabled={!f.name.trim() || !f.target_amount} onPress={() => save.mutate()} />
         </View>
       </SheetBody>
     </Sheet>
