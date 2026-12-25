@@ -10,7 +10,7 @@ import { TxSheet } from "@/components/TxSheet";
 import { Button, Card, Dialog, Empty, ErrorNote, Field, Input, Money, PageHeader, Select, Skeleton } from "@/components/ui";
 import { get, post } from "@/lib/api";
 import { DEMO } from "@/lib/demo";
-import { count, cx, date, isOwn, parseAmount, signedAmount, todayIso } from "@/lib/format";
+import { count, cx, date, isOwn, netAmount, parseAmount, searchedAccount, todayIso } from "@/lib/format";
 import { useAccounts, useLedgerRefresh, useResolveDuplicates } from "@/lib/queries";
 import type { Split, TxPage } from "@/lib/types";
 
@@ -43,13 +43,16 @@ export default function Transactions() {
     setDraft(urlQ);
   }, [urlQ]);
   const q = useDebounced(draft);
+  const { data: accounts } = useAccounts();
+  // One account's bookings: totals, transfers and their signs are seen from its side.
+  const account = searchedAccount(q, accounts);
   useEffect(() => {
     if (q !== urlQ) setParams(q ? { q } : {}, { replace: true });
   }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const query = useInfiniteQuery({
-    queryKey: ["transactions", "list", q],
-    queryFn: ({ pageParam }) => get<TxPage>("/transactions", { q, limit: PAGE, offset: pageParam }),
+    queryKey: ["transactions", "list", q, account],
+    queryFn: ({ pageParam }) => get<TxPage>("/transactions", { q, account_id: account, limit: PAGE, offset: pageParam }),
     initialPageParam: 0,
     getNextPageParam: (last, pages) => (pages.length * PAGE < last.total ? pages.length * PAGE : undefined),
     placeholderData: keepPreviousData,
@@ -153,7 +156,7 @@ export default function Transactions() {
               In <Money value={first.sum_in} className="font-medium text-pos" />
             </span>
             <span>
-              Out <Money value={first.sum_out} className="font-medium text-ink" />
+              Out <Money value={first.sum_out} className="font-medium text-neg" />
             </span>
           </div>
         )}
@@ -176,7 +179,7 @@ export default function Transactions() {
       ) : (
         <div className={cx("space-y-4 transition-opacity", query.isFetching && !query.isFetchingNextPage && "opacity-60")}>
           {byDay.map(([day, splits]) => {
-            const net = splits.filter((s) => s.type !== "transfer").reduce((a, s) => a + signedAmount(s), 0);
+            const net = netAmount(splits, account);
             return (
               <Card key={day} as="div" className="overflow-hidden">
                 <div className="flex items-center justify-between border-b border-line/60 bg-surface-2/50 px-4 py-2 text-xs sm:px-5">
@@ -188,6 +191,7 @@ export default function Transactions() {
                     <TxRow
                       key={s.id}
                       s={s}
+                      account={account}
                       previous={splits[i - 1]}
                       selected={selected.has(s.id)}
                       onClick={() => (selected.size ? toggle(s.id) : setOpen(s.id))}
@@ -218,7 +222,7 @@ export default function Transactions() {
       )}
 
       {selected.size > 0 && <BulkBar ids={[...selected]} onDone={() => setSelected(new Set())} />}
-      <TxSheet id={open} onClose={() => setOpen(null)} />
+      <TxSheet id={open} account={account} onClose={() => setOpen(null)} />
       <AddTransaction open={adding} onClose={() => setAdding(false)} />
       <SearchHelp open={help} onClose={() => setHelp(false)} onPick={(x) => (setDraft(x), setHelp(false))} />
     </div>

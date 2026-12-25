@@ -1,7 +1,7 @@
 // Unit tests for pure helpers: `node --test src/lib/*.test.ts` (Node 22.18+ runs TypeScript).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { date, normaliseServer, parseAmount, relDays, relTime, timeAgo, todayIso } from "./format.ts";
+import { date, netAmount, normaliseServer, parseAmount, relDays, relTime, searchedAccount, signedAmount, timeAgo, todayIso, transferSide } from "./format.ts";
 
 test("parseAmount understands German and English input", () => {
   const cases: [string, string][] = [
@@ -65,4 +65,29 @@ test("dates say the year when it isn't this one", () => {
     assert.ok(date(`${thisYear - 1}-03-05`, style).includes(String(thisYear - 1)), style);
     assert.ok(!date(`${thisYear}-03-05`, style).includes(String(thisYear)), style);
   }
+});
+
+test("a transfer has a direction only from one account's side", () => {
+  const giro = { id: 1, type: "asset" };
+  const savings = { id: 2, type: "asset" };
+  const shop = { id: 9, type: "expense" };
+  const transfer = { type: "transfer", amount: "400.10", source: giro, destination: savings };
+  const spent = { type: "withdrawal", amount: "0.20", source: giro, destination: shop };
+  assert.deepEqual([transferSide(transfer, 1), transferSide(transfer, 2), transferSide(transfer, 3), transferSide(transfer)], [-1, 1, 0, 0]);
+  assert.equal(transferSide(spent, 1), 0);
+  assert.deepEqual([signedAmount(transfer, 1), signedAmount(transfer, 2), signedAmount(transfer), signedAmount(spent, 1)], [-400.1, 400.1, 400.1, -0.2]);
+  assert.equal(netAmount([transfer, spent], 1), -400.3);
+  assert.equal(netAmount([transfer, spent]), -0.2);
+});
+
+test("searchedAccount finds the one account a search is limited to", () => {
+  const accounts = [
+    { id: 12, name: "Giro", type: "asset" },
+    { id: 3, name: "Savings", type: "asset" },
+    { id: 4, name: "Card 3", type: "liability" },
+    { id: 5, name: "Shop", type: "expense" },
+  ];
+  assert.equal(searchedAccount("account:12", accounts), 12);
+  assert.equal(searchedAccount("rewe account:12 after:2026-01-01", accounts), 12);
+  for (const q of ["", "rewe", "-account:12", "account:everyday", "account:12 account:4", "account:3", "account:5", "account:99"]) assert.equal(searchedAccount(q, accounts), undefined, q);
 });

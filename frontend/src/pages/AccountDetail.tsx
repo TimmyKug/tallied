@@ -91,11 +91,11 @@ export default function AccountDetail() {
       <Card>
         <CardHeader title="Recent activity" action={<Link to={`/transactions?q=account:${id}`} className="text-xs text-accent hover:underline">All</Link>} />
         <div className="divide-y divide-line/60 pb-2">
-          {txs.data?.items.map((s, i, all) => <TxRow key={s.id} s={s} previous={all[i - 1]} showAccount={false} onClick={() => setOpen(s.id)} />)}
+          {txs.data?.items.map((s, i, all) => <TxRow key={s.id} s={s} previous={all[i - 1]} showAccount={false} account={id} onClick={() => setOpen(s.id)} />)}
           {txs.data && !txs.data.items.length && <p className="px-5 pb-4 text-sm text-muted">No transactions yet.</p>}
         </div>
       </Card>
-      <TxSheet id={open} onClose={() => setOpen(null)} />
+      <TxSheet id={open} account={id} onClose={() => setOpen(null)} />
       {a && <EditAccount account={a} open={editing} onClose={() => setEditing(false)} />}
     </div>
   );

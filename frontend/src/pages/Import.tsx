@@ -326,7 +326,7 @@ export default function Import() {
                         <td className="truncate py-2 pr-3 font-medium">{p.counterparty ?? "–"}</td>
                         <td className="truncate py-2 pr-3 text-muted">{p.description}</td>
                         <td className="py-2 pr-5 text-right whitespace-nowrap">
-                          <Money value={p.amount} currency={p.currency} signed className={cx(Number(p.amount) > 0 && "text-pos")} />
+                          <Money value={p.amount} currency={p.currency} signed className={cx(Number(p.amount) > 0 ? "text-pos" : Number(p.amount) < 0 && "text-neg")} />
                           {p.pending && <span className="ml-1 text-xs text-warn">pending</span>}
                         </td>
                       </tr>

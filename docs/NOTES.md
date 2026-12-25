@@ -267,4 +267,8 @@ UI that is pleasant to use. Records *and* budgeting.
   already syncs is merged into it (`duplicates.absorb`), and undo still keeps the bank's balance.
 - 2026-12-23: `/imports/detect` returns `source` (what the file was recognised as, or null);
   `format=csv` skips recognition for mapping by hand. Web and app show it.
+- 2026-12-25: transfers get a sign and a dimmed green or red only from one account's side (its
+  page, the search `account:<id>`, and the details opened from there); across accounts they
+  stay neutral, "from → to", since nothing was gained or lost. Spending is full red (it was plain
+  text), or a transfer out would stand out more than an expense. App 0.2.11.
 - Next: YNAB import, OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

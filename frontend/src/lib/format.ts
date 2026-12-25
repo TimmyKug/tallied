@@ -114,11 +114,38 @@ export function isOwn(t: string) {
   return t === "asset" || t === "liability" || t === "cash";
 }
 
-/** Signed amount from the user's perspective: money out of own accounts is negative. */
-export function signedAmount(s: { type: string; amount: string; source: { type: string } }) {
+/** Which way a transfer went for `account`: 1 into it, -1 out of it, 0 if it is neither side (or
+ *  no single account is being looked at, where a transfer is both at once), or no transfer. */
+export function transferSide(s: { type: string; source: { id: number }; destination: { id: number } }, account?: number): -1 | 0 | 1 {
+  if (s.type !== "transfer" || account === undefined || s.source.id === s.destination.id) return 0;
+  return s.destination.id === account ? 1 : s.source.id === account ? -1 : 0;
+}
+
+/** Signed amount from the user's perspective: money out of own accounts is negative. A transfer
+ *  has a direction only from one account's side: pass `account` where only that one is shown. */
+export function signedAmount(
+  s: { type: string; amount: string; source: { id: number; type: string }; destination: { id: number } },
+  account?: number,
+) {
   const n = Number(s.amount);
-  if (s.type === "transfer") return n;
+  if (s.type === "transfer") return transferSide(s, account) < 0 ? -n : n;
   return isOwn(s.source.type) ? -n : n;
+}
+
+/** What a list's bookings add up to. Transfers count only from one account's side. */
+export function netAmount(splits: Parameters<typeof signedAmount>[0][], account?: number) {
+  const sum = splits.reduce((a, s) => (s.type === "transfer" && !transferSide(s, account) ? a : a + signedAmount(s, account)), 0);
+  return Math.round(sum * 10000) / 10000; // no leftovers of binary fractions where it adds up to 0
+}
+
+/** The account a search is limited to by its ID ("account:12", as the account page links to).
+ *  The search looks for the number in names too, so not if another account has it in its name. */
+export function searchedAccount(q: string, accounts: { id: number; name: string; type: string }[] = []): number | undefined {
+  const terms = q.split(/\s+/).filter((t) => /^-?account:/i.test(t));
+  const id = terms.length === 1 ? /^account:(\d+)$/i.exec(terms[0]!) : null;
+  if (!id) return undefined;
+  const found = accounts.filter((a) => isOwn(a.type) && (a.id === Number(id[1]) || a.name.includes(id[1]!)));
+  return found.length === 1 && found[0]!.id === Number(id[1]) ? found[0]!.id : undefined;
 }
 
 export function counterparty(s: { type: string; source: { name: string; type: string }; destination: { name: string } }) {

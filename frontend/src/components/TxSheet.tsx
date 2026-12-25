@@ -3,7 +3,7 @@ import { Check, Clock, Lock, Sparkles, Split as SplitIcon, Trash2, Unlock, Wand2
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { get, post } from "@/lib/api";
-import { counterparty, cx, date, money, signedAmount, toNum } from "@/lib/format";
+import { counterparty, cx, date, money, signedAmount, toNum, transferSide } from "@/lib/format";
 import { categoryIndex, useCategories, useDeleteSplit, useLedgerRefresh, useMeta, useUpdateSplit } from "@/lib/queries";
 import { partText } from "@/lib/splits";
 import type { Group } from "@/lib/types";
@@ -34,8 +34,9 @@ function by(source: string | undefined) {
   return source;
 }
 
-/** The real transaction on top; if it is split, its parts, with the chosen one's details. */
-export function TxSheet({ id: opened, onClose }: { id: number | null; onClose: () => void }) {
+/** The real transaction on top; if it is split, its parts, with the chosen one's details.
+ *  Opened from one account's list, `account` gives a transfer its direction. */
+export function TxSheet({ id: opened, onClose, account }: { id: number | null; onClose: () => void; account?: number }) {
   // Another part of the same transaction chosen in the sheet.
   const [part, setPart] = useState<{ of: number; id: number } | null>(null);
   const id = opened !== null && part?.of === opened ? part.id : opened;
@@ -103,7 +104,8 @@ export function TxSheet({ id: opened, onClose }: { id: number | null; onClose: (
   };
 
   const isSplit = (group?.splits.length ?? 1) > 1;
-  const amount = s ? signedAmount({ ...s, amount: s.group_total }) : 0;
+  const amount = s ? signedAmount({ ...s, amount: s.group_total }, account) : 0;
+  const side = s ? transferSide(s, account) : 0;
   const prov = s?.provenance?.category_id;
   const { data: cats } = useCategories();
   const suggestedId = s?.extra?.suggested_category_id as number | undefined;
@@ -123,8 +125,8 @@ export function TxSheet({ id: opened, onClose }: { id: number | null; onClose: (
       ) : (
         <div className="space-y-6">
           <div className="text-center">
-            <div className={cx("font-display num text-5xl", amount > 0 && s.type !== "transfer" && "text-pos")}>
-              {money(amount, s.currency, { sign: s.type !== "transfer" })}
+            <div className={cx("font-display num text-5xl", side > 0 ? "text-pos-dim" : side < 0 ? "text-neg-dim" : s.type !== "transfer" && (amount > 0 ? "text-pos" : amount < 0 && "text-neg"))}>
+              {money(amount, s.currency, { sign: s.type !== "transfer" || side !== 0 })}
             </div>
             <div className="mt-2 text-base font-medium">{counterparty(s)}</div>
             <div className="mt-1 flex flex-wrap justify-center gap-1.5">
@@ -155,7 +157,7 @@ export function TxSheet({ id: opened, onClose }: { id: number | null; onClose: (
           {isSplit && !splitting && (
             <div className="flex items-baseline justify-between border-b border-line pb-2">
               <span className="font-medium">{partText(s) || s.category?.name || "This part"}</span>
-              <span className="num font-semibold">{money(signedAmount(s), s.currency, { sign: true })}</span>
+              <span className={cx("num font-semibold", signedAmount(s) < 0 ? "text-neg" : "text-pos")}>{money(signedAmount(s), s.currency, { sign: true })}</span>
             </div>
           )}
 

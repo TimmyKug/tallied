@@ -104,7 +104,7 @@ const pressedStyle = (pressed: boolean, c: Colors): ViewStyle | false => pressed
 
 // --- text ----------------------------------------------------------------------------------
 
-type Tone = "text" | "muted" | "faint" | "accent" | "pos" | "neg" | "warn" | "accentInk" | "onAccentSoft";
+type Tone = "text" | "muted" | "faint" | "accent" | "pos" | "neg" | "posDim" | "negDim" | "warn" | "accentInk" | "onAccentSoft";
 type Legacy = "body" | "small" | "caption" | "label" | "title" | "heading" | "display" | "hero" | "overline";
 type Variant = Legacy | keyof typeof typeScale;
 
@@ -1056,7 +1056,7 @@ export function Money({
   style?: StyleProp<TextStyle>;
 }) {
   const n = value == null ? 0 : Number(value);
-  const t: Tone = tone ?? (colored && n > 0 ? "pos" : "text");
+  const t: Tone = tone ?? (colored && n > 0 ? "pos" : colored && n < 0 ? "neg" : "text");
   return (
     <T v={v} tone={t} weight={weight} num numberOfLines={1} style={style}>
       {money(value, currency, { sign: signed, compact })}

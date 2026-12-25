@@ -1,7 +1,7 @@
 import { Check, Clock, Lock, Split as SplitIcon } from "lucide-react-native";
 import { memo, useMemo } from "react";
 import { Pressable, View } from "react-native";
-import { counterparty, money, signedAmount, toNum } from "@/lib/format";
+import { counterparty, money, signedAmount, toNum, transferSide } from "@/lib/format";
 import { categoryIndex, useCategories } from "@/lib/queries";
 import { partText, startsGroup } from "@/lib/splits";
 import { useTheme } from "@/lib/theme";
@@ -9,7 +9,8 @@ import type { Split } from "@/lib/types";
 import { CategoryDot, Initials, Money, T } from "./ui";
 
 /** One transaction in a list, or one part of a split below the transaction it belongs to
- *  (shown above the first part; `previous` is the row before this one). */
+ *  (shown above the first part; `previous` is the row before this one). In the list of one
+ *  account, `account` gives transfers their direction. */
 export const TxRow = memo(function TxRow({
   s,
   previous,
@@ -18,6 +19,7 @@ export const TxRow = memo(function TxRow({
   selected,
   selecting,
   showAccount = true,
+  account,
 }: {
   s: Split;
   previous?: Split;
@@ -26,12 +28,14 @@ export const TxRow = memo(function TxRow({
   selected?: boolean;
   selecting?: boolean;
   showAccount?: boolean;
+  account?: number;
 }) {
   const { c } = useTheme();
   const { data: cats } = useCategories();
   const idx = useMemo(() => categoryIndex(cats), [cats]);
   const top = s.category ? idx.top(idx.byId.get(s.category.id)) : undefined;
-  const amount = signedAmount(s);
+  const amount = signedAmount(s, account);
+  const side = transferSide(s, account);
   const isPart = s.group_parts > 1;
   const text = partText(s);
   const name = isPart ? text || s.category?.name || "Part" : counterparty(s);
@@ -65,7 +69,7 @@ export const TxRow = memo(function TxRow({
       )}
       <View style={{ flex: 1, minWidth: 0 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-          <T weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>
+          <T weight="medium" numberOfLines={transfer ? 2 : 1} style={{ flexShrink: 1 }}>
             {name}
           </T>
           {s.pending && <Clock size={13} color={c.warn} accessibilityLabel="Pending" />}
@@ -85,13 +89,13 @@ export const TxRow = memo(function TxRow({
         </T>
       </View>
       <View style={{ alignItems: "flex-end", maxWidth: "42%" }}>
-        <Money value={amount} currency={s.currency} signed={!transfer} weight="semibold" tone={transfer ? "muted" : amount > 0 ? "pos" : "text"} />
+        <Money value={amount} currency={s.currency} signed={!transfer || side !== 0} weight="semibold" tone={transfer ? (side > 0 ? "posDim" : side < 0 ? "negDim" : "muted") : amount > 0 ? "pos" : amount < 0 ? "neg" : "text"} />
         {toNum(s.refunded) > 0 && (
           <T v="caption" tone="pos">
             {money(s.refunded, s.currency)} refunded
           </T>
         )}
-        {showAccount && !isPart && (
+        {showAccount && !isPart && !transfer && (
           <T v="caption" tone="faint" numberOfLines={1}>
             {own}
           </T>
@@ -133,7 +137,7 @@ export const TxRow = memo(function TxRow({
           </View>
         </View>
         <View style={{ alignItems: "flex-end", maxWidth: "42%" }}>
-          <Money value={total} currency={s.currency} signed weight="semibold" tone={total > 0 ? "pos" : "text"} />
+          <Money value={total} currency={s.currency} signed weight="semibold" tone={total > 0 ? "pos" : total < 0 ? "neg" : "text"} />
           {showAccount && (
             <T v="caption" tone="faint" numberOfLines={1}>
               {own}
