@@ -318,4 +318,9 @@ UI that is pleasant to use. Records *and* budgeting.
   same text and amount as a booking up to 5 days away that is gone from a complete fetch is
   that booking, moved. The log has a line per recent entry (list, status, dates, codes; no
   names or amounts) to see how a bank marks them.
+- 2026-12-26: raw records keep the source's own words too: every importer sets `Entry.original`
+  (camt XML, MT940 lines, the JSON of an API, a file's row by column name). It is not part of
+  the content hash, so it can change without making a booking new, and `pipeline.py` adds it to
+  older records when the source lists the booking again. A new importer must set it. Shown under
+  "Original data" (`GET /transactions/{id}/raw`); app 0.2.17.
 - Next: YNAB import, OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

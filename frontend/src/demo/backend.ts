@@ -71,6 +71,7 @@ function read(url: string): unknown {
     const s = transaction(id);
     if (sub === "refund-candidates") return refundCandidates(rec.transactions, s, q, lookup());
     if (sub === "link-candidates") return linkCandidates(rec.transactions, s, q, lookup());
+    if (sub === "raw") return [];
     if (!sub) return { id: s.group_id, title: s.group_title, created_by: "demo", created_at: s.created_at, splits: rec.transactions.filter((x) => x.group_id === s.group_id) };
   }
   if (root === "accounts" && id && !sub) {

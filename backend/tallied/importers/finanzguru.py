@@ -26,7 +26,7 @@ from decimal import Decimal, InvalidOperation
 
 from tallied.domain.ledger import normalize_iban
 from tallied.importers.base import Entry, EntryPart, ImportErrorMessage
-from tallied.importers.csv_import import decode
+from tallied.importers.csv_import import decode, named_cells
 
 # Field → header names (lower case). English as exported by the app; German best effort.
 COLUMNS: dict[str, tuple[str, ...]] = {
@@ -288,6 +288,10 @@ def parse_finanzguru(data: bytes) -> FinanzguruFile:
                 if v
             },
         )
+        mine = children.get(booking_id, []) if parts else []
+        mine = mine if whole else [r, *mine]
+        original = [named_cells(rows[0], x) for x in mine]
+        entry.original = original[0] if len(original) == 1 else original
         acct = accounts.get(key)
         if acct is None:
             acct = accounts[key] = FinanzguruAccount(

@@ -31,10 +31,15 @@ def _split_name_iban(name: str | None, iban: str | None) -> tuple[str | None, st
     return name, iban
 
 
-def entries_from_transactions(txs) -> list[Entry]:
-    """Convert parsed ``mt940`` transactions (from a file or FinTS HKKAZ) into entries."""
+_LINES = re.compile(r"^:61:.*?(?=^:(?!86:|NS:)\w+:|^-|\Z)", re.M | re.S)
+
+
+def entries_from_transactions(txs, text: str = "") -> list[Entry]:
+    """Convert parsed ``mt940`` transactions (from a file or FinTS HKKAZ) into entries.
+    ``text`` is what they were parsed from, to keep each one's own lines."""
+    lines = [m.group().replace("\r", "").strip() for m in _LINES.finditer(text)]
     entries: list[Entry] = []
-    for t in txs:
+    for i, t in enumerate(txs):
         d = t.data
         amount = d.get("amount")
         if amount is None:
@@ -65,6 +70,9 @@ def entries_from_transactions(txs) -> list[Entry]:
                     "transaction_code": _clean(d.get("transaction_code")),
                     "purpose_code": _clean(d.get("purpose_code")),
                 },
+                original={"mt940": lines[i]}
+                if len(lines) == len(txs)
+                else {k: v for k, v in d.items() if v is not None},
             )
         )
     return entries
@@ -80,7 +88,7 @@ def parse_mt940(data: bytes | str) -> Statement:
         }
     )
     txs.parse(text)
-    entries = entries_from_transactions(txs)
+    entries = entries_from_transactions(txs, text)
     acct = _clean(txs.data.get("account_identification"))
     iban = acct if acct and acct[:2].isalpha() and len(acct) > 15 else None
     closing = txs.data.get("final_closing_balance")

@@ -420,10 +420,10 @@ def _statement_entries(
         booked, pending = runner.call(f"camt:{iban}", client.get_transactions_xml, sepa, start)
     except FinTSUnsupportedOperation:
         booked, pending = runner.call(f"mt940:{iban}", client.get_transactions_mt940, sepa, start)
-        entries = _mt940_entries(booked)
+        entries = _listed(_mt940_entries(booked), "booked")
         readable = True
         try:
-            waiting = _mt940_entries(pending)
+            waiting = _listed(_mt940_entries(pending), "pending")
         except Exception:  # an unusual text here mustn't cost the booked ones
             log.warning("couldn't read the pending bookings (MT940)", exc_info=True)
             waiting, readable = [], False
@@ -436,10 +436,10 @@ def _statement_entries(
     pending = [doc for doc in pending or [] if doc]
     for doc in booked:
         for st in parse_camt(doc):
-            entries.extend(st.entries)
+            entries.extend(_listed(st.entries, "booked"))
     for doc in pending:
         for st in parse_camt(doc):
-            for e in st.entries:
+            for e in _listed(st.entries, "pending"):
                 e.pending = True
                 entries.append(e)
     return *_counted(entries, "fints-camt"), True
@@ -448,7 +448,17 @@ def _statement_entries(
 def _mt940_entries(text: str) -> list[Entry]:
     from fints.utils import mt940_to_array
 
-    return entries_from_transactions(mt940_to_array(text)) if text.strip() else []
+    if not text.strip():
+        return []
+    text = text.replace("@@", "\r\n")  # as mt940_to_array does
+    return entries_from_transactions(mt940_to_array(text), text)
+
+
+def _listed(entries: list[Entry], where: str) -> list[Entry]:
+    """Keep with the original data which of the bank's two lists an entry was in."""
+    for e in entries:
+        e.original = {"list": where, **(e.original or {})}
+    return entries
 
 
 def _counted(entries: list[Entry], source: str) -> tuple[list[Entry], str]:

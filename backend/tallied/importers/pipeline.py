@@ -359,6 +359,24 @@ def _same_text(p: dict[str, Any]) -> tuple:
     )
 
 
+def _keep_originals(
+    db: Session, user_id: int, source: str, entries: list[Entry], hashes: list[str]
+) -> None:
+    """Records from before Tallied kept the source's original data get it when the source
+    lists the booking again. Nothing that was received is changed."""
+    originals = {h: e.to_json()["original"] for e, h in zip(entries, hashes, strict=True)}
+    for raw in db.scalars(
+        select(RawRecord).where(
+            RawRecord.user_id == user_id,
+            RawRecord.source == source,
+            RawRecord.content_hash.in_(hashes),
+            RawRecord.payload["original"].as_string().is_(None),
+        )
+    ):
+        if originals[raw.content_hash] is not None:
+            raw.payload = {**raw.payload, "original": originals[raw.content_hash]}
+
+
 class _Moved:
     """Bookings the bank listed on another day before. Some banks date a pending payment
     "today" for as long as it waits, so every day would bring another copy of it.
@@ -771,6 +789,7 @@ def import_entries(
         except (ledger.LedgerError, IntegrityError) as err:
             stats.errors.append(f"{e.booking_date} {e.amount}: {err}")
     db.flush()
+    _keep_originals(db, user_id, source, entries, hashes)
     if moved is not None and complete_since is not None:
         moved.merge_copies()
         stats.pending_removed = unlisted.clear(db, account, source, hashes, complete_since)

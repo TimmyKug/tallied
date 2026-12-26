@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from datetime import date
 from decimal import Decimal
 
@@ -28,6 +29,19 @@ def _xs(node, path: str):
 def _date(node, path: str) -> date | None:
     v = _x(node, f"{path}/Dt") or (_x(node, f"{path}/DtTm") or "")[:10]
     return date.fromisoformat(v) if v else None
+
+
+def _original(ntry, txd, *, several: bool) -> str:
+    """The entry's XML as the bank sent it; of a batch, only the payment ``txd``."""
+    entry = copy.deepcopy(ntry)
+    if several:
+        ours = ntry.xpath("*[local-name()='NtryDtls']/*[local-name()='TxDtls']").index(txd)
+        for i, node in enumerate(_xs(entry, "NtryDtls/TxDtls")):
+            if i != ours:
+                node.getparent().remove(node)
+    entry.tail = None
+    etree.indent(entry)
+    return etree.tostring(entry, encoding="unicode")
 
 
 def _creditor_id(party) -> str | None:
@@ -110,6 +124,7 @@ def _parse_doc(root) -> list[Statement]:
                         creditor_id=cred,
                         bank_reference=_x(ntry, "AcctSvcrRef") or _x(ntry, "NtryRef"),
                         pending=waiting,
+                        original={"camt": _original(ntry, txd, several=len(details) > 1)},
                         extra={
                             "bank_code": _x(ntry, "BkTxCd/Prtry/Cd"),
                             "bank_status": status if waiting else None,

@@ -423,6 +423,11 @@ def test_pending_payments_of_a_bank_without_camt(client, fints_on, monkeypatch, 
     r = client.post(f"/api/bank-connections/{conn['id']}/sync")
     assert r.status_code == 200, r.text
     assert sent[0].date_start and sent[0].date_end is None
+    from tallied.db.models import RawRecord
+
+    originals = [r.payload["original"] for r in db.scalars(select(RawRecord))]
+    assert originals[0]["list"] == "booked" and ":61:260301" in originals[0]["mt940"]
+    assert unreadable or originals[1]["list"] == "pending"
     rows = db.execute(select(Transaction.amount, Transaction.pending)).all()
     expected = [(Decimal("10.00"), False)] + ([] if unreadable else [(Decimal("25.50"), True)])
     assert sorted(tuple(r) for r in rows) == expected

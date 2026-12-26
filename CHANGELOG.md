@@ -39,6 +39,12 @@ First version.
   imported from a file, the details name the connection or file, and "From a file" and "From a
   connection" (`origin:file`, `origin:connection`, `origin:manual`) show only those. A booking
   known from both has both marks. New in the API: `origins` on transactions.
+- "Original data", folded away at the bottom of a transaction's details, shows exactly what the
+  bank or the imported file said (the camt XML, MT940 lines, CSV columns or the service's
+  answer) next to what Tallied read from it, for every import it came from, with a copy button.
+  Transactions imported before this have only what Tallied read; the original is added when a
+  sync or a file lists them again. In the app from 0.2.17. New in the API:
+  `GET /api/transactions/{id}/raw`.
 - Refunds: link money that came back (a friend paying their share, a returned order) to the
   expense, or the part of one, it was for. Reports and budgets then count only what was left
   to pay, in the month of the expense, and the refund isn't income; account balances don't

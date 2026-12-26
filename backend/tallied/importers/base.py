@@ -59,9 +59,13 @@ class Entry:
     # fingerprint either: the booking is the same one, split or not.
     parts: list[EntryPart] = field(default_factory=list)
     extra: dict[str, Any] = field(default_factory=dict)
+    # What the source sent for this booking, untouched (camt XML, MT940 lines, the API's
+    # answer, the file's row), to look things up in. Not part of the fingerprint.
+    original: Any = None
 
     def to_json(self) -> dict[str, Any]:
         d = asdict(self)
+        d["original"] = json.loads(json.dumps(self.original, default=str).replace("\\u0000", ""))
         for k, v in d.items():
             if isinstance(v, Decimal | date):
                 d[k] = str(v) if isinstance(v, Decimal) else v.isoformat()

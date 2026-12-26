@@ -616,7 +616,12 @@ def entries_from_events(raw_events: list[dict[str, Any]], depot_id: int | None) 
         value = _money(ev.value)
         extra = {"tr_event_type": kind, "isin": ev.isin} if ev.isin else {"tr_event_type": kind}
 
-        base = {"booking_date": day, "pending": pending, "booking_text": subtitle or None}
+        base = {
+            "booking_date": day,
+            "pending": pending,
+            "booking_text": subtitle or None,
+            "original": raw,
+        }
 
         def entry(amount: Decimal, suffix: str = "", *, base=base, ref=ref, extra=extra, **kw):
             return Entry(
