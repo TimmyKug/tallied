@@ -8,12 +8,27 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 from tallied.db.models import AccountRole, AccountType, SubscriptionStatus, TransactionType
+from tallied.domain.currency_codes import CURRENCIES
+
+
+def _in_use(code: str) -> str:
+    if code not in CURRENCIES:
+        raise ValueError("not a currency in use: give its ISO 4217 code, such as EUR")
+    return code
+
 
 CurrencyCode = Annotated[
-    str, StringConstraints(strip_whitespace=True, to_upper=True, pattern="^[A-Za-z]{3}$")
+    str, StringConstraints(strip_whitespace=True, to_upper=True), AfterValidator(_in_use)
 ]
 
 
@@ -351,6 +366,15 @@ class OriginOut(Orm):
     at: datetime | None
 
 
+class InAccountOut(Orm):
+    account_id: int
+    account: str
+    currency: str
+    # Null: no exchange rate, so the account's balance is without this booking.
+    amount: Decimal | None
+    group_total: Decimal | None
+
+
 class SplitOut(Orm):
     id: int
     group_id: int
@@ -366,6 +390,8 @@ class SplitOut(Orm):
     currency: str
     foreign_amount: Decimal | None
     foreign_currency: str | None
+    # What it counts for in each of its accounts that is in another currency than `currency`.
+    in_accounts: list[InAccountOut]
     source: AccountRef
     destination: AccountRef
     description: str

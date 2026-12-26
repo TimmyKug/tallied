@@ -47,7 +47,8 @@ from tallied.db.models import (
     BankConnection,
     Transaction,
 )
-from tallied.domain import holdings, ledger
+from tallied.domain import currencies, holdings, ledger
+from tallied.domain.currency_codes import stated
 from tallied.importers import unlisted
 from tallied.importers.base import Entry
 from tallied.importers.camt import parse_camt
@@ -394,6 +395,7 @@ def _account_for(db: Session, conn: BankConnection, sepa: Any) -> tuple[Account 
             type=AccountType.ASSET,
             role=AccountRole.CHECKING,
             name=f"{conn.name} ··{iban[-4:]}",
+            currency=currencies.main_currency(db, conn.user_id),
             iban=iban,
             bic=getattr(sepa, "bic", None),
             account_number=getattr(sepa, "accountnumber", None),
@@ -489,6 +491,8 @@ def _run(
         )
         since = start if history_days else unlisted.fetch_start(db, acct, "fints", start)
         entries, source, readable = _statement_entries(runner, client, sepa, since, iban)
+        if not had_history:  # FinTS doesn't name an account's currency
+            ledger.settle_currency(db, acct, [e.currency for e in entries])
         _batch, stats = import_entries(
             db,
             conn.user_id,
@@ -524,6 +528,8 @@ def _run(
             log.info("balance for %s unavailable: %s", iban[-4:], e)
         if bank_balance is not None and not had_history:
             _align_opening_balance(db, acct, bank_balance)
+        elif bank_balance is not None:
+            ledger.follow_bank(db, acct, bank_balance)
         ours = ledger.balances(db, conn.user_id, [acct.id], include_pending=False).get(acct.id)
         result.accounts.append(
             {
@@ -624,7 +630,7 @@ def _depot_account_for(
             role=AccountRole.DEPOT,
             name=f"{conn.name} {product} ··{depot.accountnumber[-4:]}",
             account_number=depot.accountnumber,
-            currency=(info.get("currency") or "EUR")[:3],
+            currency=stated(info.get("currency")) or currencies.main_currency(db, conn.user_id),
         )
         db.add(acct)
         db.flush()

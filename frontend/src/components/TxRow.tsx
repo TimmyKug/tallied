@@ -1,11 +1,13 @@
 import { Clock, Lock, Split as SplitIcon } from "lucide-react";
 import { useMemo } from "react";
-import { counterparty, cx, money, signedAmount, toNum, transferSide } from "@/lib/format";
+import { convertedText, counterparty, cx, money, signedAmount, toNum, transferSide } from "@/lib/format";
 import { categoryIndex, useCategories } from "@/lib/queries";
 import { ownAccount, partText, startsGroup } from "@/lib/splits";
 import type { Split } from "@/lib/types";
 import { OriginMarks } from "./Origins";
 import { CategoryDot, Initials, Money } from "./ui";
+
+const Converted = ({ text }: { text: string | null }) => text && <div className="num text-[11px] text-muted">{text}</div>;
 
 /** One transaction in a list, or one part of a split below the transaction it belongs to
  *  (shown above the first part; `previous` is the row before this one). In the list of one
@@ -86,6 +88,7 @@ export function TxRow({
           signed={!transfer || side !== 0}
           className={cx("text-sm font-semibold", transfer ? (side > 0 ? "text-pos-dim" : side < 0 ? "text-neg-dim" : "text-muted") : amount > 0 ? "text-pos" : amount < 0 && "text-neg")}
         />
+        <Converted text={convertedText(s, account)} />
         {toNum(s.refunded) > 0 && <div className="text-[11px] text-pos">{money(s.refunded, s.currency)} refunded</div>}
         {showAccount && !isPart && (!transfer || s.side) && <div className="max-w-[9rem] truncate text-[11px] text-faint">{ownAccount(s)}</div>}
         {s.tags.length > 0 && (
@@ -125,6 +128,7 @@ export function TxRow({
         </div>
         <div className="shrink-0 text-right">
           <Money value={total} currency={s.currency} signed className={cx("text-sm font-semibold", total > 0 ? "text-pos" : total < 0 && "text-neg")} />
+          <Converted text={convertedText(s, account, true)} />
           {showAccount && <div className="max-w-[9rem] truncate text-[11px] text-faint">{ownAccount(s)}</div>}
         </div>
       </div>

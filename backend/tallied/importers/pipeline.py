@@ -21,6 +21,7 @@ from tallied.db.models import (
     TransactionType,
 )
 from tallied.domain import duplicates, ledger
+from tallied.domain.currency_codes import stated
 from tallied.domain.duplicates import family as _family
 from tallied.domain.ledger import SplitSpec
 from tallied.importers import unlisted
@@ -539,7 +540,7 @@ def import_entries(
                 date=e.booking_date,
                 value_date=e.value_date,
                 amount=abs(Decimal(e.amount)),
-                currency=e.currency or account.currency,
+                currency=stated(e.currency) or account.currency,
                 description=_description(e),
                 source_id=account.id if out else (other.id if other else None),
                 destination_id=(other.id if other else None) if out else account.id,

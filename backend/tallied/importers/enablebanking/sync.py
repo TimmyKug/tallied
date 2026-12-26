@@ -46,7 +46,8 @@ from tallied.db.models import (
     OpenBankingConnection,
     Transaction,
 )
-from tallied.domain import ledger
+from tallied.domain import currencies, ledger
+from tallied.domain.currency_codes import stated
 from tallied.importers import unlisted
 from tallied.importers.base import Entry
 from tallied.importers.enablebanking.client import ApiError, Client, check_private_key
@@ -411,7 +412,7 @@ def _account_info(a: Mapping[str, Any]) -> dict[str, Any]:
         "hash": a.get("identification_hash"),
         "iban": ledger.normalize_iban(ids.get("iban")),
         "name": a.get("name") or a.get("product") or a.get("details"),
-        "currency": (a.get("currency") or "EUR")[:3],
+        "currency": (a.get("currency") or "")[:3],
         "type": a.get("cash_account_type"),
         "bic": (a.get("account_servicer") or {}).get("bic_fi"),
     }
@@ -526,7 +527,7 @@ def _account_for(
     """The Tallied account for one of the session's accounts; created on first sight.
     ``None`` = the user chose to ignore it."""
     iban = info.get("iban")
-    currency = info.get("currency") or "EUR"
+    currency = stated(info.get("currency"))
     key = account_key(info)
     mapping = dict(conn.account_map or {})
     if key in mapping:
@@ -547,13 +548,13 @@ def _account_for(
                 )
             )
         )
-        acct = next((a for a in same_iban if a.currency == currency), None)
+        acct = next((a for a in same_iban if currency in (None, a.currency)), None)
         if acct is not None and acct.id in {v for v in mapping.values() if v}:
             acct = None  # already taken by another of this bank's accounts
     created = False
     if acct is None:
-        label = f"··{iban[-4:]}" if iban else (info.get("name") or currency)
-        if iban and currency != "EUR":
+        label = f"··{iban[-4:]}" if iban else (info.get("name") or currency or "account")
+        if iban and currency not in (None, "EUR"):
             label = f"{currency} {label}"
         acct = Account(
             user_id=conn.user_id,
@@ -564,7 +565,7 @@ def _account_for(
             # carries it, so transfers from elsewhere match one account.
             iban=iban if iban and not same_iban else None,
             bic=info.get("bic"),
-            currency=currency,
+            currency=currency or currencies.main_currency(db, conn.user_id),
         )
         db.add(acct)
         db.flush()
@@ -633,7 +634,7 @@ def entries_from_transactions(raw: Iterable[Mapping[str, Any]]) -> list[Entry]:
                 booking_date=booked,
                 value_date=_day(t.get("value_date")),
                 amount=amount,
-                currency=str(money.get("currency") or "EUR")[:3],
+                currency=stated(money.get("currency")) or "",  # none: the account's
                 counterparty_name=(party.get("name") or None),
                 counterparty_iban=ledger.normalize_iban(party_account.get("iban")) or None,
                 counterparty_bic=agent.get("bic_fi") or None,
@@ -652,12 +653,14 @@ def entries_from_transactions(raw: Iterable[Mapping[str, Any]]) -> list[Entry]:
 _BALANCE_ORDER = ("CLBD", "ITBD", "XPCD", "OPBD", "PRCD", "CLAV", "ITAV", "OPAV", "FWAV")
 
 
-def pick_balance(balances: Iterable[Mapping[str, Any]]) -> Decimal | None:
+def pick_balance(balances: Iterable[Mapping[str, Any]], currency: str) -> Decimal | None:
+    """The balance to compare with; not one the bank gives in another currency."""
     by_type: dict[str, Decimal] = {}
     first: Decimal | None = None
     for b in balances:
-        amount = _dec((b.get("balance_amount") or {}).get("amount"))
-        if amount is None:
+        money = b.get("balance_amount") or {}
+        amount = _dec(money.get("amount"))
+        if amount is None or stated(money.get("currency")) not in (None, currency):
             continue
         first = amount if first is None else first
         by_type.setdefault(str(b.get("balance_type") or "").upper(), amount)
@@ -867,6 +870,8 @@ def _sync(
         )
         entries = entries_from_transactions(raw)
         first = min((e.booking_date for e in entries), default=start or today)
+        if not had_history and not stated(info.get("currency")):
+            ledger.settle_currency(db, acct, [e.currency for e in entries])
         _batch, stats = import_entries(
             db,
             conn.user_id,
@@ -893,13 +898,15 @@ def _sync(
 
         bank_balance: Decimal | None = None
         try:
-            bank_balance = pick_balance(client.balances(uid, psu=psu or None))
+            bank_balance = pick_balance(client.balances(uid, psu=psu or None), acct.currency)
         except ApiError as e:
             if _expired(e):
                 raise
             log.info("balance for account %s unavailable: %s", acct.id, e)
         if bank_balance is not None and not had_history:
             _align_opening_balance(db, acct, bank_balance)
+        elif bank_balance is not None:
+            ledger.follow_bank(db, acct, bank_balance)
         ours = ledger.balances(db, conn.user_id, [acct.id], include_pending=False).get(acct.id)
         iban = info.get("iban") or ""
         result.accounts.append(

@@ -34,7 +34,8 @@ def dashboard(caller: Caller = Depends(require("read")), db: Session = Depends(g
         )
         .order_by(Account.name)
     ).all()
-    bal = holdings.values(db, uid, [a.id for a in accounts])
+    missing: set[str] = set()
+    bal = holdings.values(db, uid, [a.id for a in accounts], unconverted=missing)
     rates = currencies.for_user(db, uid)
     net = insights.net_worth({a.id: a for a in accounts}, bal, rates, today)
     budgets = [
@@ -62,7 +63,7 @@ def dashboard(caller: Caller = Depends(require("read")), db: Session = Depends(g
         "currency": rates.main,
         "net_worth": str(net.value),
         # Currencies left out of the net worth, as there is no exchange rate for them.
-        "unconverted": net.unconverted,
+        "unconverted": sorted({*net.unconverted, *missing}),
         "accounts": [
             {
                 "id": a.id,

@@ -47,13 +47,22 @@ First version.
   and the sums of a search are in your main currency, converted with the exchange rate of the
   time, instead of adding up dong and euros as if they were the same. An amount without an
   exchange rate is left out, and the page says so. Accounts can be created in any currency, and
-  the currency of an existing one can be corrected (its bookings follow); an account with bookings
-  in a currency other than its own is pointed out. Files without a currency column are
+  the currency of an existing one can be corrected (its bookings follow); an account none
+  of whose bookings are in its currency is pointed out. Files without a currency column are
   in the account's currency, and a detected subscription has the currency of its payments.
   Rates come from frankfurter.dev, fetched for all currencies at once, so nothing about your
   accounts is sent, and only if you have more than one currency; `TALLIED_EXCHANGE_RATES_URL`
   names another server or turns it off. New in the API: `GET /api/insights/currencies`,
   `unconverted` and `currency` next to totals.
+- A transaction in another currency than its account shows both: the amount as booked and what
+  it is worth in the account's currency at that day's exchange rate, which is also what the
+  account's balance and its chart count. For an account with a bank connection the opening
+  balance takes the difference to the bank's own rate, so the balance stays the bank's.
+  Currencies are chosen from a list, and only real ones are accepted. An account whose bank
+  names no currency (`XXX`) gets the one of its transactions; the update
+  corrects those already here. New in the API: `GET /api/currencies`, `in_accounts` on
+  transactions; `mismatched_accounts` in `GET /api/insights/currencies` lists only accounts
+  without any booking in their own currency.
 - Pending payments that are never booked (a released hotel deposit, or a payment booked at
   another amount) are removed once the bank has stopped listing them for three days, unless
   you wrote a note on them or linked them yourself.
