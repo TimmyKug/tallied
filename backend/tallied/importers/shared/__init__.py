@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 EXPENSE = "expense"
 INCOME = "income"  # money the group received, e.g. a deposit paid back
@@ -34,6 +35,8 @@ class SharedEntry:
     paid: dict[str, Decimal] | None
     kind: str = EXPENSE
     category: str = ""
+    # What the app said, for "Original data". Never the sharing link: it allows editing.
+    original: Any = None
 
     @property
     def payer(self) -> str:

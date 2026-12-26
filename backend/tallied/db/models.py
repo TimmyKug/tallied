@@ -554,7 +554,9 @@ class ImportBatch(Base):
 
 
 class RawRecord(Base):
-    """Bank data exactly as received. Append-only: never updated, so imports can be replayed."""
+    """One entry as the source listed it: what Tallied read, and under `original` what the
+    source sent. Append-only, so imports can be replayed; only a missing `original` is added
+    later (records from before Tallied kept it)."""
 
     __tablename__ = "raw_records"
     __table_args__ = (UniqueConstraint("user_id", "content_hash", name="uq_raw_hash"),)

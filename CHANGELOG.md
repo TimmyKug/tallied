@@ -39,6 +39,12 @@ First version.
   imported from a file, the details name the connection or file, and "From a file" and "From a
   connection" (`origin:file`, `origin:connection`, `origin:manual`) show only those. A booking
   known from both has both marks. New in the API: `origins` on transactions.
+- "Original data", folded away at the bottom of a transaction's details, shows exactly what the
+  bank or the imported file said (the camt XML, MT940 lines, CSV columns or the service's
+  answer) next to what Tallied read from it, for every import it came from, with a copy button.
+  Transactions imported before this have only what Tallied read; the original is added when a
+  sync or a file lists them again. In the app from 0.2.17. New in the API:
+  `GET /api/transactions/{id}/raw`.
 - Refunds: link money that came back (a friend paying their share, a returned order) to the
   expense, or the part of one, it was for. Reports and budgets then count only what was left
   to pay, in the month of the expense, and the refund isn't income; account balances don't
@@ -58,7 +64,9 @@ First version.
   another amount) are removed once the bank has stopped listing them for three days, unless
   you wrote a note on them or linked them yourself.
 - Pending payments over FinTS: ones the bank dates after today (card payments on a weekend)
-  and ones from banks that only send MT940 are imported too.
+  and ones from banks that only send MT940 are imported too, and stay pending until that day
+  even if the bank lists them among the booked ones. Any status but "booked" counts as pending,
+  and a waiting payment that the bank dates anew every day stays one transaction.
 - Bank sync over FinTS (German banks), read-only by construction, with app approval
   (decoupled TAN) and reminders before the 90-day approval runs out.
 - Trade Republic sync through pytr (optional `traderepublic` extra; unofficial API):

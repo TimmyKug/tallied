@@ -349,6 +349,18 @@ def sniff(data: bytes) -> dict[str, Any]:
     return {"config": cfg.to_dict(), "header": header, "rows": body[:10], "row_count": len(body)}
 
 
+def named_cells(header: list[str], row: list[str]) -> dict[str, str]:
+    """A row as the file has it: column name → cell. Unnamed and repeated names get the
+    column's number."""
+    out: dict[str, str] = {}
+    for i, cell in enumerate(row):
+        name = header[i].strip() if i < len(header) else ""
+        if not name or name in out:
+            name = f"{name} (column {i + 1})".strip()
+        out[name] = cell
+    return out
+
+
 def parse_csv(data: bytes, config: dict[str, Any]) -> tuple[list[Entry], list[str]]:
     """Parse with a config. Returns entries and per-row error messages."""
     cfg = CsvConfig.from_dict(config)
@@ -357,7 +369,7 @@ def parse_csv(data: bytes, config: dict[str, Any]) -> tuple[list[Entry], list[st
     if not ({"amount"} & cfg.columns.keys() or {"debit", "credit"} & cfg.columns.keys()):
         raise ImportErrorMessage("map an amount column (or debit/credit columns)")
     text, _ = decode(data, cfg.encoding)
-    rows = _rows(text, cfg.delimiter)[cfg.skip_rows + 1 :]
+    header, *rows = _rows(text, cfg.delimiter)[cfg.skip_rows :] or [[]]
     entries: list[Entry] = []
     errors: list[str] = []
 
@@ -414,6 +426,7 @@ def parse_csv(data: bytes, config: dict[str, Any]) -> tuple[list[Entry], list[st
                     creditor_id=col(r, "creditor_id"),
                     bank_reference=col(r, "reference"),
                     category_hint=col(r, "category"),
+                    original=named_cells(header, r),
                 )
             )
         except ValueError as e:

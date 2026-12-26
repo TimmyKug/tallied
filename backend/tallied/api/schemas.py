@@ -351,6 +351,17 @@ class OriginOut(Orm):
     at: datetime | None
 
 
+class RawOut(BaseModel):
+    """One time a source listed the transaction."""
+
+    origin: OriginOut
+    pending: bool
+    #: What the source sent, untouched: text, fields or rows. Null if it wasn't kept.
+    original: Any
+    #: What Tallied read from it.
+    fields: dict[str, Any]
+
+
 class SplitOut(Orm):
     id: int
     group_id: int

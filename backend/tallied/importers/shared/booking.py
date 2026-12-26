@@ -44,7 +44,7 @@ from tallied.db.models import (
 )
 from tallied.domain import ledger
 from tallied.domain.ledger import SplitSpec
-from tallied.importers.base import ImportErrorMessage
+from tallied.importers.base import ImportErrorMessage, json_safe
 from tallied.importers.shared import INCOME, SETTLEMENT, SOURCES, SharedEntry, SharedGroup
 
 #: The bank may book a payment before the day someone typed in, or some days after it.
@@ -283,6 +283,10 @@ def import_group(
     ]
     undo_records(db, user_id, gone)
     stats.duplicates = len(known & todo.keys())
+    for r in records:  # imported before the original data was kept
+        e = todo.get(r.payload["entry"])
+        if e is not None and r not in gone and r.payload.get("original") is None:
+            r.payload = {**r.payload, "original": json_safe(e.original)}
 
     batch = ImportBatch(user_id=user_id, importer=source, account_id=account.id, filename=filename)
     db.add(batch)
@@ -316,6 +320,7 @@ def import_group(
                     "cost": str(e.cost),
                     "currency": e.currency,
                     "net": {p: str(v) for p, v in e.net.items()},
+                    "original": json_safe(e.original),
                     **more,
                 },
                 transaction_id=tx.id,

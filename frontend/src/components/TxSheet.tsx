@@ -9,6 +9,7 @@ import { importedBy, originLabel } from "@/lib/origins";
 import { partText } from "@/lib/splits";
 import type { Group } from "@/lib/types";
 import { Documents } from "./Documents";
+import { OriginalData } from "./OriginalData";
 import { useToast } from "./toast";
 import { CategoryPicker, TagEditor } from "./TxFields";
 import { LinkedBooking, PartList, Refunds, SplitEditor } from "./TxSplit";
@@ -267,6 +268,8 @@ export function TxSheet({ id: opened, onClose, account }: { id: number | null; o
             })}
             {!s.origins.length && <Row label="Added by">{by(group.created_by) ?? group.created_by}</Row>}
           </div>
+
+          {s.origins.length > 0 && <OriginalData key={`raw-${s.id}`} txId={s.id} />}
 
           {meta?.paperless_enabled && <Documents txId={s.id} />}
 

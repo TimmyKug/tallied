@@ -81,6 +81,16 @@ def _request(client: httpx.Client, method: str, path: str, **kw: Any) -> list[di
     return items
 
 
+def _without_link(value: Any, key: str) -> Any:
+    """The answer without the group's key wherever it may be repeated: entries are stored as
+    they came, and whoever has the key can edit the group."""
+    if isinstance(value, dict):
+        return {k: _without_link(v, key) for k, v in value.items() if "token" not in k.lower()}
+    if isinstance(value, list):
+        return [_without_link(v, key) for v in value]
+    return value.replace(key, "…") if isinstance(value, str) else value
+
+
 def fetch_registry(link: str, transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
     key = link_key(link)
     device = str(uuid.uuid4())
@@ -129,7 +139,7 @@ def fetch_registry(link: str, transport: httpx.BaseTransport | None = None) -> d
     registry = found[0].get("Registry")
     if not isinstance(registry, dict):
         raise ImportErrorMessage(_CHANGED)
-    return registry
+    return _without_link(registry, key)
 
 
 def _member(wrapped: dict[str, Any]) -> tuple[str, str]:
@@ -182,6 +192,7 @@ def parse_registry(reg: dict[str, Any]) -> SharedFile:
                     paid={payer: cost},
                     kind=kind,
                     category=_category(r.get("category")),
+                    original=r,
                 )
             )
         except (KeyError, TypeError, ValueError, InvalidOperation, StopIteration) as e:

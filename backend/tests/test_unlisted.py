@@ -207,3 +207,59 @@ def test_reaching_back_does_not_restore_deleted_bookings(client, db, checking):
         db, account.user_id, account, [old], source="enablebanking", settled_before=settled
     )
     assert _all(db) == [] and db.scalar(select(RawRecord.id)) is not None
+
+
+def test_a_waiting_payment_the_bank_dates_today_every_day_stays_one(db, sync):
+    """Seen from a bank over FinTS: money sent the day before, still pending, dated today."""
+    sync(_entry("50.00", name="Friend"))
+    [tx] = _all(db)
+    tx.notes = "for dinner"
+    db.commit()
+    for n in (1, 2):
+        again = _entry("50.00", name="Friend", day=TODAY + timedelta(days=n))
+        assert sync(again, days=1).created == 0
+        assert [(t.id, t.date, t.pending) for t in _all(db)] == [
+            (tx.id, TODAY + timedelta(days=n), True)
+        ]
+    booked = _entry("50.00", name="Friend", day=TODAY + timedelta(days=3), pending=False)
+    assert sync(booked, days=1).created == 0
+    [left] = _all(db)
+    assert (left.id, left.pending, left.notes) == (tx.id, False, "for dinner")
+
+
+def test_copies_made_before_are_joined(db, sync):
+    # Taken for booked, and without knowing that the fetch was complete: a copy a day.
+    for n in range(3):
+        sync(
+            _entry("50.00", name="Friend", day=TODAY + timedelta(days=n), pending=False), since=None
+        )
+    assert len(_all(db)) == 3
+    now = _entry("50.00", name="Friend", day=TODAY + timedelta(days=3))
+    assert sync(now, days=3).created == 0
+    [left] = _all(db)
+    assert left.pending and left.date == now.booking_date
+    assert sync(now).created == 0 and len(_all(db)) == 1
+
+
+def test_equal_payments_on_two_days_stay_two(db, sync):
+    first = _entry("-3.00", name="Bakery", pending=False)
+    second = _entry("-3.00", name="Bakery", day=TODAY + timedelta(days=1), pending=False)
+    sync(first)
+    assert sync(first, second, days=1).created == 1
+    # The first is booked while an equal second one starts waiting.
+    a = _entry("-4.00", name="Kiosk")
+    sync(first, second, a)
+    b = _entry("-4.00", name="Kiosk", day=TODAY + timedelta(days=1))
+    booked = _entry("-4.00", name="Kiosk", pending=False, bank_reference="k1")
+    sync(first, second, b, booked)
+    kiosk = [(t.date, t.pending) for t in _all(db) if t.amount == 4]
+    assert sorted(kiosk) == [(TODAY, False), (TODAY + timedelta(days=1), True)]
+
+
+def test_a_payment_taken_for_booked_becomes_pending(db, sync):
+    sync(_entry(pending=False))
+    assert sync(_entry()).created == 0
+    assert [t.pending for t in _all(db)] == [True]
+    # But not when an equal one is booked next to it.
+    assert sync(_entry(), _entry(pending=False)).created == 0
+    assert sync(_entry(), _entry(pending=False)).created == 0
