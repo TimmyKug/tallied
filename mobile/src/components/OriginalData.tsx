@@ -59,7 +59,7 @@ export function OriginalData({ txId }: { txId: number }) {
                     The original wasn't kept when this was imported.
                   </T>
                 ) : (
-                  <Block title={r.origin.kind === "file" ? "From the file" : "From the bank"} text={rawText(r.original)} />
+                  <Block title={r.origin.source === "tricount" ? "From Tricount" : r.origin.kind === "file" ? "From the file" : "From the bank"} text={rawText(r.original)} />
                 )}
                 <Block title="What Tallied read" text={rawText(r.fields)} />
               </View>
