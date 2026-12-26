@@ -8,7 +8,9 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from sqlalchemy import select
 
+from tallied.db.models import RawRecord
 from tallied.importers.base import Entry, ImportErrorMessage
 from tallied.importers.pipeline import import_entries
 from tallied.importers.shared.splitwise import is_splitwise, parse_splitwise
@@ -319,6 +321,35 @@ def test_tricount():
     assert f.errors == [] and f.people == ["Alex", "Ben"]
     assert [e.net.get("Alex") for e in f.groups[0].entries] == [60, -25, 20]
     assert f.groups[0].entries[0].category == "Food and drink"
+
+
+def test_tricount_never_keeps_the_link():
+    noted = entry(1, "NORMAL", ALEX, "-9.00", [(BEN, "-9.00")], note="see tricount.com/tAbCdEf123")
+    noted["RegistryEntry"]["public_identifier_token"] = "tAbCdEf123"
+    reg = {**REGISTRY, "public_identifier_token": "tAbCdEf123", "all_registry_entry": [noted]}
+    got = fetch_registry("tAbCdEf123", service(reg))
+    [e] = parse_registry(got).groups[0].entries
+    assert e.original["note"] == "see tricount.com/…" and e.original["id"] == 1
+    assert "tAbCdEf123" not in json.dumps(got)
+
+
+def test_original_data_is_kept(client, db, checking):
+    def originals():
+        db.expire_all()
+        raws = db.scalars(select(RawRecord).where(RawRecord.source == "splitwise")).all()
+        return {r.payload["title"]: r.payload.get("original") for r in raws}
+
+    bank(db, checking["id"], *BOOKINGS)
+    run(client)
+    before = originals()
+    assert before["Taxi"]["Description"] == "Taxi" and before["Taxi"]["Ben"] == "20.00"
+    # Imports from before it was kept get it from the next export.
+    for r in db.scalars(select(RawRecord).where(RawRecord.source == "splitwise")):
+        r.payload = {k: v for k, v in r.payload.items() if k != "original"}
+    db.commit()
+    [target] = [a["id"] for a in client.get("/api/accounts").json() if a["name"] == "rome trip"]
+    run(client, target=target)
+    assert originals() == before
 
 
 def test_tricount_paid_in_another_currency():

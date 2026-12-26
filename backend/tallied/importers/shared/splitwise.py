@@ -14,7 +14,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from tallied.importers.base import ImportErrorMessage
-from tallied.importers.csv_import import decode
+from tallied.importers.csv_import import decode, named_cells
 from tallied.importers.shared import (
     EXPENSE,
     SETTLEMENT,
@@ -103,6 +103,7 @@ def parse_splitwise(data: bytes, filename: str | None = None) -> SharedFile:
                 paid=paid,
                 kind=SETTLEMENT if payment else EXPENSE,
                 category="" if payment else r[2],
+                original=named_cells(rows[0], r),
             )
         )
     title = _title(filename)

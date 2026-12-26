@@ -6,6 +6,7 @@ import { Check, ChevronRight, Clock, ExternalLink, FileText, Lock, Pencil, Spark
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { CategoryPicker } from "@/components/CategoryPicker";
+import { OriginalData } from "@/components/OriginalData";
 import { TagEditor } from "@/components/TagEditor";
 import { useToast } from "@/components/toast";
 import { LinkedBooking, PartList, Refunds, SplitEditor } from "@/components/TxSplit";
@@ -338,6 +339,8 @@ export default function TransactionScreen() {
             </>
           )}
         </Card>
+
+        {!!s.origins?.length && <OriginalData key={`raw-${s.id}`} txId={s.id} />}
 
         {meta?.paperless_enabled && <Documents txId={s.id} />}
 

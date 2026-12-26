@@ -26,7 +26,9 @@ from tallied.api.schemas import (
     HoldingsIn,
     HoldingsOut,
     LinkIn,
+    OriginOut,
     PartsIn,
+    RawOut,
     SplitOut,
     SplitUpdate,
     TagIn,
@@ -40,6 +42,7 @@ from tallied.db.models import (
     Account,
     AccountType,
     Category,
+    RawRecord,
     Tag,
     Transaction,
     TransactionGroup,
@@ -49,6 +52,7 @@ from tallied.domain import duplicates, holdings, ledger
 from tallied.domain.currencies import Rates, Total
 from tallied.domain.currency_codes import CURRENCIES
 from tallied.domain.ledger import LedgerError, SplitSpec
+from tallied.domain.origins import origin
 from tallied.domain.search import SearchError, build_filter
 
 router = APIRouter(prefix="/api", tags=["ledger"])
@@ -676,6 +680,40 @@ def refund_candidates(
         )
         .limit(limit)
     ).all()
+
+
+@router.get("/transactions/{split_id}/raw", response_model=list[RawOut])
+def raw_data(
+    split_id: int,
+    caller: Caller = Depends(require("read")),
+    db: Session = Depends(get_db),
+):
+    """The original data of the whole transaction, as banks and files listed it, oldest
+    first. Empty if no import lists it."""
+    tx = _own_transaction(db, caller, split_id)
+    raws = db.scalars(
+        select(RawRecord)
+        .where(
+            RawRecord.user_id == caller.user.id,
+            RawRecord.transaction_id.in_([t.id for t in tx.group.splits]),
+        )
+        .order_by(RawRecord.id)
+    )
+    return [
+        RawOut(
+            origin=OriginOut.model_validate(
+                origin(r.source, r.batch.filename if r.batch else None, r.received_at)
+            ),
+            pending=bool(r.payload.get("pending")),
+            original=r.payload.get("original"),
+            fields={
+                k: v
+                for k, v in r.payload.items()
+                if k != "original" and v not in (None, "", [], {}, False)
+            },
+        )
+        for r in raws
+    ]
 
 
 @router.get("/transactions/{split_id}/link-candidates", response_model=list[SplitOut])

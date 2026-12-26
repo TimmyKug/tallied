@@ -217,6 +217,7 @@ def _common(rows: list[_Row]) -> dict:
         "creditor_id": r.get("sepa_ci") or None,
         "category_hint": (categories.pop() or None) if len(categories) == 1 else None,
         "tags": list(tags),
+        "original": r if len(rows) == 1 else [x.raw for x in rows],
         "notes": "\n".join(notes),
         "extra": {k: v for k, v in extra.items() if v},
     }

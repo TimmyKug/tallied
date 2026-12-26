@@ -44,11 +44,8 @@ def _pending(db: Session, account: Account, source: str) -> list[tuple[Transacti
     out = []
     for tx_id, raws in records.items():
         if all(
-            r.account_id == account.id
-            and family(r.source) == family(source)
-            and r.payload.get("pending")
-            for r in raws
-        ):
+            r.account_id == account.id and family(r.source) == family(source) for r in raws
+        ) and raws[-1].payload.get("pending"):
             tx = db.get(Transaction, tx_id)
             assert tx is not None
             out.append((tx, date.fromisoformat(raws[-1].payload["booking_date"])))

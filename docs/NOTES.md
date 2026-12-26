@@ -326,7 +326,19 @@ UI that is pleasant to use. Records *and* budgeting.
 - 2026-12-25: FinTS fetches have no end date any more: banks date weekend card payments on the
   next banking day, so "until today" hid them. The MT940 fallback now reads the pending part
   (MT942) too, through our own `fints/client.py`, since python-fints leaves it out or mixes it
-  with the booked ones.
+  with the booked ones. A bank may list such payments among the booked ones, so whatever is
+  dated after today is pending; ones imported as booked before this rule become pending at
+  the next sync, and booked again once their day has come. In camt, only the status BOOK (or
+  none) is booked. A bank may also date a waiting payment "today" every day: an entry with the
+  same text and amount as a booking up to 5 days away that is gone from a complete fetch is
+  that booking, moved. The log has a line per recent entry (list, status, dates, codes; no
+  names or amounts) to see how a bank marks them.
+- 2026-12-26: raw records keep the source's own words too: every importer sets `Entry.original`
+  (camt XML, MT940 lines, the JSON of an API, a file's row by column name). It is not part of
+  the content hash, so it can change without making a booking new, and `pipeline.py` adds it to
+  older records when the source lists the booking again. A new importer must set it. Shared
+  expenses keep it on `SharedEntry`; the group's key is taken out of Tricount's answer first. Shown under
+  "Original data" (`GET /transactions/{id}/raw`); app 0.2.17.
 - 2026-12-26: bookings in another currency than their account's (Phoenix: show the original and
   the conversion). The amount stays as booked; `ledger.balances` and `daily_changes` convert it
   at its day's rate, each booking rounded to the cent, so a balance is the sum of the values

@@ -110,6 +110,24 @@ def test_pending_replaced_by_booked(client, checking):
     assert client.get("/api/transactions").json()["total"] == 4
 
 
+@pytest.mark.parametrize(
+    ("status", "pending"),
+    [
+        ("<Sts>PDNG</Sts>", True),
+        ("<Sts><Prtry>VORM</Prtry></Sts>", True),
+        ("<Sts><Cd>INFO</Cd></Sts>", True),
+        ("<Sts><Cd>FUTR</Cd></Sts>", True),
+        ("<Sts>BOOK</Sts>", False),
+        ("", False),
+    ],
+)
+def test_only_booked_camt_entries_count_as_booked(status, pending):
+    from tallied.importers.camt import parse_camt
+
+    camt = (DATA / "camt052.xml").read_text().replace("<Sts><Cd>PDNG</Cd></Sts>", status)
+    assert parse_camt(camt.encode())[0].entries[-1].pending is pending
+
+
 def _workbook() -> bytes:
     """An export as finance apps write it: Excel, real dates and numbers, a category column."""
     import io

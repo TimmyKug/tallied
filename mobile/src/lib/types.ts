@@ -342,3 +342,13 @@ export interface Duplicates {
   accounts: { keep_id: number; keep: string; drop_id: number; drop: string; matched: number; overlap: number; sure: boolean }[];
   transactions: { a: Split; b: Split; days: number; sure: boolean }[];
 }
+
+/** One time a bank or file listed a transaction (GET /transactions/{id}/raw). */
+export type RawData = {
+  origin: Origin;
+  pending: boolean;
+  /** What the source sent, untouched; null if Tallied didn't keep it back then. */
+  original: unknown;
+  /** What Tallied read from it. */
+  fields: Record<string, unknown>;
+};

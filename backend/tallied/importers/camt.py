@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from datetime import date
 from decimal import Decimal
 
@@ -30,6 +31,19 @@ def _date(node, path: str) -> date | None:
     return date.fromisoformat(v) if v else None
 
 
+def _original(ntry, txd, *, several: bool) -> str:
+    """The entry's XML as the bank sent it; of a batch, only the payment ``txd``."""
+    entry = copy.deepcopy(ntry)
+    if several:
+        ours = ntry.xpath("*[local-name()='NtryDtls']/*[local-name()='TxDtls']").index(txd)
+        for i, node in enumerate(_xs(entry, "NtryDtls/TxDtls")):
+            if i != ours:
+                node.getparent().remove(node)
+    entry.tail = None
+    etree.indent(entry)
+    return etree.tostring(entry, encoding="unicode")
+
+
 def _creditor_id(party) -> str | None:
     for othr in _xs(party, "Id/PrvtId/Othr"):
         scheme = _x(othr, "SchmeNm/Prtry")
@@ -55,7 +69,10 @@ def _parse_doc(root) -> list[Statement]:
         for ntry in _xs(stmt, "Ntry"):
             amt_node = _xs(ntry, "Amt")[0]
             sign = -1 if _x(ntry, "CdtDbtInd") == "DBIT" else 1
-            status = _x(ntry, "Sts") or _x(ntry, "Sts/Cd")
+            status = _x(ntry, "Sts") or _x(ntry, "Sts/Cd") or _x(ntry, "Sts/Prtry") or ""
+            # PDNG, but also FUTR, INFO or a bank's own word: only BOOK is booked. Entries
+            # without a status are, as in older statements.
+            waiting = status.upper() not in ("", "BOOK", "BOOKED")
             booking = _date(ntry, "BookgDt") or _date(ntry, "ValDt")
             if booking is None:
                 continue
@@ -106,8 +123,12 @@ def _parse_doc(root) -> list[Statement]:
                         mandate_id=mandate,
                         creditor_id=cred,
                         bank_reference=_x(ntry, "AcctSvcrRef") or _x(ntry, "NtryRef"),
-                        pending=status == "PDNG",
-                        extra={"bank_code": _x(ntry, "BkTxCd/Prtry/Cd")},
+                        pending=waiting,
+                        original={"camt": _original(ntry, txd, several=len(details) > 1)},
+                        extra={
+                            "bank_code": _x(ntry, "BkTxCd/Prtry/Cd"),
+                            "bank_status": status if waiting else None,
+                        },
                     )
                 )
         statements.append(

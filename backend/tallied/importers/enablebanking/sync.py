@@ -643,6 +643,7 @@ def entries_from_transactions(raw: Iterable[Mapping[str, Any]]) -> list[Entry]:
                 bank_reference=f"eb:{ref}" if ref else None,
                 pending=status in _PENDING_STATUS,
                 extra=extra,
+                original=dict(t),
             )
         )
     return out
