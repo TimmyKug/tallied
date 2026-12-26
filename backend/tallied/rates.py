@@ -51,6 +51,7 @@ def _store(db: Session, days: dict[date, dict[str, str]]) -> None:
         stmt.on_conflict_do_update(index_elements=["day"], set_={"rates": stmt.excluded.rates})
     )
     db.commit()
+    db.info.pop("rates", None)  # loaded before (currencies.shared)
 
 
 def _missed(db: Session, today: date) -> list[tuple[date, date]]:

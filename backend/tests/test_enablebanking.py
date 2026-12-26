@@ -15,7 +15,14 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import select
 
-from tallied.db.models import Account, AppSetting, Event, OpenBankingConnection, Transaction
+from tallied.db.models import (
+    Account,
+    AppSetting,
+    Event,
+    ExchangeRate,
+    OpenBankingConnection,
+    Transaction,
+)
 from tallied.importers.enablebanking import client as ebclient
 from tallied.importers.enablebanking import guard
 from tallied.importers.enablebanking import sync as ebsync
@@ -148,12 +155,17 @@ def test_balance_prefers_the_booked_one():
         [
             {"balance_type": "ITAV", "balance_amount": {"amount": "90.00"}},
             {"balance_type": "CLBD", "balance_amount": {"amount": "100.00"}},
-        ]
+        ],
+        "EUR",
     ) == Decimal("100.00")
     assert ebsync.pick_balance(
-        [{"balance_type": "XYZ", "balance_amount": {"amount": "5"}}]
+        [{"balance_type": "XYZ", "balance_amount": {"amount": "5", "currency": "XXX"}}], "EUR"
     ) == Decimal("5")
-    assert ebsync.pick_balance([]) is None
+    assert ebsync.pick_balance([], "EUR") is None
+    dollars = {"balance_type": "CLBD", "balance_amount": {"amount": "7", "currency": "USD"}}
+    euros = {"balance_type": "ITAV", "balance_amount": {"amount": "3", "currency": "EUR"}}
+    assert ebsync.pick_balance([dollars, euros], "EUR") == Decimal("3")
+    assert ebsync.pick_balance([dollars], "EUR") is None
 
 
 def test_psu_headers_all_or_nothing():
@@ -221,6 +233,8 @@ class FakeEnableBanking:
             )
         ]
         self.balances = {"acc-eur": "157.50", "acc-usd": "80.00"}
+
+    usd_code: str | None = "USD"  # what the bank says the dollar account is in
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         token = request.headers["authorization"].removeprefix("Bearer ")
@@ -290,7 +304,7 @@ class FakeEnableBanking:
                             "uid": "acc-usd",
                             "identification_hash": "hash-usd",
                             "account_id": {"iban": IBAN},
-                            "currency": "USD",
+                            "currency": self.usd_code,
                             "cash_account_type": "CACC",
                             "name": "Main",
                         },
@@ -439,6 +453,43 @@ def test_connect_and_sync(client, fake, db):
     assert out["stats"]["pending_replaced"] == 1
     db.expire_all()
     assert db.scalar(select(Transaction).where(Transaction.pending.is_(True))) is None
+
+
+@pytest.mark.parametrize("code", ["XXX", None])
+def test_an_account_without_a_currency_gets_that_of_its_bookings(client, fake, db, code):
+    fake.usd_code = code
+    _set_app(client)
+    cid = _connect(client, fake)
+    out = client.post(f"/api/open-banking/connections/{cid}/sync").json()
+    assert [a["currency"] for a in out["accounts"]] == ["EUR", "USD"]
+    assert all(a["in_sync"] for a in out["accounts"])
+    # One it has no bookings for: the main currency.
+    fake.usd.clear()
+    for a in db.scalars(select(Account).where(Account.currency == "USD")).all():
+        client.post(f"/api/accounts/{a.id}/reset")
+        assert client.delete(f"/api/accounts/{a.id}").status_code == 204
+    client.patch("/api/auth/me", json={"currency": "CHF"})
+    out = client.post(f"/api/open-banking/connections/{cid}/sync").json()
+    assert [a["currency"] for a in out["accounts"]] == ["EUR", "CHF"]
+
+
+def test_the_balance_follows_the_banks_own_exchange_rate(client, fake, db):
+    fake.eur[0]["transaction_amount"] = {"amount": "20.00", "currency": "USD"}
+    _set_app(client)
+    cid = _connect(client, fake)
+
+    def eur():
+        out = client.post(f"/api/open-banking/connections/{cid}/sync").json()["accounts"][0]
+        return out["in_sync"], Decimal(out["balance"])
+
+    assert eur() == (True, Decimal("157.50"))  # no rate yet
+    db.add(ExchangeRate(day=date(2026, 1, 1), rates={"USD": "1.25"}))
+    db.commit()
+    assert eur() == (True, Decimal("157.50"))
+    # A difference in an account with only its own currency is still reported.
+    fake.balances["acc-usd"] = "81.00"
+    out = client.post(f"/api/open-banking/connections/{cid}/sync").json()["accounts"]
+    assert [a["in_sync"] for a in out] == [True, False]
 
 
 def test_a_pending_payment_the_bank_dropped_is_cleared(client, fake, db, monkeypatch):

@@ -31,7 +31,7 @@ const today = iso(now);
 
 const urls = [
   "/meta", "/auth/me", "/accounts", "/categories", "/tags", "/budgets", "/subscriptions", "/piggy-banks",
-  "/rules", "/rules/suggestions", "/duplicates", "/events?limit=30", "/insights/dashboard", "/insights/currencies",
+  "/rules", "/rules/suggestions", "/duplicates", "/events?limit=30", "/insights/dashboard", "/insights/currencies", "/currencies",
   "/insights/net-worth?months=12", "/insights/net-worth?months=24", "/insights/forecast?days=90",
   `/insights/cash-flow?start=${iso(new Date(y, m - 11, 1))}`, // Dashboard
 ];

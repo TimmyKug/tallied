@@ -313,11 +313,9 @@ UI that is pleasant to use. Records *and* budgeting.
   with the factors from `/insights/currencies`. Rates (`tallied/rates.py`) come from Frankfurter,
   as the ECB's own list lacks the dong; every request asks for all currencies and a fixed
   10 years (weekly, then daily), which says nothing about the user. Accounts by hand were always
-  in euros, so the currency can be edited; bookings in the account's old currency follow. Known
-  gap: a balance still adds up bookings in another currency than its account's as they are
-  (converting them would shift opening balances aligned with the bank); the pages point such
-  accounts out. Savings goals have no currency of their own, Phoenix wants them in the main
-  one; changing it leaves their numbers as they are. App 0.2.15.
+  in euros, so the currency can be edited; bookings in the account's old currency follow.
+  Savings goals have no currency of their own, Phoenix wants them in the main one; changing it
+  leaves their numbers as they are. App 0.2.15.
 - 2026-12-25: pending bookings a connection stops listing are removed (`importers/unlisted.py`).
   Only a complete fetch that covers the booking's day counts, and only after three days,
   because banks drop a pending booking over a weekend before they list the booked one. Syncs
@@ -341,4 +339,15 @@ UI that is pleasant to use. Records *and* budgeting.
   older records when the source lists the booking again. A new importer must set it. Shared
   expenses keep it on `SharedEntry`; the group's key is taken out of Tricount's answer first. Shown under
   "Original data" (`GET /transactions/{id}/raw`); app 0.2.17.
+- 2026-12-26: bookings in another currency than their account's (Phoenix: show the original and
+  the conversion). The amount stays as booked; `ledger.balances` and `daily_changes` convert it
+  at its day's rate, each booking rounded to the cent, so a balance is the sum of the values
+  shown (`in_accounts`). The bank's own rate differs, so for accounts with such bookings every
+  sync moves the opening balance to match the bank (`ledger.follow_bank`); a real gap in one of
+  those isn't reported as "not in sync". Rates that arrive or change between two syncs shift
+  the balance until the next one, and an account whose connection has ended keeps the
+  difference. Banks may say `XXX` or nothing for an account's currency: its first bookings
+  decide (`ledger.settle_currency`), else the main currency; migration 0013 did the same for
+  accounts already here. `domain/currency_codes.py` holds the list to choose from (ISO 4217,
+  names as Frankfurter has them); codes a bank sends that aren't in it are kept. App 0.2.18.
 - Next: YNAB import, OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

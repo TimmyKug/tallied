@@ -50,6 +50,7 @@ from tallied.db.models import (
 )
 from tallied.domain import duplicates, holdings, ledger
 from tallied.domain.currencies import Rates, Total
+from tallied.domain.currency_codes import CURRENCIES
 from tallied.domain.ledger import LedgerError, SplitSpec
 from tallied.domain.origins import origin
 from tallied.domain.search import SearchError, build_filter
@@ -59,6 +60,12 @@ router = APIRouter(prefix="/api", tags=["ledger"])
 
 def _422(e: Exception) -> HTTPException:
     return HTTPException(422, str(e))
+
+
+@router.get("/currencies")
+def list_currencies(_: Caller = Depends(require("read"))) -> list[dict[str, str]]:
+    """The currencies to choose from."""
+    return [{"code": code, "name": name} for code, name in CURRENCIES.items()]
 
 
 # --- accounts --------------------------------------------------------------------------------
@@ -334,18 +341,7 @@ def account_history(
         raise HTTPException(422, "at most 10 years at a time")
 
     opening = ledger.balances(db, caller.user.id, [acct.id], at=start - timedelta(days=1))[acct.id]
-    rows = db.execute(
-        select(Transaction.date, func.sum(ledger.signed_amount_for([acct.id])))
-        .where(
-            Transaction.user_id == caller.user.id,
-            ledger.touching(acct.id),
-            Transaction.date >= start,
-            Transaction.date <= end,
-        )
-        .group_by(Transaction.date)
-        .order_by(Transaction.date)
-    ).all()
-    deltas = {d: Decimal(v) for d, v in rows}
+    deltas = ledger.daily_changes(db, acct, start, end)
     out, bal, day = [], opening, start
     while day <= end:
         bal += deltas.get(day, Decimal(0))

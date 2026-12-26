@@ -78,6 +78,12 @@ def _split_brief(s: dict[str, Any]) -> dict[str, Any]:
         )
         + s["amount"],
         "currency": s["currency"],
+        # The value its account's balance counts, if that is in another currency.
+        **(
+            {"counts_as": [{k: a[k] for k in ("account", "amount", "currency")} for a in counts]}
+            if (counts := s.get("in_accounts"))
+            else {}
+        ),
         "type": s["type"],
         "from": s["source"]["name"],
         "to": s["destination"]["name"],

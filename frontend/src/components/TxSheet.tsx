@@ -3,7 +3,7 @@ import { Check, Clock, Lock, Sparkles, Split as SplitIcon, Trash2, Unlock, Wand2
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { get, post } from "@/lib/api";
-import { counterparty, cx, date, money, signedAmount, toNum, transferSide } from "@/lib/format";
+import { convertedText, counterparty, cx, date, money, signedAmount, toNum, transferSide } from "@/lib/format";
 import { categoryIndex, useCategories, useDeleteSplit, useLedgerRefresh, useMeta, useUpdateSplit } from "@/lib/queries";
 import { importedBy, originLabel } from "@/lib/origins";
 import { partText } from "@/lib/splits";
@@ -108,6 +108,7 @@ export function TxSheet({ id: opened, onClose, account }: { id: number | null; o
   const isSplit = (group?.splits.length ?? 1) > 1;
   const amount = s ? signedAmount({ ...s, amount: s.group_total }, account) : 0;
   const side = s ? transferSide(s, account) : 0;
+  const inAccounts = s?.in_accounts?.filter((a) => account === undefined || a.account_id === account) ?? [];
   const prov = s?.provenance?.category_id;
   const { data: cats } = useCategories();
   const suggestedId = s?.extra?.suggested_category_id as number | undefined;
@@ -130,6 +131,14 @@ export function TxSheet({ id: opened, onClose, account }: { id: number | null; o
             <div className={cx("font-display num text-5xl", side > 0 ? "text-pos-dim" : side < 0 ? "text-neg-dim" : s.type !== "transfer" && (amount > 0 ? "text-pos" : amount < 0 && "text-neg"))}>
               {money(amount, s.currency, { sign: s.type !== "transfer" || side !== 0 })}
             </div>
+            {inAccounts.map((a) => {
+              const value = convertedText(s, a.account_id, true);
+              return (
+                <div key={a.account_id} className="num mt-1 text-sm text-muted">
+                  {value ? `${value} in ${a.account}, at that day's exchange rate` : `No exchange rate for ${s.currency}, so the balance of ${a.account} is without it`}
+                </div>
+              );
+            })}
             <div className="mt-2 text-base font-medium">{counterparty(s)}</div>
             <div className="mt-1 flex flex-wrap justify-center gap-1.5">
               <Badge>{s.type}</Badge>

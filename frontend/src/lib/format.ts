@@ -120,6 +120,7 @@ export function isOwn(t: string) {
   return t === "asset" || t === "liability" || t === "cash";
 }
 
+type InAccount = { account_id: number; currency: string; amount: string | null; group_total: string | null };
 type Side = "source" | "destination" | null;
 
 /** Which way a transfer went: 1 in, -1 out. A booking of one account only (`side`) has its own
@@ -147,8 +148,27 @@ export function netAmount(splits: Parameters<typeof signedAmount>[0][], account?
   return Math.round(sum * 10000) / 10000; // no leftovers of binary fractions where it adds up to 0
 }
 
-/** The same for bookings in several currencies: one sum for each, without those that add up to 0. */
-export function netAmounts(splits: (Parameters<typeof signedAmount>[0] & { currency: string })[], account?: number) {
+/** What a booking in another currency than its account's counts for in that account: `account`,
+ *  or the first of its own. Undefined if it is in the account's currency. */
+export const inAccount = (s: { in_accounts?: InAccount[] }, account?: number) =>
+  s.in_accounts?.find((a) => account === undefined || a.account_id === account);
+
+/** That value as shown next to the booked amount ("≈ -€18.40"), for the whole transaction if
+ *  `whole`. It is approximate: the bank has its own rate. */
+export function convertedText(s: Parameters<typeof signedAmount>[0] & { in_accounts?: InAccount[] }, account?: number, whole = false): string | null {
+  const c = inAccount(s, account);
+  const amount = whole ? c?.group_total : c?.amount;
+  if (!c || amount == null) return null;
+  return `≈ ${money(signedAmount({ ...s, amount }, account), c.currency, { sign: s.type !== "transfer" || transferSide(s, account) !== 0 })}`;
+}
+
+/** The same for bookings in several currencies: one sum for each, without those that add up to 0.
+ *  In the list of one account, all in the account's currency where there is a rate. */
+export function netAmounts(booked: (Parameters<typeof signedAmount>[0] & { currency: string; in_accounts?: InAccount[] })[], account?: number) {
+  const splits = booked.map((s) => {
+    const c = account === undefined ? undefined : inAccount(s, account);
+    return c?.amount == null ? s : { ...s, amount: c.amount, currency: c.currency };
+  });
   return [...new Set(splits.map((s) => s.currency))]
     .map((currency) => ({ currency, amount: netAmount(splits.filter((s) => s.currency === currency), account) }))
     .filter((x) => x.amount !== 0);

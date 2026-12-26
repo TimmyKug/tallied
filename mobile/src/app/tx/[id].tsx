@@ -30,7 +30,7 @@ import {
 } from "@/components/ui";
 import { get, post } from "@/lib/api";
 import { confirm } from "@/lib/confirm";
-import { amountInput, counterparty, date, isOwn, money, parseAmount, signedAmount, toNum, transferSide } from "@/lib/format";
+import { convertedText, amountInput, counterparty, date, isOwn, money, parseAmount, signedAmount, toNum, transferSide } from "@/lib/format";
 import { categoryIndex, useCategories, useDeleteSplit, useLedgerRefresh, useMeta, useUpdateSplit } from "@/lib/queries";
 import { importedBy, originLabel } from "@/lib/origins";
 import { partText } from "@/lib/splits";
@@ -146,6 +146,7 @@ export default function TransactionScreen() {
   const amount = signedAmount({ ...s, amount: s.group_total }, account);
   const side = transferSide(s, account);
   const transfer = s.type === "transfer";
+  const inAccounts = s.in_accounts?.filter((a) => account === undefined || a.account_id === account) ?? [];
   const prov = s.provenance?.category_id;
   const idx = categoryIndex(cats);
   const catTop = s.category ? idx.top(idx.byId.get(s.category.id)) : undefined;
@@ -160,6 +161,14 @@ export default function TransactionScreen() {
           <T v="hero" num tone={side > 0 ? "posDim" : side < 0 ? "negDim" : transfer || !amount ? "text" : amount > 0 ? "pos" : "neg"} adjustsFontSizeToFit numberOfLines={1}>
             {money(amount, s.currency, { sign: !transfer || side !== 0 })}
           </T>
+          {inAccounts.map((a) => {
+            const value = convertedText(s, a.account_id, true);
+            return (
+              <T key={a.account_id} num center tone="muted" style={{ marginTop: 4 }}>
+                {value ? `${value} in ${a.account}, at that day's exchange rate` : `No exchange rate for ${s.currency}, so the balance of ${a.account} is without it`}
+              </T>
+            );
+          })}
           <T v="title" center style={{ marginTop: 8 }}>
             {counterparty(s)}
           </T>

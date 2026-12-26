@@ -4,8 +4,8 @@ import { cx, date } from "@/lib/format";
 
 const list = (names: string[]) => names.join(", ").replace(/, ([^,]*)$/, " and $1");
 
-/** Under totals: that other currencies are converted, what couldn't be, and accounts whose
- *  balance mixes currencies. Shows nothing to somebody with one currency. */
+/** Under totals: that other currencies are converted, what couldn't be, and accounts
+ *  that seem to be in the wrong one. Shows nothing to somebody with one currency. */
 export function CurrencyNote({ missing = [], className }: { missing?: string[]; className?: string }) {
   const { data } = useCurrencies();
   const converted = Object.keys(data?.rates ?? {});
@@ -18,7 +18,7 @@ export function CurrencyNote({ missing = [], className }: { missing?: string[]; 
       {left.length > 0 && <p className="text-warn">Not counted: amounts in {list(left)}, as Tallied has no exchange rate for {left.length === 1 ? "it" : "them"}.</p>}
       {mixed.map((a) => (
         <p key={a.id} className="text-warn">
-          <Link to={`/accounts/${a.id}`} className="underline">{a.name}</Link> is set to {a.currency} but has bookings in {list(a.bookings)}, so its balance is wrong. Edit the account if it isn't in {a.currency}.
+          <Link to={`/accounts/${a.id}`} className="underline">{a.name}</Link> is set to {a.currency} but all its bookings are in {list(a.bookings)}. Edit the account if it isn't in {a.currency}.
         </p>
       ))}
     </div>

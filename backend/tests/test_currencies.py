@@ -123,8 +123,13 @@ def test_wrong_account_currency_is_shown_and_can_be_changed(client, db, checking
     other = _book(client, checking, "100000")
     db.get(Transaction, other["id"]).currency = "VND"  # as a file with a currency column does
     db.commit()
+    assert client.get("/api/insights/currencies").json()["mismatched_accounts"] == []
+    db.get(Transaction, booked["id"]).currency = "VND"
+    db.commit()
     [m] = client.get("/api/insights/currencies").json()["mismatched_accounts"]
     assert (m["name"], m["currency"], m["bookings"]) == ("Checking", "EUR", ["VND"])
+    db.get(Transaction, booked["id"]).currency = "EUR"
+    db.commit()
 
     r = client.patch(f"/api/accounts/{checking['id']}", json={"currency": "VND"})
     assert (r.json()["currency"], Decimal(r.json()["balance"])) == ("VND", -599000)
@@ -133,8 +138,87 @@ def test_wrong_account_currency_is_shown_and_can_be_changed(client, db, checking
     assert (tx.currency, tx.amount) == ("VND", 500000)
     c = client.get("/api/insights/currencies").json()
     assert (c["mismatched_accounts"], list(c["rates"])) == ([], ["VND"])
-    r = client.patch(f"/api/accounts/{checking['id']}", json={"currency": "dongs"})
-    assert r.status_code == 422
+
+
+def test_only_real_currencies(client, checking):
+    known = {c["code"]: c["name"] for c in client.get("/api/currencies").json()}
+    assert known["VND"] == "Vietnamese Đồng" and not {"XXX", "XAU", "BGN"} & known.keys()
+    for code in ("dongs", "XXX", "EUX", ""):
+        body = {"currency": code}
+        assert client.patch(f"/api/accounts/{checking['id']}", json=body).status_code == 422
+        assert client.post("/api/accounts", json={"name": "New", **body}).status_code == 422
+        assert client.patch("/api/auth/me", json=body).status_code == 422
+
+
+def _foreign(client, db, account, amount, currency, day=TODAY, **more):
+    """A booking in another currency than the account's, as an import makes it."""
+    tx = _book(client, account, amount, day, **more)
+    db.get(Transaction, tx["id"]).currency = currency
+    db.commit()
+    return tx["id"]
+
+
+def test_foreign_bookings_count_converted_in_the_balance(client, db, checking):
+    before = TODAY - timedelta(days=10)
+    _rates(db, (before, {"USD": "1.25"}), (TODAY, {"USD": "1.60"}))
+    old = _foreign(client, db, checking, "20", "USD", before)
+    new = _foreign(client, db, checking, "10", "USD", income=True)
+    _book(client, checking, "4", before)
+
+    def balance():
+        return Decimal(client.get(f"/api/accounts/{checking['id']}").json()["balance"])
+
+    assert balance() == Decimal("986.25")  # 1000 - 16 - 4 + 6.25
+    points = client.get(f"/api/accounts/{checking['id']}/history").json()
+    assert [Decimal(p["balance"]) for p in (points[0], points[1], points[-1])] == [
+        1000,
+        980,
+        Decimal("986.25"),
+    ]
+    assert Decimal(client.get("/api/insights/dashboard").json()["net_worth"]) == Decimal("986.25")
+
+    [s] = client.get(f"/api/transactions/{old}").json()["splits"]
+    assert (Decimal(s["amount"]), s["currency"]) == (20, "USD")
+    [a] = s["in_accounts"]
+    assert (a["account_id"], a["currency"]) == (checking["id"], "EUR")
+    assert (Decimal(a["amount"]), Decimal(a["group_total"])) == (16, 16)
+    items = {s["id"]: s for s in client.get("/api/transactions").json()["items"]}
+    assert Decimal(items[new]["in_accounts"][0]["amount"]) == Decimal("6.25")
+    assert [s["in_accounts"] for s in items.values() if s["currency"] == "EUR"] == [[]]
+
+    # A split adds up to the cent: the parts are what the balance counts.
+    parts = [{"id": old, "amount": "6.67"}, {"amount": "6.67"}, {"amount": "6.66"}]
+    r = client.put(f"/api/transactions/{old}/split", json={"parts": parts})
+    assert r.status_code == 200, r.text
+    counted = [Decimal(p["in_accounts"][0]["amount"]) for p in r.json()["splits"]]
+    assert sum(counted) == Decimal(r.json()["splits"][0]["in_accounts"][0]["group_total"])
+    assert balance() == Decimal("1002.25") - sum(counted)
+
+
+def test_a_transfer_between_currencies_counts_in_both(client, db, checking):
+    _rates(db, (TODAY, {"USD": "1.25"}))
+    dollars = _account(client, "Dollars", "USD")
+    body = {
+        "date": TODAY.isoformat(),
+        "amount": "100",
+        "source_id": checking["id"],
+        "destination_id": dollars["id"],
+    }
+    r = client.post("/api/transactions", json={"splits": [body]})
+    [a] = r.json()["splits"][0]["in_accounts"]
+    assert (a["account"], Decimal(a["amount"]), a["currency"]) == ("Dollars", 125, "USD")
+    got = {a["name"]: Decimal(a["balance"]) for a in client.get("/api/accounts").json()}
+    assert (got["Checking"], got["Dollars"]) == (900, 125)
+
+
+def test_a_foreign_booking_without_a_rate_is_left_out_and_named(client, db, checking):
+    tx = _foreign(client, db, checking, "20", "USD")
+    d = client.get("/api/insights/dashboard").json()
+    assert (Decimal(d["net_worth"]), d["unconverted"]) == (1000, ["USD"])
+    assert client.get("/api/insights/net-worth").json()[-1]["unconverted"] == ["USD"]
+    assert client.get("/api/insights/forecast").json()["unconverted"] == ["USD"]
+    [s] = client.get(f"/api/transactions/{tx}").json()["splits"]
+    assert s["in_accounts"][0]["amount"] is None
 
 
 def test_csv_without_a_currency_is_in_the_accounts(client, dong):

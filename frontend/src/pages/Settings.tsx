@@ -26,6 +26,7 @@ import {
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useParams, useSearchParams } from "react-router";
 import { useToast } from "@/components/toast";
+import { CurrencySelect } from "@/components/CurrencySelect";
 import { Badge, Button, Card, CardHeader, Dialog, Empty, ErrorNote, Field, Input, PageHeader, Select, Spinner, Toggle } from "@/components/ui";
 import { ApiError, del, get, patch, post, put } from "@/lib/api";
 import { DEMO } from "@/lib/demo";
@@ -95,7 +96,7 @@ function Profile() {
   }, [me]);
   const save = useMutation({
     // The number format also sets the locale the server uses for push notifications.
-    mutationFn: () => patch("/auth/me", { name, currency, locale: (numbers || navigator.language).startsWith("de") ? "de" : "en" }),
+    mutationFn: () => patch("/auth/me", { name, currency: currency === me?.currency ? undefined : currency, locale: (numbers || navigator.language).startsWith("de") ? "de" : "en" }),
     onSuccess: () => {
       const changed = numbers !== (numberLocaleChoice() ?? "");
       setNumberLocale(numbers || null);
@@ -111,10 +112,10 @@ function Profile() {
         <CardHeader title="You" subtitle={me?.username} />
         <form className="grid gap-4 px-5 pb-5 sm:grid-cols-2" onSubmit={(e) => (e.preventDefault(), save.mutate())}>
           <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="Main currency"><Input value={currency} maxLength={3} onChange={(e) => setCurrency(e.target.value.toUpperCase())} /></Field>
+          <Field label="Main currency"><CurrencySelect value={currency} onChange={setCurrency} /></Field>
           <Field label="Number format">
             <Select value={numbers} onChange={(e) => setNumbers(e.target.value)}>
-              <option value="">Automatic (this browser: {new Intl.NumberFormat(navigator.language, { style: "currency", currency: currency.length === 3 ? currency : "EUR" }).format(1234.56)})</option>
+              <option value="">Automatic (this browser: {new Intl.NumberFormat(navigator.language, { style: "currency", currency }).format(1234.56)})</option>
               <option value="de-DE">1.234,56 € (German)</option>
               <option value="en-IE">€1,234.56 (English)</option>
             </Select>
