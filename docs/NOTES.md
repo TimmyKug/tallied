@@ -83,6 +83,23 @@ UI that is pleasant to use. Records *and* budgeting.
   expense's date, and leave the refund out of income; balances and the bookings themselves
   don't change. One incoming part belongs to one expense and can't exceed it: a payment that
   covers several is split first.
+- **Shared expenses are an account per group** (2026-12-25; `importers/shared/`): Splitwise's
+  CSV and Tricount's sharing link give the same entries. The group's account gets only what an
+  entry changes between the user and the others, so its balance is the app's. The others' part
+  of what the user paid is a refund of the bank's booking (nothing is booked twice), and
+  settling up is linked to the bank's booking as a transfer. A bank booking has to agree on the
+  exact amount, from 3 days before to 7 after; the closest wins, one sharing a word with the
+  entry first, and several payees fitting equally means none is taken. Payments not found are
+  reported, not booked: the refund alone would be income that never was. A file is the whole
+  group, so entries missing from a later one are taken back. In a Splitwise file with two
+  payers it isn't known who paid what; such an entry of the user's is reported too. Tricount
+  dropped its file export, and its service (`api.tricount.bunq.com`) is undocumented: requests
+  are allowlisted to starting a session and reading one group, and the link, which also allows
+  editing, isn't stored. It answers only its own app in a recent version (approved by Timmy),
+  so `_APP` in `tricount.py` needs a newer version and build number when it says to update.
+  The preview is the real import, rolled back. Finanzguru Split was built and taken out again
+  (2026-12-25, Timmy's call): it has no export, its personal data download holds only the entries
+  added from the user's own devices, and its group link shows nothing outside the app.
 - **Assistant API**: an AI assistant may read everything and write categories, tags,
   notes, payee names, rules and contracts. It may not delete transactions or change
   amounts/dates. The user's own edits always win over automatic ones.
@@ -321,6 +338,7 @@ UI that is pleasant to use. Records *and* budgeting.
 - 2026-12-26: raw records keep the source's own words too: every importer sets `Entry.original`
   (camt XML, MT940 lines, the JSON of an API, a file's row by column name). It is not part of
   the content hash, so it can change without making a booking new, and `pipeline.py` adds it to
-  older records when the source lists the booking again. A new importer must set it. Shown under
+  older records when the source lists the booking again. A new importer must set it. Shared
+  expenses keep it on `SharedEntry`; the group's key is taken out of Tricount's answer first. Shown under
   "Original data" (`GET /transactions/{id}/raw`); app 0.2.17.
 - Next: YNAB import, OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

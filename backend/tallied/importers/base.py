@@ -14,6 +14,11 @@ from decimal import Decimal
 from typing import Any
 
 
+def json_safe(value: Any) -> Any:
+    """Original data as PostgreSQL's JSON can hold it: no dates or decimals, no NUL."""
+    return json.loads(json.dumps(value, default=str).replace("\\u0000", ""))
+
+
 @dataclass
 class EntryPart:
     """One part of a booking the source had already split. Amount signed like the entry's."""
@@ -65,7 +70,7 @@ class Entry:
 
     def to_json(self) -> dict[str, Any]:
         d = asdict(self)
-        d["original"] = json.loads(json.dumps(self.original, default=str).replace("\\u0000", ""))
+        d["original"] = json_safe(self.original)
         for k, v in d.items():
             if isinstance(v, Decimal | date):
                 d[k] = str(v) if isinstance(v, Decimal) else v.isoformat()
