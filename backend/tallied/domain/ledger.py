@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
@@ -10,7 +11,14 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import ColumnElement, and_, case, func, or_, select, update
-from sqlalchemy.orm import Session, aliased, joinedload, load_only, selectinload
+from sqlalchemy.orm import (
+    Session,
+    aliased,
+    joinedload,
+    load_only,
+    object_session,
+    selectinload,
+)
 
 from tallied.db.models import (
     OWN_ACCOUNT_TYPES,
@@ -24,6 +32,8 @@ from tallied.db.models import (
     TransactionGroup,
     TransactionType,
 )
+from tallied.domain import currencies
+from tallied.domain.currency_codes import stated
 
 
 class LedgerError(ValueError):
@@ -69,6 +79,13 @@ def change_currency(db: Session, account: Account, currency: str) -> None:
         .values(currency=currency)
     )
     account.currency = currency
+
+
+def settle_currency(db: Session, account: Account, used: Iterable[str | None]) -> None:
+    """For an account without bookings whose bank doesn't say its currency: the one most of
+    its first bookings are in (`used`)."""
+    if found := Counter(c for code in used if (c := stated(code))).most_common(1):
+        change_currency(db, account, found[0][0])
 
 
 def is_own(account: Account) -> bool:
@@ -599,8 +616,11 @@ def balances(
     account_ids: list[int] | None = None,
     at: date | None = None,
     include_pending: bool = True,
+    unconverted: set[str] | None = None,
 ) -> dict[int, Decimal]:
-    """Balance per own account: opening balance + incoming - outgoing (up to `at`)."""
+    """Balance per own account: opening balance + incoming - outgoing (up to `at`), in the
+    account's currency. Bookings in another one count at the rate of their day; those without
+    a rate are left out, and their currency is added to `unconverted`."""
     accounts = db.scalars(
         select(Account).where(
             Account.user_id == user_id,
@@ -617,21 +637,115 @@ def balances(
         conds.append(Transaction.date <= at)
     if not include_pending:
         conds.append(Transaction.pending.is_(False))
-    incoming = db.execute(
-        select(Transaction.destination_id, func.sum(Transaction.amount))
-        .where(*conds, enters(ids))
-        .group_by(Transaction.destination_id)
-    ).all()
-    outgoing = db.execute(
-        select(Transaction.source_id, func.sum(Transaction.amount))
-        .where(*conds, leaves(ids))
-        .group_by(Transaction.source_id)
-    ).all()
-    for acct_id, total in incoming:
-        result[acct_id] += Decimal(total)
-    for acct_id, total in outgoing:
-        result[acct_id] -= Decimal(total)
+    for acct_id, _, value in _moved(db, ids, conds, unconverted=unconverted):
+        result[acct_id] += value
     return result
+
+
+def daily_changes(db: Session, account: Account, start: date, end: date) -> dict[date, Decimal]:
+    """What each day changed the account's balance by, as `balances` counts it."""
+    conds = [
+        Transaction.user_id == account.user_id,
+        Transaction.date >= start,
+        Transaction.date <= end,
+    ]
+    out: dict[date, Decimal] = {}
+    for _, day, value in _moved(db, [account.id], conds, by_day=True):
+        out[day] = out.get(day, Decimal(0)) + value
+    return out
+
+
+def _moved(
+    db: Session,
+    account_ids: list[int],
+    conds: list[ColumnElement[bool]],
+    *,
+    by_day: bool = False,
+    unconverted: set[str] | None = None,
+) -> Iterable[tuple[int, date, Decimal]]:
+    """(account, a day, change of its balance), added up in the database (per day if `by_day`)
+    except for bookings in another currency than the account's: those come one by one,
+    converted."""
+    rates = currencies.shared(db)
+    foreign = case((Transaction.currency != Account.currency, Transaction.id))  # else NULL
+    for side, own, sign in (
+        (enters, Transaction.destination_id, 1),
+        (leaves, Transaction.source_id, -1),
+    ):
+        rows = db.execute(
+            select(
+                own,
+                func.max(Transaction.date),
+                func.sum(Transaction.amount),
+                func.max(Transaction.currency),
+                Account.currency,
+            )
+            .join(Account, Account.id == own)
+            .where(*conds, side(account_ids))
+            .group_by(own, Account.currency, foreign, *([Transaction.date] if by_day else []))
+        ).all()
+        for account_id, day, amount, booked, currency in rows:
+            value = rates.booked(Decimal(amount), booked, day, currency)
+            if value is not None:
+                yield account_id, day, sign * value
+            elif unconverted is not None:
+                unconverted.add(booked)
+
+
+def follow_bank(db: Session, account: Account, bank_balance: Decimal) -> None:
+    """The bank converts bookings in other currencies at its own rate, Tallied at the public
+    one. The opening balance takes the difference, so the balance stays the bank's."""
+    if db.scalar(
+        select(
+            select(Transaction.id)
+            .where(touching(account.id), Transaction.currency != account.currency)
+            .exists()
+        )
+    ):
+        ours = balances(db, account.user_id, [account.id], include_pending=False)[account.id]
+        account.opening_balance = Decimal(account.opening_balance or 0) + bank_balance - ours
+        db.flush()
+
+
+@dataclass(frozen=True)
+class InAccount:
+    """What a booking in another currency than the account's counts for there. None: there is
+    no exchange rate, so the balance is without it."""
+
+    account_id: int
+    account: str
+    currency: str
+    amount: Decimal | None
+    group_total: Decimal | None
+
+
+def in_accounts(tx: Transaction) -> list[InAccount]:
+    """For each of the user's accounts whose balance the booking changes, unless that is in
+    the booking's own currency."""
+    db = object_session(tx)
+    if db is None:
+        return []
+    rates = currencies.shared(db)
+    out = []
+    for side, account in (("source", tx.source), ("destination", tx.destination)):
+        if not is_own(account) or tx.side not in (None, side) or account.currency == tx.currency:
+            continue
+
+        def value(t: Transaction, to: str = account.currency) -> Decimal | None:
+            return rates.booked(Decimal(t.amount), t.currency, t.date, to)
+
+        parts = [value(t) for t in tx.group.splits]
+        known = [p for p in parts if p is not None]
+        out.append(
+            InAccount(
+                account_id=account.id,
+                account=account.name,
+                currency=account.currency,
+                amount=value(tx),
+                group_total=sum(known, Decimal(0)) if len(known) == len(parts) else None,
+            )
+        )
+    return out
 
 
 def leaves(account_ids: list[int], tx: Any = Transaction) -> ColumnElement[bool]:

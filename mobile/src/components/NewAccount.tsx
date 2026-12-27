@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { View } from "react-native";
 import { useToast } from "@/components/toast";
+import { CurrencySelect } from "@/components/CurrencySelect";
 import { Button, ColorPicker, DateField, ErrorNote, Field, Input, Select, Sheet, SheetBody } from "@/components/ui";
 import { ACCOUNT_COLORS, ROLE_LABELS, typeForRole } from "@/lib/accounts";
 import { post } from "@/lib/api";
@@ -46,7 +47,7 @@ export function NewAccount({ open, onClose, onCreated }: { open: boolean; onClos
           <Input value={f.iban} onChangeText={(iban) => setF({ ...f, iban: iban.toUpperCase() })} placeholder="Optional" autoCapitalize="characters" autoCorrect={false} />
         </Field>
         <Field label="Currency">
-          <Input value={f.currency} onChangeText={(currency) => setF({ ...f, currency: currency.toUpperCase() })} maxLength={3} autoCapitalize="characters" autoCorrect={false} />
+          <CurrencySelect value={f.currency} onChange={(currency) => setF({ ...f, currency })} />
         </Field>
         <View style={{ flexDirection: "row", gap: 12 }}>
           <Field label="Opening balance" style={{ flex: 1 }}>
@@ -60,7 +61,7 @@ export function NewAccount({ open, onClose, onCreated }: { open: boolean; onClos
           <ColorPicker value={f.color} onChange={(color) => setF({ ...f, color })} colors={ACCOUNT_COLORS} />
         </Field>
         <ErrorNote error={create.error} />
-        <Button title="Add account" variant="primary" size="lg" loading={create.isPending} disabled={!f.name.trim() || f.currency.length !== 3} onPress={() => create.mutate()} />
+        <Button title="Add account" variant="primary" size="lg" loading={create.isPending} disabled={!f.name.trim()} onPress={() => create.mutate()} />
       </SheetBody>
     </Sheet>
   );

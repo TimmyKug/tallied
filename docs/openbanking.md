@@ -63,7 +63,8 @@ you back to the app (`tallied://settings/banks`).
 Each account the bank shares becomes a Tallied account on the first sync, named after the
 connection and the IBAN's last digits. Accounts in other currencies get their own Tallied
 account in that currency (Revolut's pockets share one IBAN; only the first account carries
-it, so transfers from your other banks match it). An existing account with the same IBAN
+it, so transfers from your other banks match it). If the bank names no currency for an account,
+it gets the one of its transactions. An existing account with the same IBAN
 and currency is used instead of a new one. The opening balance is set so Tallied's balance
 matches the bank's.
 

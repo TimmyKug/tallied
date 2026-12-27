@@ -31,6 +31,7 @@ from tallied.db.models import (
     TransactionGroup,
 )
 from tallied.domain import duplicates, ledger
+from tallied.domain.currency_codes import stated
 from tallied.importers.base import Entry, ImportErrorMessage
 from tallied.importers.camt import parse_camt
 from tallied.importers.csv_import import (
@@ -723,7 +724,8 @@ def _resolve_fg_account(db: Session, caller: Caller, a: Any, choice: Any) -> Acc
                 user_id=caller.user.id,
                 type=AccountType.ASSET,
                 name=a.name[:200],
-                currency=a.entries[0].currency if a.entries else "EUR",
+                currency=stated(a.entries[0].currency if a.entries else None)
+                or caller.user.currency,
             )
             db.add(acct)
     else:
@@ -910,7 +912,7 @@ def _resolve_firefly_account(
                 user_id=caller.user.id,
                 type=AccountType.LIABILITY if a.liability else AccountType.ASSET,
                 name=a.name[:200],
-                currency=a.currency,
+                currency=stated(a.currency) or caller.user.currency,
             )
             db.add(acct)
     if a.iban and not acct.iban:

@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { CreditCard, Landmark, PiggyBank, Plus, Wallet } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
+import { CurrencySelect } from "@/components/CurrencySelect";
 import { CurrencyNote } from "@/components/CurrencyNote";
 import { DuplicatesBanner } from "@/components/DuplicatesBanner";
 import { useToast } from "@/components/toast";
@@ -146,7 +147,7 @@ export function AccountDialog({ open, onClose }: { open: boolean; onClose: () =>
         </Field>
         <div className="grid grid-cols-[1fr_1.4fr_1.4fr] gap-3">
           <Field label="Currency">
-            <Input required minLength={3} maxLength={3} value={f.currency} onChange={(e) => setF((x) => ({ ...x, currency: e.target.value.toUpperCase() }))} />
+            <CurrencySelect value={f.currency} onChange={(currency) => setF((x) => ({ ...x, currency }))} />
           </Field>
           <Field label="Opening balance">
             <Input inputMode="decimal" value={f.opening_balance} onChange={set("opening_balance")} />

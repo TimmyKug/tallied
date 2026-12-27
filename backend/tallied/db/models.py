@@ -12,7 +12,7 @@ from __future__ import annotations
 import enum
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     JSON,
@@ -37,6 +37,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tallied.db import Base
 from tallied.domain.origins import Origin, origin
+
+if TYPE_CHECKING:
+    from tallied.domain.ledger import InAccount
 
 MONEY = Numeric(20, 4)
 JSONType = JSON().with_variant(JSONB(), "postgresql")
@@ -386,6 +389,13 @@ class Transaction(Timestamped, Base):
     @property
     def group_parts(self) -> int:
         return len(self.group.splits)
+
+    @property
+    def in_accounts(self) -> list[InAccount]:
+        """Its value in its accounts' currencies, where that isn't the one it was booked in."""
+        from tallied.domain.ledger import in_accounts
+
+        return in_accounts(self)
 
     @property
     def group_title(self) -> str | None:

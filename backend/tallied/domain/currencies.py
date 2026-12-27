@@ -1,4 +1,5 @@
 """Totals across currencies: everything is converted into one currency before it is added up.
+That includes an account's balance if some of its bookings are in another currency.
 
 Rates are stored per day as units per euro (`ExchangeRate`), for every currency the source
 lists, and are fetched by the worker (`tallied.rates`). A currency without any rate is never
@@ -73,9 +74,25 @@ class Rates:
             return None
         return amount * want / have
 
+    def booked(self, amount: Decimal, currency: str, day: date, to: str) -> Decimal | None:
+        """What a booking in `currency` counts for in an account in `to`, to the cent: a
+        balance is the sum of the values its bookings are shown with."""
+        value = self.convert(amount, currency, day, to)
+        return value if value is None or currency == to else value.quantize(CENT)
+
+
+def shared(db: Session) -> Rates:
+    """One `Rates` per session for what names its target currency, so that a page of bookings
+    loads each currency's rates once."""
+    return db.info.setdefault("rates", Rates(db, BASE))
+
+
+def main_currency(db: Session, user_id: int) -> str:
+    return db.scalar(select(User.currency).where(User.id == user_id)) or BASE
+
 
 def for_user(db: Session, user_id: int) -> Rates:
-    return Rates(db, db.scalar(select(User.currency).where(User.id == user_id)) or BASE)
+    return Rates(db, main_currency(db, user_id))
 
 
 @dataclass
@@ -138,34 +155,37 @@ def overview(db: Session, user_id: int, today: date) -> dict[str, Any]:
         for c in {rates.main, *(c for c, r in found.items() if r)} - {BASE}
         if (d := rates.last_day(c))
     ]
-    # An account's balance adds up its bookings as they are, so one with bookings in another
-    # currency shows a wrong balance: usually an account made in the wrong currency.
+    # Bookings in another currency are converted for the balance. If all of an account's are,
+    # it was probably made in the wrong currency.
     own = Account.id.in_([Transaction.source_id, Transaction.destination_id])
     side = func.coalesce(Transaction.side, "")
-    mixed = db.execute(
-        select(Account.id, Account.name, Account.currency, Transaction.currency)
+    foreign_only = db.execute(
+        select(
+            Account.id,
+            Account.name,
+            Account.currency,
+            func.array_agg(Transaction.currency.distinct()),
+        )
         .join(Transaction, own)
         .where(
             Account.user_id == user_id,
             Account.type.in_(OWN_ACCOUNT_TYPES),
             Account.active.is_(True),
-            Transaction.currency != Account.currency,
             (side == "")
             | ((side == "source") & (Account.id == Transaction.source_id))
             | ((side == "destination") & (Account.id == Transaction.destination_id)),
         )
-        .distinct()
-        .order_by(Account.name, Transaction.currency)
+        .group_by(Account.id)
+        .having(func.bool_and(Transaction.currency != Account.currency))
+        .order_by(Account.name)
     ).all()
-    accounts: dict[int, dict[str, Any]] = {}
-    for account_id, name, currency, booked in mixed:
-        accounts.setdefault(
-            account_id, {"id": account_id, "name": name, "currency": currency, "bookings": []}
-        )["bookings"].append(booked)
     return {
         "main": rates.main,
         "rates": {c: str(r) for c, r in found.items() if r},
         "as_of": min(days).isoformat() if days else None,
         "unconverted": [c for c, r in found.items() if not r],
-        "mismatched_accounts": list(accounts.values()),
+        "mismatched_accounts": [
+            {"id": i, "name": name, "currency": currency, "bookings": sorted(booked)}
+            for i, name, currency, booked in foreign_only
+        ],
     }

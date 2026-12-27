@@ -193,10 +193,14 @@ def market_values(
 
 
 def values(
-    db: Session, user_id: int, account_ids: list[int] | None = None, at: date | None = None
+    db: Session,
+    user_id: int,
+    account_ids: list[int] | None = None,
+    at: date | None = None,
+    unconverted: set[str] | None = None,
 ) -> dict[int, Decimal]:
     """Like ``ledger.balances``, but depots with holdings count at market value."""
-    bal = ledger.balances(db, user_id, account_ids, at=at)
+    bal = ledger.balances(db, user_id, account_ids, at=at, unconverted=unconverted)
     for aid, (value, _day) in market_values(db, user_id, list(bal), at=at).items():
         bal[aid] = value
     return bal

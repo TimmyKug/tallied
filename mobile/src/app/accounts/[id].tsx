@@ -7,6 +7,7 @@ import { BalanceArea } from "@/components/charts";
 import { Holdings } from "@/components/Holdings";
 import { useToast } from "@/components/toast";
 import { TxList } from "@/components/TxList";
+import { CurrencySelect } from "@/components/CurrencySelect";
 import { Button, Card, ColorPicker, DateField, Divider, Dot, ErrorNote, Field, IconButton, Input, Money, Segmented, Select, Sheet, SheetBody, Skeleton, T, ToggleRow } from "@/components/ui";
 import { del, get, patch, post } from "@/lib/api";
 import { ACCOUNT_COLORS, maskIban, ROLE_LABELS, typeForRole } from "@/lib/accounts";
@@ -168,8 +169,8 @@ function EditAccount({ account, onClose }: { account: Account; onClose: () => vo
         <Field label="IBAN">
           <Input value={f.iban} onChangeText={(iban) => setF({ ...f, iban: iban.toUpperCase() })} autoCapitalize="characters" autoCorrect={false} />
         </Field>
-        <Field label="Currency" hint={f.currency !== account.currency ? `Its amounts stay as they are and count as ${f.currency || "…"} from now on.` : undefined}>
-          <Input value={f.currency} onChangeText={(currency) => setF({ ...f, currency: currency.toUpperCase() })} maxLength={3} autoCapitalize="characters" autoCorrect={false} />
+        <Field label="Currency" hint={f.currency !== account.currency ? `Its amounts stay as they are and count as ${f.currency} from now on.` : undefined}>
+          <CurrencySelect value={f.currency} onChange={(currency) => setF({ ...f, currency })} />
         </Field>
         <View style={{ flexDirection: "row", gap: 12 }}>
           <Field label="Opening balance" style={{ flex: 1 }}>
@@ -199,7 +200,7 @@ function EditAccount({ account, onClose }: { account: Account; onClose: () => vo
               name: f.name.trim(),
               role: isOwn(account.type) ? f.role : undefined,
               iban: f.iban.replace(/\s/g, "") || null,
-              currency: f.currency,
+              currency: f.currency === account.currency ? undefined : f.currency,
               opening_balance: parseAmount(f.opening_balance || "0"),
               opening_date: f.opening_date,
               color: f.color,

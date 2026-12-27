@@ -3,6 +3,7 @@ import { Stack } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 import { useToast } from "@/components/toast";
+import { CurrencySelect } from "@/components/CurrencySelect";
 import { Button, Card, CardHeader, ErrorNote, Field, Input, Screen } from "@/components/ui";
 import { patch, post } from "@/lib/api";
 import { amountInput, parseAmount } from "@/lib/format";
@@ -32,7 +33,7 @@ function You({ me }: { me: User }) {
   const [currency, setCurrency] = useState(me.currency);
   const save = useMutation({
     // The number format also sets the language the server uses for push notifications.
-    mutationFn: () => patch("/auth/me", { name, currency, locale: (numbers || Intl.DateTimeFormat().resolvedOptions().locale).startsWith("de") ? "de" : "en" }),
+    mutationFn: () => patch("/auth/me", { name, currency: currency === me.currency ? undefined : currency, locale: (numbers || Intl.DateTimeFormat().resolvedOptions().locale).startsWith("de") ? "de" : "en" }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["me"] });
       toast("Saved");
@@ -46,7 +47,7 @@ function You({ me }: { me: User }) {
           <Input value={name} onChangeText={setName} />
         </Field>
         <Field label="Main currency">
-          <Input value={currency} maxLength={3} autoCapitalize="characters" onChangeText={(v) => setCurrency(v.toUpperCase())} />
+          <CurrencySelect value={currency} onChange={setCurrency} />
         </Field>
         <ErrorNote error={save.error} />
         <Button title="Save" variant="primary" loading={save.isPending} onPress={() => save.mutate()} />

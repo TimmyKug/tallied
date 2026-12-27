@@ -248,12 +248,13 @@ def net_worth_history(db: Session, user_id: int, months: int = 12, today: date |
     rates = currencies.for_user(db, user_id)
     points = []
     for d in days:
-        total = net_worth(accts, holdings.values(db, user_id, at=d), rates, d)
+        missing: set[str] = set()
+        total = net_worth(accts, holdings.values(db, user_id, at=d, unconverted=missing), rates, d)
         points.append(
             {
                 "date": d.isoformat(),
                 "net_worth": str(total.value),
-                "unconverted": total.unconverted,
+                "unconverted": sorted({*total.unconverted, *missing}),
             }
         )
     return points
@@ -308,7 +309,7 @@ def forecast(db: Session, user_id: int, days: int = 90, today: date | None = Non
     # Depots aren't spendable cash; their value swings with the market.
     cash = {
         k: v
-        for k, v in ledger.balances(db, user_id, at=today).items()
+        for k, v in ledger.balances(db, user_id, at=today, unconverted=unconverted).items()
         if accts[k].role != AccountRole.DEPOT
     }
     balance = net_worth(accts, cash, rates, today)

@@ -1,13 +1,21 @@
 import { Check, Clock, Lock, Split as SplitIcon } from "lucide-react-native";
 import { memo, useMemo } from "react";
 import { Pressable, View } from "react-native";
-import { counterparty, money, signedAmount, toNum, transferSide } from "@/lib/format";
+import { convertedText, counterparty, money, signedAmount, toNum, transferSide } from "@/lib/format";
 import { categoryIndex, useCategories } from "@/lib/queries";
 import { ownAccount, partText, startsGroup } from "@/lib/splits";
 import { useTheme } from "@/lib/theme";
 import type { Split } from "@/lib/types";
 import { OriginMarks } from "./Origins";
 import { CategoryDot, Initials, Money, T } from "./ui";
+
+function Converted({ text }: { text: string | null }) {
+  return text ? (
+    <T v="caption" num tone="muted">
+      {text}
+    </T>
+  ) : null;
+}
 
 /** One transaction in a list, or one part of a split below the transaction it belongs to
  *  (shown above the first part; `previous` is the row before this one). In the list of one
@@ -91,6 +99,7 @@ export const TxRow = memo(function TxRow({
       </View>
       <View style={{ alignItems: "flex-end", maxWidth: "42%" }}>
         <Money value={amount} currency={s.currency} signed={!transfer || side !== 0} weight="semibold" tone={transfer ? (side > 0 ? "posDim" : side < 0 ? "negDim" : "muted") : amount > 0 ? "pos" : amount < 0 ? "neg" : "text"} />
+        <Converted text={convertedText(s, account)} />
         {toNum(s.refunded) > 0 && (
           <T v="caption" tone="pos">
             {money(s.refunded, s.currency)} refunded
@@ -142,6 +151,7 @@ export const TxRow = memo(function TxRow({
         </View>
         <View style={{ alignItems: "flex-end", maxWidth: "42%" }}>
           <Money value={total} currency={s.currency} signed weight="semibold" tone={total > 0 ? "pos" : total < 0 ? "neg" : "text"} />
+          <Converted text={convertedText(s, account, true)} />
           {showAccount && (
             <T v="caption" tone="faint" numberOfLines={1}>
               {ownAccount(s)}

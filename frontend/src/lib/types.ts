@@ -126,6 +126,9 @@ export interface Split {
   currency: string;
   foreign_amount: Money | null;
   foreign_currency: string | null;
+  /** What it counts for in its accounts that are in another currency; amounts are null without
+   *  an exchange rate. Missing from older servers. */
+  in_accounts?: { account_id: number; account: string; currency: string; amount: Money | null; group_total: Money | null }[];
   source: AccountRef;
   destination: AccountRef;
   description: string;
@@ -254,7 +257,10 @@ export interface EventItem {
   read_at: string | null;
 }
 
-/** Exchange rates into the main currency, and what is wrong or missing. */
+export type CurrencyInfo = { code: string; name: string };
+
+/** Exchange rates into the main currency, what has none, and accounts none of whose bookings
+ *  are in their currency. */
 export interface Currencies {
   main: string;
   rates: Record<string, string>;

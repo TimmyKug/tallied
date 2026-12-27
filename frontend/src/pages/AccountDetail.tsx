@@ -7,6 +7,7 @@ import { Holdings } from "@/components/Holdings";
 import { useToast } from "@/components/toast";
 import { TxRow } from "@/components/TxRow";
 import { TxSheet } from "@/components/TxSheet";
+import { CurrencySelect } from "@/components/CurrencySelect";
 import { Button, Card, CardHeader, Dialog, ErrorNote, Field, Input, Money, Select, Skeleton } from "@/components/ui";
 import { get, patch, post } from "@/lib/api";
 import { cx, date, isOwn, parseAmount, toNum } from "@/lib/format";
@@ -128,13 +129,13 @@ function EditAccount({ account, open, onClose }: { account: Account; open: boole
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          save.mutate({ name: f.name, iban: f.iban || null, currency: f.currency, opening_balance: parseAmount(String(f.opening_balance)), opening_date: f.opening_date || null });
+          save.mutate({ name: f.name, iban: f.iban || null, currency: f.currency === account.currency ? undefined : f.currency, opening_balance: parseAmount(String(f.opening_balance)), opening_date: f.opening_date || null });
         }}
       >
         <Field label="Name"><Input required value={f.name} onChange={set("name")} /></Field>
         <Field label="IBAN"><Input value={f.iban} onChange={set("iban")} className="font-mono" /></Field>
-        <Field label="Currency" hint={f.currency !== account.currency ? `Its amounts stay as they are and count as ${f.currency || "…"} from now on.` : undefined}>
-          <Input required minLength={3} maxLength={3} value={f.currency} onChange={(e) => setF((x) => ({ ...x, currency: e.target.value.toUpperCase() }))} />
+        <Field label="Currency" hint={f.currency !== account.currency ? `Its amounts stay as they are and count as ${f.currency} from now on.` : undefined}>
+          <CurrencySelect value={f.currency} onChange={(currency) => setF((x) => ({ ...x, currency }))} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Opening balance"><Input inputMode="decimal" value={f.opening_balance} onChange={set("opening_balance")} /></Field>
