@@ -4,6 +4,7 @@ import { router, Stack } from "expo-router";
 import { AlertTriangle, ArrowLeft, CheckCircle2, Columns3, FileSpreadsheet, FileUp, Sparkles, Undo2, Upload } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, View } from "react-native";
+import { DownloadFile } from "@/components/DownloadFile";
 import { NewAccount } from "@/components/NewAccount";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardHeader, Divider, ErrorNote, Field, Input, Money, Screen, Select, T, ToggleRow } from "@/components/ui";
@@ -580,6 +581,7 @@ function ImportHistory() {
                 {g.ids.length > 1 ? ` · ${g.ids.length} accounts` : ""} · {g.created} new, {g.duplicates} known
               </T>
             </View>
+            {g.file && <DownloadFile batchId={g.key} name={g.filename} size={g.file.size} />}
             {g.active.length ? (
               <Button
                 title="Undo"

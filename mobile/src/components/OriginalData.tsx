@@ -3,6 +3,7 @@ import * as Clipboard from "expo-clipboard";
 import { ChevronDown, ChevronRight, Copy } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
+import { DownloadFile } from "@/components/DownloadFile";
 import { useToast } from "@/components/toast";
 import { Card, IconButton, Skeleton, T } from "@/components/ui";
 import { get } from "@/lib/api";
@@ -61,6 +62,7 @@ export function OriginalData({ txId }: { txId: number }) {
                 ) : (
                   <Block title={r.origin.source === "tricount" ? "From Tricount" : r.origin.kind === "file" ? "From the file" : "From the bank"} text={rawText(r.original)} />
                 )}
+                {r.file && <DownloadFile batchId={r.file.batch_id} name={r.origin.name ?? "import"} size={r.file.size} text />}
                 <Block title="What Tallied read" text={rawText(r.fields)} />
               </View>
             ))

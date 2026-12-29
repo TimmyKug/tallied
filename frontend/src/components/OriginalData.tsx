@@ -6,6 +6,7 @@ import { date } from "@/lib/format";
 import { originLabel } from "@/lib/origins";
 import { rawText } from "@/lib/raw";
 import type { RawData } from "@/lib/types";
+import { DownloadFile } from "./DownloadFile";
 import { useToast } from "./toast";
 import { IconButton, Spinner } from "./ui";
 
@@ -42,6 +43,7 @@ export function OriginalData({ txId }: { txId: number }) {
                 ) : (
                   <Block title={r.origin.source === "tricount" ? "From Tricount" : r.origin.kind === "file" ? "From the file" : "From the bank"} text={rawText(r.original)} />
                 )}
+                {r.file && <DownloadFile batchId={r.file.batch_id} size={r.file.size} text />}
                 <Block title="What Tallied read" text={rawText(r.fields)} />
               </section>
             ))

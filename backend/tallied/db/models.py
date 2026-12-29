@@ -548,6 +548,22 @@ class Rule(Timestamped, Base):
 # --- imports and bank connections ----------------------------------------------------------
 
 
+class ImportFile(Base):
+    """A file the user imported, byte for byte, so it can be downloaded again. The same file
+    imported twice, or into several accounts, is kept once; each import has its own name for
+    it (`ImportBatch.filename`)."""
+
+    __tablename__ = "import_files"
+    __table_args__ = (UniqueConstraint("user_id", "sha256", name="uq_import_file_hash"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    sha256: Mapped[str] = mapped_column(String(64))
+    size: Mapped[int] = mapped_column(Integer)
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)  # only read to download
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class ImportBatch(Base):
     __tablename__ = "import_batches"
 
@@ -556,11 +572,15 @@ class ImportBatch(Base):
     importer: Mapped[str] = mapped_column(String(32))
     account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"))
     filename: Mapped[str | None] = mapped_column(String(300))
+    # None for connections, sharing links and imports from before files were kept.
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("import_files.id", ondelete="SET NULL"))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(16), default="running")
     stats: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
     error: Mapped[str | None] = mapped_column(Text)
+
+    file: Mapped[ImportFile | None] = relationship(viewonly=True)
 
 
 class RawRecord(Base):

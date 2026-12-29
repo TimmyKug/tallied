@@ -351,4 +351,6 @@ export type RawData = {
   original: unknown;
   /** What Tallied read from it. */
   fields: Record<string, unknown>;
+  /** The whole file it was in, if there is one and it was kept. */
+  file: { batch_id: number; size: number } | null;
 };

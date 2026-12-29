@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, CheckCircle2, Columns3, FileSpreadsheet, FileUp, History, Sparkles, Undo2, Upload } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
+import { DownloadFile } from "@/components/DownloadFile";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardHeader, ErrorNote, Field, Input, Money, PageHeader, Select, Spinner } from "@/components/ui";
 import { api, del, get } from "@/lib/api";
@@ -48,7 +49,7 @@ type SharedResult = {
   group_balances?: { account_id: number; account: string; currency: string; app: string; tallied: string }[];
 };
 type Result = SharedResult & { batch_id: number; total: number; created: number; duplicates: number; transfers_matched: number; pending_replaced: number; annotated?: number; split?: number; errors: string[]; balances?: BalanceCheck[]; transfers_unpaired?: number; already_synced?: number };
-type Batch = { id: number; importer: string; filename: string | null; started_at: string; status: string; stats: Partial<Result> };
+type Batch = { id: number; importer: string; filename: string | null; started_at: string; status: string; stats: Partial<Result>; file: { id: number; size: number } | null };
 
 const MAPPABLE: [string, string][] = [
   ["date", "Date"],
@@ -571,7 +572,7 @@ function PlanCard({ plan, loading, error, hint, groups, paidFrom, onReject }: { 
   );
 }
 
-type BatchGroup = { key: number; filename: string; importer: string; started_at: string; ids: number[]; active: number[]; created: number; duplicates: number };
+type BatchGroup = { key: number; file: Batch["file"]; filename: string; importer: string; started_at: string; ids: number[]; active: number[]; created: number; duplicates: number };
 
 // One file import can create several batches (Finanzguru, Firefly III: one per account), so batches of the
 // same file started within two minutes of each other are shown and undone together.
@@ -580,8 +581,8 @@ function groupBatches(batches: Batch[]): BatchGroup[] {
   for (const b of batches) {
     const name = b.filename ?? b.importer;
     const last = groups[groups.length - 1];
-    const close = last && last.filename === name && last.importer === b.importer && Math.abs(new Date(last.started_at).getTime() - new Date(b.started_at).getTime()) < 120_000;
-    const g = close ? last : { key: b.id, filename: name, importer: b.importer, started_at: b.started_at, ids: [], active: [], created: 0, duplicates: 0 };
+    const close = last && last.filename === name && last.importer === b.importer && last.file?.id === b.file?.id && Math.abs(new Date(last.started_at).getTime() - new Date(b.started_at).getTime()) < 120_000;
+    const g = close ? last : { key: b.id, file: b.file, filename: name, importer: b.importer, started_at: b.started_at, ids: [], active: [], created: 0, duplicates: 0 };
     if (!close) groups.push(g);
     g.ids.push(b.id);
     if (b.status !== "undone") g.active.push(b.id);
@@ -629,6 +630,7 @@ function ImportHistory({ onUndo }: { onUndo: () => void }) {
                 {timeAgo(g.started_at)} · {g.importer}{g.ids.length > 1 && ` · ${g.ids.length} accounts`} · {g.created} new, {g.duplicates} known
               </span>
             </span>
+            {g.file && <DownloadFile batchId={g.key} size={g.file.size} />}
             {g.active.length ? (
               <Button size="sm" variant="ghost" icon={Undo2} loading={undo.isPending && undo.variables?.[0] === g.active[0]} onClick={() => confirm("Delete the transactions from this import?") && undo.mutate(g.active)}>
                 Undo

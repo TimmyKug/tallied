@@ -1,7 +1,7 @@
 // Unit tests for pure helpers: `node --test src/lib/*.test.ts` (Node 22.18+ runs TypeScript).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { netAmount, parseAmount, searchedAccount, signedAmount, transferSide } from "./format.ts";
+import { fileSize, netAmount, parseAmount, searchedAccount, signedAmount, transferSide } from "./format.ts";
 
 test("parseAmount understands German and English input", () => {
   const cases: [string, string][] = [
@@ -53,4 +53,8 @@ test("searchedAccount finds the one account a search is limited to", () => {
   assert.equal(searchedAccount("account:12", accounts), 12);
   assert.equal(searchedAccount("rewe account:12 after:2026-01-01", accounts), 12);
   for (const q of ["", "rewe", "-account:12", "account:everyday", "account:12 account:4", "account:3", "account:5", "account:99"]) assert.equal(searchedAccount(q, accounts), undefined, q);
+});
+
+test("fileSize", () => {
+  assert.deepEqual([512, 1000, 24_600, 999_600, 1_234_567].map(fileSize), ["512 B", "1 KB", "25 KB", "1.0 MB", "1.2 MB"]);
 });
