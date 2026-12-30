@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from tallied import audit
 from tallied.api.deps import Caller, require
@@ -25,6 +25,7 @@ from tallied.api.schemas import (
     GroupOut,
     HoldingsIn,
     HoldingsOut,
+    ImportFileOut,
     LinkIn,
     OriginOut,
     PartsIn,
@@ -42,6 +43,7 @@ from tallied.db.models import (
     Account,
     AccountType,
     Category,
+    ImportBatch,
     RawRecord,
     Tag,
     Transaction,
@@ -222,8 +224,6 @@ def reset_account(
     files can be imported again, and clear its opening balance. A transfer stays in the other
     account if that has its own booking of it. The account itself stays."""
     from sqlalchemy import delete, update
-
-    from tallied.db.models import ImportBatch, RawRecord
 
     acct = _get_account(db, caller, account_id)
     if acct.type not in OWN_ACCOUNT_TYPES:
@@ -697,6 +697,7 @@ def raw_data(
             RawRecord.user_id == caller.user.id,
             RawRecord.transaction_id.in_([t.id for t in tx.group.splits]),
         )
+        .options(joinedload(RawRecord.batch).joinedload(ImportBatch.file))
         .order_by(RawRecord.id)
     )
     return [
@@ -711,6 +712,9 @@ def raw_data(
                 for k, v in r.payload.items()
                 if k != "original" and v not in (None, "", [], {}, False)
             },
+            file=ImportFileOut(batch_id=r.batch.id, size=r.batch.file.size)
+            if r.batch and r.batch.file
+            else None,
         )
         for r in raws
     ]

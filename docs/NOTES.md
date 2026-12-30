@@ -350,4 +350,8 @@ UI that is pleasant to use. Records *and* budgeting.
   decide (`ledger.settle_currency`), else the main currency; migration 0013 did the same for
   accounts already here. `domain/currency_codes.py` holds the list to choose from (ISO 4217,
   names as Frankfurter has them); codes a bank sends that aren't in it are kept. App 0.2.18.
+- 2026-12-29: imported files are kept byte for byte (`import_files`, migration 0014) and can be
+  downloaded (`GET /imports/{id}/file`). They are in the database, so backups have them; the same
+  file is stored once per user. Undoing an import keeps its file, wiping the user's data
+  deletes it. A sharing link (Tricount) has no file. App 0.2.19.
 - Next: YNAB import, OFX import, passkeys, i18n (de); in the app: share target, quick-add tile, widget.

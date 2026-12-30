@@ -3,16 +3,20 @@ broker connections (Trade Republic)."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session, joinedload
 
 from tallied import audit
 from tallied.api.deps import Caller, require, require_session_or_admin
@@ -25,6 +29,7 @@ from tallied.db.models import (
     BankConnection,
     BrokerConnection,
     ImportBatch,
+    ImportFile,
     ImportProfile,
     RawRecord,
     Transaction,
@@ -56,7 +61,13 @@ router = APIRouter(prefix="/api", tags=["imports"])
 MAX_UPLOAD = 25 * 1024 * 1024
 
 
-async def _read(file: UploadFile) -> bytes:
+class Upload(NamedTuple):
+    filename: str | None
+    raw: bytes  # exactly what was uploaded
+    data: bytes  # what the importers read: an Excel file turned into CSV, else the same
+
+
+async def _read(file: UploadFile) -> Upload:
     data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "file too large (max 25 MB)")
@@ -64,10 +75,26 @@ async def _read(file: UploadFile) -> bytes:
         raise HTTPException(400, "the file is empty")
     if is_xlsx(data):
         try:
-            return xlsx_to_csv(data)
+            return Upload(file.filename, data, xlsx_to_csv(data))
         except ImportErrorMessage as e:
             raise HTTPException(400, str(e)) from e
-    return data
+    return Upload(file.filename, data, data)
+
+
+def _keep_file(db: Session, user_id: int, upload: Upload | None, batch_ids: list[int]) -> None:
+    """Store the uploaded file with the imports it became, in their transaction."""
+    if upload is None:
+        return
+    digest = hashlib.sha256(upload.raw).hexdigest()
+    db.execute(
+        insert(ImportFile)
+        .values(user_id=user_id, sha256=digest, size=len(upload.raw), data=upload.raw)
+        .on_conflict_do_nothing(constraint="uq_import_file_hash")
+    )
+    file_id = db.scalar(
+        select(ImportFile.id).where(ImportFile.user_id == user_id, ImportFile.sha256 == digest)
+    )
+    db.execute(update(ImportBatch).where(ImportBatch.id.in_(batch_ids)).values(file_id=file_id))
 
 
 def detect_format(data: bytes, filename: str | None = None) -> str:
@@ -405,6 +432,7 @@ def _import_shared(
     paid_from: int | None,
     rejected: list[tuple[str, int]],
     dry_run: bool,
+    upload: Upload | None,
 ) -> dict[str, Any]:
     """Import groups of shared expenses, one account per currency. With dry_run nothing is
     kept: the same import runs and is rolled back, and `plan` tells what it would do.
@@ -491,6 +519,7 @@ def _import_shared(
     if dry_run:
         db.rollback()
         return {"plan": plan, "group_balances": balances, **totals}
+    _keep_file(db, uid, upload, [b["batch_id"] for b in batches])
     db.commit()
     return {
         "batch_id": batches[0]["batch_id"],
@@ -521,7 +550,7 @@ async def detect(
         return _detect_shared(db, caller, sf, me)
     if file is None:
         raise HTTPException(422, "a file or a link is required")
-    data = await _read(file)
+    data = (await _read(file)).data
     if format not in (None, "csv"):
         raise HTTPException(422, "only csv can be forced")
     if format is None and is_finanzguru(data):
@@ -581,7 +610,7 @@ async def preview(
     caller: Caller = Depends(require("read")),
 ):
     """Parse with an explicit (CSV) config, without importing anything."""
-    data = await _read(file)
+    data = (await _read(file)).data
     try:
         cfg = json.loads(config) or None
     except json.JSONDecodeError as e:
@@ -615,7 +644,8 @@ async def run_import(
     entry ID and the ID of a bank booking that doesn't belong to it."""
     if file is None and not link:
         raise HTTPException(422, "a file or a link is required")
-    data = await _read(file) if file is not None and not link else b""
+    upload = await _read(file) if file is not None and not link else None
+    data = upload.data if upload else b""
     filename = file.filename if file is not None else None
     if link or format in ("finanzguru", "firefly", *SOURCES):
         try:
@@ -630,11 +660,12 @@ async def run_import(
             except (TypeError, ValueError) as e:
                 raise HTTPException(422, "rejected must be a list of pairs") from e
             sf = await run_in_threadpool(_parse_shared, data, filename, link)
-            return _import_shared(db, caller, sf, mapping, me, paid_from, pairs, dry_run)
+            return _import_shared(db, caller, sf, mapping, me, paid_from, pairs, dry_run, upload)
         if dry_run:
             raise HTTPException(422, "only shared expenses can be tried out")
         run = _import_finanzguru if format == "finanzguru" else _import_firefly
-        return run(db, caller, data, mapping, filename)
+        assert upload is not None  # there is no link here
+        return run(db, caller, upload, mapping)
     if dry_run:
         raise HTTPException(422, "only shared expenses can be tried out")
     if account_id is None:
@@ -679,6 +710,7 @@ async def run_import(
         before=None,
         after={"account_id": acct.id, "format": fmt, **stats.as_dict()},
     )
+    _keep_file(db, caller.user.id, upload, [batch.id])
     db.commit()
     return {"batch_id": batch.id, **stats.as_dict()}
 
@@ -817,13 +849,13 @@ def _pair_fg_transfers(pairs: list[tuple[Any, Account]]) -> int:
 
 
 def _import_finanzguru(
-    db: Session, caller: Caller, data: bytes, mapping: dict[str, Any], filename: str | None
+    db: Session, caller: Caller, upload: Upload, mapping: dict[str, Any]
 ) -> dict[str, Any]:
     """Import each Finanzguru account into the Tallied account chosen for it.
 
     mapping: Finanzguru account key → Tallied account ID, "new" (create one) or "skip".
     """
-    fg = _parse_fg(data)
+    fg = _parse_fg(upload.data)
     pairs = [
         (a, _resolve_fg_account(db, caller, a, mapping[a.key]))
         for a in fg.accounts
@@ -833,7 +865,7 @@ def _import_finanzguru(
         raise HTTPException(422, "choose an account for at least one Finanzguru account")
     unpaired = _pair_fg_transfers(pairs)
     totals, batches = _import_accounts(
-        db, caller, [(acct, a.entries) for a, acct in pairs], "finanzguru", filename
+        db, caller, [(acct, a.entries) for a, acct in pairs], "finanzguru", upload.filename
     )
     totals.errors = fg.errors + totals.errors
     # After all accounts (a transfer touches two of them): an account that a bank connection
@@ -846,6 +878,7 @@ def _import_finanzguru(
         left.append((a, kept))
     pairs = left
     checks = [_reconcile(db, caller.user.id, acct, a) for a, acct in pairs]
+    _keep_file(db, caller.user.id, upload, [b["batch_id"] for b in batches])
     db.commit()
     return {
         "batch_id": batches[0]["batch_id"],
@@ -970,7 +1003,7 @@ def _absorbed_opening(
 
 
 def _import_firefly(
-    db: Session, caller: Caller, data: bytes, mapping: dict[str, Any], filename: str | None
+    db: Session, caller: Caller, upload: Upload, mapping: dict[str, Any]
 ) -> dict[str, Any]:
     """Import each Firefly III account into the Tallied account chosen for it.
 
@@ -980,7 +1013,7 @@ def _import_firefly(
     imported: the two describe the same booking too differently to always recognise it.
     """
     uid = caller.user.id
-    ff = _parse_ff(data)
+    ff = _parse_ff(upload.data)
     pairs = [
         (a, _resolve_firefly_account(db, caller, a, mapping[a.key]))
         for a in ff.accounts
@@ -1011,7 +1044,7 @@ def _import_firefly(
     left_out = sum(len(a.entries) for a, _ in pairs) - sum(len(es) for _, es in todo)
     openings = _openings(db, uid)
     before = ledger.balances(db, uid, [acct.id for _, acct in pairs])
-    totals, batches = _import_accounts(db, caller, todo, "firefly", filename)
+    totals, batches = _import_accounts(db, caller, todo, "firefly", upload.filename)
     totals.errors = ff.errors + totals.errors
     after = ledger.balances(db, uid, [acct.id for _, acct in pairs])
 
@@ -1060,6 +1093,7 @@ def _import_firefly(
         # source_account: where this Firefly account goes next time.
         batch.stats = {**batch.stats, "source_account": a.key, "opening": opening}
         info["opening_set"] = opening
+    _keep_file(db, uid, upload, [b["batch_id"] for b in batches])
     db.commit()
     return {
         "batch_id": batches[0]["batch_id"],
@@ -1077,6 +1111,7 @@ def list_batches(
     rows = db.scalars(
         select(ImportBatch)
         .where(ImportBatch.user_id == caller.user.id)
+        .options(joinedload(ImportBatch.file))
         .order_by(ImportBatch.started_at.desc())
         .limit(min(limit, 500))
     ).all()
@@ -1091,9 +1126,34 @@ def list_batches(
             "status": b.status,
             "stats": b.stats,
             "error": b.error,
+            # What was uploaded, at /imports/{id}/file; null if there is none.
+            "file": {"id": b.file.id, "size": b.file.size} if b.file else None,
         }
         for b in rows
     ]
+
+
+@router.get("/imports/{batch_id}/file")
+def download_file(
+    batch_id: int, caller: Caller = Depends(require("read")), db: Session = Depends(get_db)
+):
+    """The file this import was made from, exactly as it was uploaded. It stays after the
+    import is undone."""
+    batch = db.get(ImportBatch, batch_id)
+    if not batch or batch.user_id != caller.user.id:
+        raise HTTPException(404, "import not found")
+    if batch.file is None:
+        raise HTTPException(404, "the file of this import wasn't kept")
+    name = quote(batch.filename or f"import-{batch.id}", safe="")
+    return Response(
+        batch.file.data,
+        # Never the uploaded type: a browser must save it, not open it as part of Tallied.
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{name}",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.delete("/imports/{batch_id}")

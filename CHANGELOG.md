@@ -114,6 +114,11 @@ First version.
   Re-imports and overlaps with the bank sync never
   create duplicates; every import can be undone. The import list shows every import that is
   still active (a multi-account file is one entry with one Undo), plus "Undo all".
+- Download the file you imported again, exactly as you uploaded it (an Excel file stays an
+  Excel file): from the import list, and from "Original data" of a transaction. It stays after
+  the import is undone; resetting all data deletes it. Files imported before this weren't kept:
+  import one again to add it. New in the API: `GET /api/imports/{id}/file`, and `file` on
+  imports and on the raw data of a transaction.
 - Firefly III exports (the transactions CSV) are imported account by account, with
   categories, tags, notes, splits, transfers, loans and opening balances. Where a bank
   connection already covers an account, only older transactions are imported and the
@@ -246,6 +251,7 @@ First version.
   red, as on the web.
 - App 0.2.12: marks, details and filters for where a transaction came from, as on the web.
 - App 0.2.16: import shared expenses from Splitwise and Tricount, as on the web.
+- App 0.2.19: save or share the original file of an import, as on the web.
 
 **Everything else**
 - Paperless-ngx link: a transaction shows the documents that probably belong to it

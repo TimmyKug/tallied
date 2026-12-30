@@ -254,3 +254,13 @@ export function normaliseServer(input: string): string {
   }
   return s.replace(/\/api$/i, "");
 }
+
+/** 1234567 → "1.2 MB" */
+export function fileSize(bytes: number): string {
+  if (bytes < 1000) return `${bytes} B`;
+  if (bytes < 999_500) return `${Math.round(bytes / 1000)} KB`;
+  return `${(bytes / 1e6).toFixed(1)} MB`;
+}
+
+/** A name to store a file under: no characters that mean something in a path or a URI. */
+export const safeFileName = (name: string) => name.replace(/[/\\:*?"<>|#%\x00-\x1f]/g, "_").replace(/^\.+/, "") || "file";

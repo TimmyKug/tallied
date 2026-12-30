@@ -26,6 +26,7 @@ def wipe_user_data(db: Session, user_id: int) -> dict[str, int]:
         m.RawRecord,
         m.TransactionGroup,  # its transactions and their tag links go with it
         m.ImportBatch,
+        m.ImportFile,
         m.ImportProfile,
         m.Holding,
         m.PiggyBank,

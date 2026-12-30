@@ -375,6 +375,13 @@ class InAccountOut(Orm):
     group_total: Decimal | None
 
 
+class ImportFileOut(BaseModel):
+    """An imported file, to download at `GET /api/imports/{batch_id}/file`."""
+
+    batch_id: int
+    size: int
+
+
 class RawOut(BaseModel):
     """One time a source listed the transaction."""
 
@@ -384,6 +391,8 @@ class RawOut(BaseModel):
     original: Any
     #: What Tallied read from it.
     fields: dict[str, Any]
+    #: The whole file it was in. Null for connections, or if the file wasn't kept.
+    file: ImportFileOut | None = None
 
 
 class SplitOut(Orm):
